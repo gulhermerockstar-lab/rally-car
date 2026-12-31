@@ -91,7 +91,8 @@ namespace RallyCar
         Transform root;
         int next;
 
-        void OnEnable() { if (!Application.isPlaying) Build(MapInfo.All[0]); }
+        // Sem materiais, o componente acabou de ser criado por SceneBuilder, que chama Build em seguida.
+        void OnEnable() { if (!Application.isPlaying && Snow != null) Build(MapInfo.All[0]); }
         void OnDisable() { Clear(); }
 
         /// <summary>Constrói de uma vez, sem pausas.</summary>

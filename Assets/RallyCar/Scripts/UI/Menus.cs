@@ -214,7 +214,7 @@ namespace RallyCar
             bars = new RectTransform[names.Length];
             for (int i = 0; i < names.Length; i++)
             {
-                float y = -290f - i * 78f;
+                float y = -306f - i * 78f;
                 ui.Label(UiKit.Rect(names[i], c, TopLeft, 40f, y, 400f, 40f), names[i], 32, UiKit.Paper, TextAnchor.MiddleLeft, false);
                 RectTransform b = UiKit.Rect("Barra", c, TopLeft, 40f, y - 42f, 540f, 14f);
                 ui.Box(b, null, Quiet, false);
@@ -342,12 +342,12 @@ namespace RallyCar
                 RectTransform c = UiKit.Rect(MapInfo.All[i].Name, row, TopLeft, i * (width + gap), 0f, width, 500f);
                 Press(c, Center, 0f, 0f, width, 500f, "", 10, Color.white, delegate { PickMap(map); });
                 cards[i] = c.GetChild(0).GetComponent<Image>();
-                RectTransform pic = UiKit.Rect("Percurso", c, Top, 0f, -16f, 290f, 290f);
+                RectTransform pic = UiKit.Rect("Percurso", c, Top, 0f, -14f, 256f, 256f);
                 cardRoutes[i] = pic.gameObject.AddComponent<RawImage>();
                 cardRoutes[i].raycastTarget = false;
                 cardRoutes[i].enabled = false;
-                ui.Label(UiKit.Rect("Nome", c, TopLeft, 28f, -312f, 380f, 60f), MapInfo.All[i].Name, 54, UiKit.Paper, TextAnchor.MiddleLeft, true);
-                Text about = ui.Label(UiKit.Rect("Resumo", c, TopLeft, 28f, -372f, 366f, 80f), MapInfo.All[i].Summary, 32, UiKit.Soft, TextAnchor.UpperLeft, false);
+                ui.Label(UiKit.Rect("Nome", c, TopLeft, 28f, -274f, 380f, 60f), MapInfo.All[i].Name, 54, UiKit.Paper, TextAnchor.MiddleLeft, true);
+                Text about = ui.Label(UiKit.Rect("Resumo", c, TopLeft, 28f, -334f, 366f, 104f), MapInfo.All[i].Summary, 32, UiKit.Soft, TextAnchor.UpperLeft, false);
                 about.horizontalOverflow = HorizontalWrapMode.Wrap;
                 cardPrices[i] = ui.Label(UiKit.Rect("Preco", c, BottomLeft, 28f, 10f, 380f, 44f), "", 34, UiKit.Amber, TextAnchor.MiddleLeft, true);
             }

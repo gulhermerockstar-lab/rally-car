@@ -97,7 +97,7 @@ Todos os carros e marcas são inventados. Você começa com o Kiska R, o Vale Br
 | Mundo Aberto | Cidade, asfalto e estradas do campo | 2500 |
 
 - **Garagem:** troque de carro com as setas ou deslizando o dedo. Pintura, rodas, aerofólio, adesivos, número, faróis e suspensão são grátis.
-- **Passeio livre:** anda por qualquer mapa sem rivais e sem tempo.
+- **Passeio livre:** anda por qualquer mapa seu, sem tempo nem posição, com os outros pilotos rodando por lá.
 - **Rivais:** dificuldade fácil, média ou difícil, e a batida com eles pode ser desligada na tela de mapas.
 - **Opções:** volume geral e do motor, câmbio, qualidade, tela cheia, medidor de desempenho e o editor dos controles da tela (mover, tamanho, opacidade, salvar e restaurar).
 

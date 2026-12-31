@@ -234,7 +234,7 @@ namespace RallyCar
             TouchPad.Clear();
             Time.timeScale = 1f;
             AudioListener.pause = false;
-            Countdown = 3.6f;
+            Countdown = Free ? 0.05f : 3.6f; // o passeio começa na hora
             lastBeep = 4f;
             State = RaceState.Countdown;
             CameraRig.Orbit = false;

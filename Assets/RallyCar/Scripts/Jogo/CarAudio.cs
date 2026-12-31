@@ -107,9 +107,24 @@ namespace RallyCar
         {
             s.clip = clip;
             s.volume = 0f;
+            if (!s.isActiveAndEnabled) return; // OnEnable liga quando o carro aparecer
             s.Play();
             s.time = clip.length * Random.value * 0.9f; // evita motores em fase
         }
+
+        /// <summary>Desativar um carro para os laços; ao voltar, eles precisam ser ligados de novo.</summary>
+        void OnEnable()
+        {
+            if (car == null) return;
+            for (int i = 0; i < 3; i++)
+            {
+                Resume(off[i]);
+                Resume(on[i]);
+            }
+            Resume(rolling); Resume(skid); Resume(wind); Resume(turbo); Resume(gears);
+        }
+
+        static void Resume(AudioSource s) { if (s != null && s.clip != null) Play(s, s.clip); }
 
         AudioSource Source(AudioClip clip, bool loop)
         {

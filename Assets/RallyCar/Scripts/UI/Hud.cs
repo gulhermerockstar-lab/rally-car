@@ -150,7 +150,7 @@ namespace RallyCar
             ui.Box(level, ui.Panel, new Color(0.24f, 0.72f, 0.42f, 0.75f), false);
             RectTransform knob = UiKit.Rect("Puxador", t, Center, 0f, 0f, 170f, 22f);
             ui.Box(knob, null, UiKit.Paper, false);
-            ui.Label(UiKit.Rect("Nome", t, Bottom, 0f, 20f, 170f, 40f), "ACELERA", 32, UiKit.Paper, TextAnchor.MiddleCenter, true);
+            ui.Label(UiKit.Rect("Nome", t, Bottom, 0f, 62f, 170f, 44f), "ACELERA", 32, UiKit.Paper, TextAnchor.MiddleCenter, true);
             TouchThrottle throttle = t.gameObject.AddComponent<TouchThrottle>();
             throttle.Level = level;
             throttle.Knob = knob;
