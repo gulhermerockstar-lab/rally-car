@@ -98,9 +98,9 @@ namespace RallyCar
                 Vector3 want = v.magnitude > 4f && car.ForwardSpeed > 0f ? Vector3.Slerp(forward, v.normalized, 0.45f) : forward;
                 heading = Vector3.Slerp(heading, want, 1f - Mathf.Exp(-dt * 6.5f)).normalized;
                 distance = Mathf.Lerp(distance, 5.2f + Mathf.Max(0f, -2.08f - car.Spec.Keys[0][0]) + speed * 0.0075f, 1f - Mathf.Exp(-dt * 3f));
-                Vector3 p = t.position - heading * distance + Vector3.up * (1.95f + (car.Spec.Cabin[7] + car.Spec.Lift - 1.425f) * 0.8f);
+                Vector3 p = t.position - heading * distance + Vector3.up * (2.5f + (car.Spec.Cabin[7] + car.Spec.Lift - 1.425f) * 0.8f);
                 p.y = Mathf.Max(p.y, world.Tiles.GroundHeight(p.x, p.z) + 0.8f);
-                Vector3 look = t.position + Vector3.up * 0.95f + heading * 3f - p;
+                Vector3 look = t.position + Vector3.up * 1.0f + heading * 5f - p;
                 transform.SetPositionAndRotation(p + shake, Quaternion.LookRotation(look));
                 fov = 58f + Mathf.Clamp01(speed / 170f) * 16f;
             }

@@ -227,9 +227,8 @@ namespace RallyCar
             for (int i = 0; i < cars.Length; i++) cars[i].SetQuality(particles, !low, !low && level < 2);
             if (Main != null)
             {
-                // Baixa não tem MSAA, e no celular o 3D é ampliado: o FXAA suaviza os serrilhados por quase nada.
-                UniversalAdditionalCameraData data = Main.GetUniversalAdditionalCameraData();
-                data.antialiasing = low || IsMobile ? AntialiasingMode.FastApproximateAntialiasing : AntialiasingMode.None;
+                // Sem FXAA: no WebGL ele guarda a imagem em textura sem filtro, e a ampliação vira blocos. Quem suaviza é o MSAA.
+                Main.GetUniversalAdditionalCameraData().antialiasing = AntialiasingMode.None;
             }
         }
 

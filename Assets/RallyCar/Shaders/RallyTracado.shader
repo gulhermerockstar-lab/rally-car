@@ -22,7 +22,10 @@ Shader "RallyCar/Tracado"
                 Saida o;
                 float frente = v.uv.y - _TracadoCarro.x, volta = max(_TracadoCarro.z, 1.0);
                 frente -= floor(frente / volta + 0.05) * volta;
-                o.positionCS = TransformWorldToHClip(TransformObjectToWorld(v.positionOS.xyz));
+                float3 p = TransformObjectToWorld(v.positionOS.xyz), olho = _WorldSpaceCameraPos - p;
+                // Puxa a fita na direção da câmera: fica no mesmo lugar da tela e a neve do chão não a cobre.
+                p += olho * min(0.06, 1.8 / max(length(olho), 0.1));
+                o.positionCS = TransformWorldToHClip(p);
                 // Fora do alcance a fita some já aqui, sem gastar pixels.
                 if (frente < 0.0 || frente > 125.0) o.positionCS = float4(2.0, 2.0, 2.0, 1.0);
                 o.uv = float3(v.uv.x, v.uv.y, frente);
@@ -38,7 +41,7 @@ Shader "RallyCar/Tracado"
                 float s = frac(i.uv.y / 2.2 + lado * 0.24);
                 half longe = saturate(i.uv.z * 0.018);
                 half seta = lerp(smoothstep(0.02, 0.08, s) * (1.0 - smoothstep(0.56, 0.62, s)), 0.55, longe);
-                half a = seta * saturate((1.0 - lado) / (w * 1.5)) * smoothstep(3.0, 8.0, i.uv.z) * (1.0 - smoothstep(80.0, 120.0, i.uv.z)) * 0.80;
+                half a = seta * saturate((1.0 - lado) / (w * 1.5)) * smoothstep(2.0, 5.0, i.uv.z) * (1.0 - smoothstep(80.0, 120.0, i.uv.z)) * 0.86;
                 if (_TracadoCarro.w < 1.5) a *= smoothstep(0.90, 1.0, excesso);
                 return half4(cor, a);
             }

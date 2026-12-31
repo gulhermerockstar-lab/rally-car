@@ -9,7 +9,7 @@ namespace RallyCar
     public class RacingLine
     {
         /// <summary>Quanto o carro pode sair do centro da estrada, em metros.</summary>
-        const float Reach = 3.6f, HalfWidth = 0.42f, Top = 64f;
+        const float Reach = 3.6f, HalfWidth = 0.7f, Top = 64f;
 
         public readonly float[] Offsets, Speeds;
 

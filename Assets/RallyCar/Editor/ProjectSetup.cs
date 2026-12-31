@@ -37,7 +37,7 @@ namespace RallyCar.EditorTools
             PlayerSettings.WebGL.nameFilesAsHashes = true; // versão nova nunca mistura com arquivos antigos do cache
             PlayerSettings.WebGL.threadsSupport = false;   // evita exigir cabeçalhos especiais do servidor
             PlayerSettings.WebGL.powerPreference = WebGLPowerPreference.HighPerformance;
-            PlayerSettings.WebGL.initialMemorySize = 128;
+            PlayerSettings.WebGL.initialMemorySize = 192; // o jogo usa uns 150: crescer no meio da partida trava o celular
             PlayerSettings.WebGL.maximumMemorySize = 1024;
             PlayerSettings.WebGL.memoryGrowthMode = WebGLMemoryGrowthMode.Geometric;
             EditorUserBuildSettings.webGLBuildSubtarget = WebGLTextureSubtarget.ASTC;

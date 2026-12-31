@@ -353,13 +353,14 @@ namespace RallyCar
             contact = Versus ? Net.Contact : Profile.Contact;
             ghost = 0f;
             Physics.IgnoreLayerCollision(PlayerLayer, RivalLayer, !contact);
-            for (int i = 0; i < 4; i++) Cars[i].gameObject.SetActive(!Versus || Net.Present(i));
             if (Versus) PickPlayers();
             else
             {
                 IEnumerator pick = PickRivals();
                 while (pick.MoveNext()) yield return null;
             }
+            // Só depois de vestidos: um carro ligado sem ficha não tem física.
+            for (int i = 0; i < 4; i++) Cars[i].gameObject.SetActive(!Versus || Net.Present(i));
             for (int i = 1; i < 4; i++) drivers[i] = Versus ? null : new AiDriver(World.Track, natures[i]);
             drivers[0] = null;
             Waiting = Versus;
