@@ -1,6 +1,7 @@
 # Gera a versão Web do jogo com a Unity e publica no GitHub Pages.
 # Roda só quando você manda: aba Actions > "Versão Web" > Run workflow.
-# Precisa dos segredos UNITY_LICENSE, UNITY_EMAIL e UNITY_PASSWORD (passo a passo no README).
+# Precisa dos segredos UNITY_EMAIL e UNITY_PASSWORD (passo a passo no README).
+# A licença gratuita é ativada no servidor com a conta: não precisa de computador nem de arquivo .ulf.
 name: Versão Web
 
 on:
@@ -26,13 +27,12 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Conferir a licença
+      - name: Conferir a conta da Unity
         env:
-          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         run: |
-          for nome in UNITY_LICENSE UNITY_EMAIL UNITY_PASSWORD; do
+          for nome in UNITY_EMAIL UNITY_PASSWORD; do
             if [ -z "${!nome}" ]; then
               echo "::error::Falta o segredo $nome. Veja 'Gerar pelo GitHub' no README."
               exit 1
@@ -49,9 +49,8 @@ jobs:
       - name: Liberar espaço em disco
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
 
-      - uses: game-ci/unity-builder@v5
+      - uses: game-ci/unity-builder@v6
         env:
-          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         with:

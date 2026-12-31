@@ -37,20 +37,15 @@ Depois abra `http://localhost:8000`.
 
 ### GitHub Pages, gerando pelo GitHub
 
-O arquivo `.github/workflows/web.yml` gera e publica o jogo nos servidores do GitHub. Ele usa a sua licença da Unity (a Personal gratuita serve), que precisa ser ativada uma vez em um computador:
+O arquivo `.github/workflows/web.yml` gera e publica o jogo nos servidores do GitHub. Dá para fazer tudo pelo celular, sem instalar a Unity:
 
-1. Instale o Unity Hub, entre na sua conta e ative a licença em **Preferences > Licenses**.
-2. Ache o arquivo `Unity_lic.ulf`:
-   - Windows: `C:\ProgramData\Unity\Unity_lic.ulf`
-   - Mac: `/Library/Application Support/Unity/Unity_lic.ulf`
-   - Linux: `~/.local/share/unity3d/Unity/Unity_lic.ulf`
-3. No GitHub, abra **Settings > Secrets and variables > Actions** deste repositório e crie três segredos:
-   - `UNITY_LICENSE`: o conteúdo inteiro do arquivo `.ulf`
+1. Crie uma conta gratuita em [id.unity.com](https://id.unity.com) com e-mail e senha e confirme o e-mail. Entrar com Google ou Apple não serve: a conta precisa ter senha própria.
+2. No GitHub, abra **Settings > Secrets and variables > Actions** deste repositório e crie dois segredos:
    - `UNITY_EMAIL`: e-mail da conta Unity
    - `UNITY_PASSWORD`: senha da conta Unity
-4. Em **Settings > Pages**, escolha **Source: GitHub Actions**. Em repositório privado o Pages exige plano pago.
-5. Vá em **Actions > Versão Web > Run workflow**. O botão só aparece quando o arquivo está no branch principal.
-6. No fim, o endereço do jogo aparece na própria execução. Também dá para baixar `rally-car-web` e enviar ao itch.io.
+3. Em **Settings > Pages**, escolha **Source: GitHub Actions**. Em repositório privado o Pages exige plano pago.
+4. Vá em **Actions > Versão Web > Run workflow**. O botão só aparece quando o arquivo está no branch principal.
+5. No fim, o endereço do jogo aparece na própria execução. Também dá para baixar `rally-car-web` e enviar ao itch.io.
 
 Os segredos são usados pela ação de terceiros [GameCI](https://game.ci), que é quem abre a Unity no servidor. Se não quiser entregar sua senha a ela, gere no computador e use o itch.io.
 
