@@ -208,7 +208,7 @@ namespace RallyCar
         }
 
         /// <summary>Acelera o carro parado na garagem, para ouvir o motor e ver o fogo.</summary>
-        public void Rev() { rev = 1.5f; }
+        public void Rev() { rev = 1.5f; CameraRig.ShowTail(); }
 
         public void PlayCoin() { voice.PlayOneShot(bank.Coin, 0.5f); }
 

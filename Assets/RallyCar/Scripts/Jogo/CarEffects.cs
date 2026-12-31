@@ -238,13 +238,13 @@ namespace RallyCar
             for (int k = 0; k < pipes.Length; k++)
             {
                 Vector3 from = transform.TransformPoint(pipes[k]);
-                Flare(from + way * 0.18f, drift, 0.55f + 0.75f * strength, Flame, 0.20f, 0.09f);
-                Flare(from + way * 0.04f, drift + way * 1.5f, 0.10f + 0.08f * strength, Core, 1f, 0.07f);
+                Flare(from + way * 0.18f, drift, 0.55f + 0.75f * strength, Flame, 0.20f, 0.12f);
+                Flare(from + way * 0.04f, drift + way * 1.5f, 0.10f + 0.08f * strength, Core, 1f, 0.10f);
                 for (int i = 0; i < tongue; i++)
                 {
                     float t = (i + 0.5f) / tongue;
                     Vector3 side = Random.insideUnitSphere * (0.05f * t);
-                    Flare(from + way * (0.06f + t * 0.42f * strength) + side, drift + way * (2f + 5f * t * strength) + side * 12f, Mathf.Lerp(0.20f, 0.09f, t) * (0.7f + 0.6f * strength), Color.Lerp(Flame, Tip, t), 0.85f, Random.Range(0.06f, 0.13f));
+                    Flare(from + way * (0.06f + t * 0.42f * strength) + side, drift + way * (2f + 5f * t * strength) + side * 12f, Mathf.Lerp(0.20f, 0.09f, t) * (0.7f + 0.6f * strength), Color.Lerp(Flame, Tip, t), 0.85f, Random.Range(0.08f, 0.17f));
                 }
                 for (int i = 0; i < 2 && player; i++) Flare(from, drift * 0.8f + way * Random.Range(4f, 9f) + Random.insideUnitSphere * 2f, 0.03f, Flame, 1f, Random.Range(0.15f, 0.35f));
                 Puff(from + way * 0.3f, drift * 0.6f + way * 1.5f + Vector3.up * 0.8f, 0.28f + 0.2f * strength, Smoke, 0.22f, 0.7f);

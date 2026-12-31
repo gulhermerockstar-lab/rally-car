@@ -16,6 +16,10 @@ namespace RallyCar
         /// <summary>Quanto o dedo já girou o carro na garagem, em graus.</summary>
         public float Spin;
 
+        /// <summary>Mostra a traseira por alguns segundos: é onde o fogo do escapamento aparece.</summary>
+        public void ShowTail() { tail = 3.5f; }
+
+        float tail;
         Camera cam;
         CarController car;
         CarEffects effects;
@@ -78,7 +82,10 @@ namespace RallyCar
 
             if (Orbit)
             {
-                orbitAngle += Spin == 0f ? Time.unscaledDeltaTime * 9f : Spin;
+                if (Spin != 0f) tail = 0f;
+                tail = Mathf.Max(0f, tail - Time.unscaledDeltaTime);
+                if (tail > 0f) orbitAngle = Mathf.LerpAngle(orbitAngle, t.eulerAngles.y + 212f, 1f - Mathf.Exp(-Time.unscaledDeltaTime * 5f));
+                else orbitAngle += Spin == 0f ? Time.unscaledDeltaTime * 9f : Spin;
                 Spin = 0f;
                 Vector3 center = t.position + Vector3.up * 0.75f;
                 Vector3 p = center + Quaternion.Euler(0f, orbitAngle, 0f) * new Vector3(0f, 0.75f, 5.6f + (car.Spec.Keys[car.Spec.Keys.Length - 1][0] - car.Spec.Keys[0][0]) * 0.2f);
