@@ -4,8 +4,5 @@
 EditorBuildSettings:
   m_ObjectHideFlags: 0
   serializedVersion: 2
-  m_Scenes:
-  - enabled: 1
-    path: Assets/RallyCar/Scenes/RallyCar.unity
-    guid: d0f25777f67048778060d2c0277bcaea
+  m_Scenes: []
   m_configObjects: {}

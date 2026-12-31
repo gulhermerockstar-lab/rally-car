@@ -1,0 +1,159 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace RallyCar
+{
+    /// <summary>
+    /// Montador de malhas em listas. Não depende do Editor nem da cena, por isso pode ser testado fora da Unity.
+    /// Convenção: quadriláteros em sentido horário vistos de fora (padrão da Unity).
+    /// </summary>
+    public class MeshBuilder
+    {
+        public readonly List<Vector3> Vertices = new List<Vector3>();
+        public readonly List<Vector3> Normals = new List<Vector3>();
+        public readonly List<Vector2> Uvs = new List<Vector2>();
+        public readonly List<Color> Colors = new List<Color>();
+        public readonly List<int> Triangles = new List<int>();
+
+        /// <summary>UV gravado nos próximos vértices (nos carros guarda "quanto pinta" e "qual material").</summary>
+        public Vector2 Uv;
+
+        public int Vertex(Vector3 p, Vector3 n, Vector2 uv, Color c)
+        {
+            Vertices.Add(p); Normals.Add(n); Uvs.Add(uv); Colors.Add(c);
+            return Vertices.Count - 1;
+        }
+
+        public void Triangle(Vector3 a, Vector3 b, Vector3 c, Color color)
+        {
+            Vector3 n = Vector3.Cross(b - a, c - a);
+            if (n.sqrMagnitude < 1e-14f) return;
+            n = n / n.magnitude;
+            int i = Vertex(a, n, Uv, color);
+            Vertex(b, n, Uv, color);
+            Vertex(c, n, Uv, color);
+            Triangles.Add(i); Triangles.Add(i + 1); Triangles.Add(i + 2);
+        }
+
+        public void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Color color)
+        {
+            Triangle(a, b, c, color);
+            Triangle(a, c, d, color);
+        }
+
+        public void Box(Vector3 center, Vector3 size, Color color) { Box(center, size, Vector3.right, Vector3.up, Vector3.forward, color); }
+
+        public void Box(Vector3 center, Vector3 size, Vector3 right, Vector3 up, Vector3 forward, Color color)
+        {
+            Vector3 x = right * (size.x * 0.5f), y = up * (size.y * 0.5f), z = forward * (size.z * 0.5f);
+            Hexahedron(center - x - y - z, center + x - y - z, center + x - y + z, center - x - y + z,
+                       center - x + y - z, center + x + y - z, center + x + y + z, center - x + y + z, color);
+        }
+
+        /// <summary>Anel de baixo a,b,c,d e de cima e,f,g,h, ambos: trás-esq, trás-dir, frente-dir, frente-esq.</summary>
+        public void Hexahedron(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 e, Vector3 f, Vector3 g, Vector3 h, Color color)
+        {
+            Quad(e, h, g, f, color);
+            Quad(a, b, c, d, color);
+            Quad(a, e, f, b, color);
+            Quad(d, c, g, h, color);
+            Quad(a, d, h, e, color);
+            Quad(b, f, g, c, color);
+        }
+
+        /// <summary>Cilindro ou cone entre dois pontos.</summary>
+        public void Cylinder(Vector3 from, Vector3 to, float r0, float r1, int sides, Color side, Color cap)
+        {
+            Vector3 axis = (to - from).normalized;
+            Vector3 u = Vector3.Cross(axis, Mathf.Abs(axis.y) < 0.9f ? Vector3.up : Vector3.right).normalized;
+            Vector3 v = Vector3.Cross(axis, u);
+            for (int i = 0; i < sides; i++)
+            {
+                float t0 = i * 2f * Mathf.PI / sides, t1 = (i + 1) * 2f * Mathf.PI / sides;
+                Vector3 d0 = u * Mathf.Cos(t0) + v * Mathf.Sin(t0), d1 = u * Mathf.Cos(t1) + v * Mathf.Sin(t1);
+                Triangle(from + d0 * r0, from + d1 * r0, to + d1 * r1, side);
+                Triangle(from + d0 * r0, to + d1 * r1, to + d0 * r1, side);
+                if (r1 > 0.001f) Triangle(to, to + d0 * r1, to + d1 * r1, cap);
+                if (r0 > 0.001f) Triangle(from, from + d1 * r0, from + d0 * r0, cap);
+            }
+        }
+
+        /// <summary>Tubo que passa pelos pontos (gaiola de proteção, volante).</summary>
+        public void Tube(IList<Vector3> path, float radius, int sides, Color color, bool closed)
+        {
+            int n = path.Count;
+            for (int i = 0; i < (closed ? n : n - 1); i++) Cylinder(path[i], path[(i + 1) % n], radius, radius, sides, color, color);
+        }
+
+        /// <summary>Acrescenta outra malha girada em Y, escalada e movida.</summary>
+        public void Append(MeshBuilder other, Vector3 position, float yawRadians, Vector3 scale, float shade)
+        {
+            float s = Mathf.Sin(yawRadians), c = Mathf.Cos(yawRadians);
+            int start = Vertices.Count;
+            for (int i = 0; i < other.Vertices.Count; i++)
+            {
+                Vector3 p = Vector3.Scale(other.Vertices[i], scale), n = other.Normals[i];
+                Color k = other.Colors[i];
+                Vertex(position + new Vector3(p.x * c + p.z * s, p.y, -p.x * s + p.z * c), new Vector3(n.x * c + n.z * s, n.y, -n.x * s + n.z * c),
+                       other.Uvs[i], new Color(k.r * shade, k.g * shade, k.b * shade, k.a));
+            }
+            for (int i = 0; i < other.Triangles.Count; i++) Triangles.Add(start + other.Triangles[i]);
+        }
+
+        struct Key : System.IEquatable<Key>
+        {
+            public long P; public int N; public int C;
+            public bool Equals(Key o) { return P == o.P && N == o.N && C == o.C; }
+            public override int GetHashCode() { unchecked { return (int)(P ^ (P >> 32)) * 397 ^ N * 31 ^ C; } }
+        }
+
+        /// <summary>
+        /// Suaviza as normais entre faces com menos de "angle" graus entre si e junta os vértices iguais.
+        /// É o que faz a lataria parecer curva em vez de facetada.
+        /// </summary>
+        public MeshBuilder Smoothed(float angle)
+        {
+            float limit = Mathf.Cos(angle * Mathf.Deg2Rad);
+            Dictionary<long, List<int>> shared = new Dictionary<long, List<int>>();
+            for (int i = 0; i < Vertices.Count; i++)
+            {
+                long k = Quantize(Vertices[i], 1000f);
+                List<int> list;
+                if (!shared.TryGetValue(k, out list)) shared[k] = list = new List<int>();
+                list.Add(i);
+            }
+            MeshBuilder m = new MeshBuilder();
+            Dictionary<Key, int> welded = new Dictionary<Key, int>();
+            int[] map = new int[Vertices.Count];
+            for (int i = 0; i < Vertices.Count; i++)
+            {
+                Vector3 sum = Vector3.zero;
+                foreach (int j in shared[Quantize(Vertices[i], 1000f)])
+                {
+                    if (Vector3.Dot(Normals[i], Normals[j]) < limit) continue;
+                    // Peso pela área da face.
+                    int t = j - j % 3;
+                    sum += Normals[j] * Vector3.Cross(Vertices[t + 1] - Vertices[t], Vertices[t + 2] - Vertices[t]).magnitude;
+                }
+                Vector3 n = sum.sqrMagnitude > 0f ? sum / sum.magnitude : Normals[i];
+                Color c = Colors[i];
+                Key key;
+                key.P = Quantize(Vertices[i], 1000f);
+                key.N = (int)(Quantize(n, 60f) % 1000003L);
+                key.C = (int)(c.r * 255f) * 65536 + (int)(c.g * 255f) * 256 + (int)(c.b * 255f) + ((int)(c.a * 63f) << 24) + (int)(Uvs[i].x * 16f) * 7919 + (int)(Uvs[i].y * 16f) * 104729;
+                int index;
+                if (!welded.TryGetValue(key, out index)) welded[key] = index = m.Vertex(Vertices[i], n, Uvs[i], c);
+                map[i] = index;
+            }
+            foreach (int i in Triangles) m.Triangles.Add(map[i]);
+            return m;
+        }
+
+        /// <summary>Posição em milímetros empacotada em 63 bits; cobre de -1000 m a +1000 m sem colisão.</summary>
+        static long Quantize(Vector3 v, float k)
+        {
+            long x = Mathf.RoundToInt(v.x * k) + 1000000L, y = Mathf.RoundToInt(v.y * k) + 1000000L, z = Mathf.RoundToInt(v.z * k) + 1000000L;
+            return x * 4398046511104L + y * 2097152L + z;
+        }
+    }
+}

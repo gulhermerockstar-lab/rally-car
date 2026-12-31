@@ -1,0 +1,311 @@
+using System;
+using UnityEngine;
+
+namespace RallyCar
+{
+    /// <summary>
+    /// Carro de rally 4x4 com Rigidbody e WheelCollider: suspensão, transferência de peso, câmbio, ABS,
+    /// controle de tração leve, barras estabilizadoras e aderência que muda com a superfície.
+    /// Jogador e adversários usam exatamente este mesmo componente.
+    /// </summary>
+    [RequireComponent(typeof(Rigidbody))]
+    public class CarController : MonoBehaviour
+    {
+        /// <summary>Estado de cada roda, lido pelos efeitos, sons e rastros.</summary>
+        public struct WheelState
+        {
+            public bool Grounded;
+            public Vector3 Point, Normal;
+            public float Slide;        // velocidade de escorregamento no chão (m/s)
+            public Surface Surface;
+        }
+
+        [Header("Rodas: frente-esq, frente-dir, trás-esq, trás-dir")]
+        public WheelCollider[] Wheels = new WheelCollider[4];
+        public Transform[] WheelVisuals = new Transform[4];
+        public Transform SteeringWheel;
+
+        [Header("Motor e freios")]
+        [Range(0.5f, 2f)] public float Power = 1f;
+        public float FrontBrake = 2300f;
+        public float RearBrake = 1500f;
+        public float HandbrakeTorque = 4200f;
+        [Range(0f, 1f)] public float TractionControl = 0.65f;
+
+        [Header("Direção")]
+        public float SteerAngleSlow = 34f;
+        public float SteerAngleFast = 13f;
+        [Range(0f, 1f)] public float CounterSteer = 0.5f;
+
+        [Header("Aderência (multiplica a carga na roda)")]
+        public float GripPacked = 0.95f;
+        public float GripIce = 0.42f;
+        public float GripDeep = 0.62f;
+
+        [Header("Carroceria")]
+        public float AntiRoll = 7000f;
+        public Vector3 CenterOfMass = new Vector3(0f, 0.42f, 0.06f);
+
+        public DriveInput Input;
+        /// <summary>Falso na largada e depois da chegada: o carro fica freado e o motor só acelera em falso.</summary>
+        public bool Engaged;
+
+        public readonly Drivetrain Drivetrain = new Drivetrain();
+        public readonly WheelState[] States = new WheelState[4];
+
+        public Rigidbody Body { get; private set; }
+        public float ForwardSpeed { get; private set; }
+        public float SpeedKmh { get { return Mathf.Abs(ForwardSpeed) * 3.6f; } }
+        /// <summary>Ângulo entre para onde o carro aponta e para onde ele anda, em graus.</summary>
+        public float SlipAngle { get; private set; }
+        public int GroundedWheels { get; private set; }
+        public float RoadDistance { get; private set; }
+        public float RoadLateral { get; private set; }
+        /// <summary>Acelerador e freio reais, já considerando a ré automática.</summary>
+        public float EffectiveThrottle { get; private set; }
+        public float EffectiveBrake { get; private set; }
+        /// <summary>Batida: velocidade do impacto em m/s e ponto.</summary>
+        public event Action<float, Vector3> Impact;
+
+        TrackLayout track;
+        float steer;
+        readonly float[] spin = new float[4];
+        readonly float[] travel = new float[4];
+        readonly int[] grip = { -1, -1, -1, -1 };
+
+        public void Setup(TrackLayout layout)
+        {
+            track = layout;
+            Body = GetComponent<Rigidbody>();
+            Body.centerOfMass = CenterOfMass;
+            // Mais subpassos em baixa velocidade evitam que a roda trema parada.
+            foreach (WheelCollider w in Wheels) w.ConfigureVehicleSubsteps(6f, 10, 6);
+        }
+
+        /// <summary>Coloca o carro parado na estrada, apontado para a frente.</summary>
+        public void Place(float distance, float lateral)
+        {
+            TrackLayout.Sample a = track.At(distance - 1.3f), b = track.At(distance + 1.3f), s = track.At(distance);
+            Quaternion rotation = Quaternion.LookRotation(b.Position - a.Position, Vector3.up);
+            Vector3 position = s.Position + s.Right * lateral + Vector3.up * 0.18f;
+            Body.position = position;
+            Body.rotation = rotation;
+            transform.SetPositionAndRotation(position, rotation);
+            Body.linearVelocity = Vector3.zero;
+            Body.angularVelocity = Vector3.zero;
+            foreach (WheelCollider w in Wheels) { w.motorTorque = 0f; w.brakeTorque = 3000f; }
+            Drivetrain.Reset();
+            steer = 0f;
+            RoadDistance = Mathf.Repeat(distance, track.Length);
+            RoadLateral = lateral;
+        }
+
+        void FixedUpdate() { if (track != null) Simulate(Time.fixedDeltaTime); }
+
+        public void Simulate(float dt)
+        {
+            Vector3 position = Body.position, velocity = Body.linearVelocity;
+            Quaternion rotation = Body.rotation;
+            Vector3 forward = rotation * Vector3.forward, right = rotation * Vector3.right, up = rotation * Vector3.up;
+            ForwardSpeed = Vector3.Dot(velocity, forward);
+            float sideSpeed = Vector3.Dot(velocity, right);
+            float speed = velocity.magnitude;
+            SlipAngle = speed > 2.5f ? Mathf.Atan2(sideSpeed, Mathf.Abs(ForwardSpeed)) * Mathf.Rad2Deg : 0f;
+
+            float roadHeight, distance, lateral;
+            track.Project(position.x, position.z, out distance, out lateral, out roadHeight);
+            RoadDistance = distance;
+            RoadLateral = lateral;
+
+            ReadWheels(velocity, forward, right);
+            Pedals();
+            Steer(dt);
+            Drive(dt, forward);
+            Stabilize(dt, up, velocity);
+        }
+
+        /// <summary>Contato, escorregamento e superfície de cada roda.</summary>
+        void ReadWheels(Vector3 velocity, Vector3 forward, Vector3 right)
+        {
+            GroundedWheels = 0;
+            for (int i = 0; i < 4; i++)
+            {
+                WheelCollider w = Wheels[i];
+                WheelHit hit;
+                WheelState s = States[i];
+                s.Grounded = w.GetGroundHit(out hit);
+                if (s.Grounded)
+                {
+                    GroundedWheels++;
+                    s.Point = hit.point;
+                    s.Normal = hit.normal;
+                    float d, l, h;
+                    track.Project(hit.point.x, hit.point.z, out d, out l, out h);
+                    s.Surface = track.SurfaceAt(d, l, hit.point.x, hit.point.z);
+                    // Velocidade da borracha contra o chão.
+                    Quaternion turn = Quaternion.AngleAxis(w.steerAngle, Vector3.up);
+                    Vector3 wheelForward = Body.rotation * (turn * Vector3.forward), wheelRight = Body.rotation * (turn * Vector3.right);
+                    Vector3 v = Body.GetPointVelocity(hit.point);
+                    float slipLong = w.rpm * RpmToRad * w.radius - Vector3.Dot(v, wheelForward), slipSide = Vector3.Dot(v, wheelRight);
+                    s.Slide = Mathf.Sqrt(slipLong * slipLong + slipSide * slipSide);
+                    travel[i] = Mathf.Clamp01((-transform.InverseTransformPoint(hit.point).y + w.transform.localPosition.y - w.radius) / w.suspensionDistance);
+                    SetGrip(i, s.Surface);
+                }
+                else
+                {
+                    s.Slide = 0f;
+                    travel[i] = 1f;
+                }
+                States[i] = s;
+            }
+        }
+
+        void SetGrip(int i, Surface surface)
+        {
+            bool rear = i >= 2;
+            // O freio de mão solta a lateral das rodas de trás: é o que inicia o drift.
+            int hand = rear ? Mathf.RoundToInt(Input.Handbrake * 4f) : 0;
+            int key = (int)surface * 8 + hand;
+            if (grip[i] == key) return;
+            grip[i] = key;
+            float g = surface == Surface.Ice ? GripIce : surface == Surface.DeepSnow ? GripDeep : GripPacked;
+            WheelFrictionCurve f = Wheels[i].forwardFriction, s = Wheels[i].sidewaysFriction;
+            f.stiffness = g * 1.05f;
+            s.stiffness = g * (rear ? 1.0f - 0.10f * hand : 0.98f);
+            Wheels[i].forwardFriction = f;
+            Wheels[i].sidewaysFriction = s;
+        }
+
+        /// <summary>No automático, frear parado engata a ré e os pedais trocam de função.</summary>
+        void Pedals()
+        {
+            float throttle = Input.Throttle, brake = Input.Brake;
+            if (Drivetrain.Mode == GearboxMode.Automatic && Engaged)
+            {
+                if (Drivetrain.Gear > 0 && brake > 0.1f && throttle < 0.05f && ForwardSpeed < 0.6f) Drivetrain.SetGear(-1);
+                else if (Drivetrain.Gear <= 0 && throttle > 0.05f && ForwardSpeed > -0.6f) Drivetrain.SetGear(1);
+                if (Drivetrain.Gear < 0) { float t = throttle; throttle = brake; brake = t; }
+            }
+            EffectiveThrottle = throttle;
+            EffectiveBrake = brake;
+        }
+
+        void Steer(float dt)
+        {
+            float t = Mathf.Clamp01(Mathf.Abs(ForwardSpeed) / 42f);
+            float limit = Mathf.Lerp(SteerAngleSlow, SteerAngleFast, Mathf.Sqrt(t));
+            float target = Input.Steer * limit;
+            // Contraesterço automático: as rodas da frente seguem parte do deslizamento.
+            if (ForwardSpeed > 4f) target += Mathf.Clamp(SlipAngle, -38f, 38f) * CounterSteer * (1f - 0.55f * Mathf.Abs(Input.Steer) * (Input.Steer * SlipAngle < 0f ? 1f : 0f));
+            target = Mathf.Clamp(target, -40f, 40f);
+            steer = Mathf.MoveTowards(steer, target, dt * 210f);
+            Wheels[0].steerAngle = steer;
+            Wheels[1].steerAngle = steer;
+        }
+
+        void Drive(float dt, Vector3 forward)
+        {
+            float average = 0f;
+            for (int i = 0; i < 4; i++) average += Wheels[i].rpm * 0.25f;
+            float throttle = Engaged ? EffectiveThrottle : 0f;
+            float omega = average * RpmToRad;
+            float total = Drivetrain.Step(dt, throttle, omega, ForwardSpeed, Wheels[0].radius) * Power;
+            if (!Engaged) { total = 0f; RevInNeutral(dt); }
+
+            float hand = Mathf.Clamp01(Input.Handbrake);
+            for (int i = 0; i < 4; i++)
+            {
+                WheelCollider w = Wheels[i];
+                bool rear = i >= 2;
+                float rolling = w.rpm * RpmToRad * w.radius;
+                float slip = (rolling - ForwardSpeed) / Mathf.Max(Mathf.Abs(ForwardSpeed), 4f);
+
+                // Diferenciais autoblocantes: mais torque para a roda que está girando menos.
+                float share = (rear ? 0.27f : 0.23f) + Mathf.Clamp((average - w.rpm) * 0.0012f, -0.12f, 0.12f);
+                if (rear) share *= 1f - Mathf.Clamp01(hand * 3f); // o freio de mão desacopla o eixo traseiro
+                float torque = total * share;
+                float excess = Mathf.Abs(slip) - 0.28f;
+                if (excess > 0f && slip * torque > 0f) torque *= 1f - TractionControl * Mathf.Clamp01(excess * 2.2f);
+                w.motorTorque = torque;
+
+                // Freio com ABS simples.
+                float brake = EffectiveBrake * (rear ? RearBrake : FrontBrake);
+                if (slip * Mathf.Sign(ForwardSpeed) < -0.30f && Mathf.Abs(ForwardSpeed) > 3f) brake *= 0.25f;
+                if (rear) brake += hand * HandbrakeTorque;
+                if (!Engaged) brake = 3000f;
+                // Parado e sem comando: segura o carro em ladeira.
+                else if (throttle < 0.02f && EffectiveBrake < 0.02f && Mathf.Abs(ForwardSpeed) < 0.5f) brake += 400f;
+                w.brakeTorque = brake;
+            }
+        }
+
+        /// <summary>Na largada o motor responde ao acelerador, mas o carro não sai do lugar.</summary>
+        void RevInNeutral(float dt) { IdleRevs = Mathf.MoveTowards(IdleRevs, Input.Throttle, dt * 2.5f); }
+
+        /// <summary>Giro em falso antes da largada, de 0 a 1.</summary>
+        public float IdleRevs { get; private set; }
+        /// <summary>RPM mostrado no painel e usado no som.</summary>
+        public float DisplayRpm { get { return Engaged ? Drivetrain.Rpm : Drivetrain.IdleRpm + IdleRevs * 5200f; } }
+
+        void Stabilize(float dt, Vector3 up, Vector3 velocity)
+        {
+            // Barras estabilizadoras: transferem carga entre as rodas do mesmo eixo.
+            for (int axle = 0; axle < 4; axle += 2)
+            {
+                float force = (travel[axle] - travel[axle + 1]) * AntiRoll;
+                if (States[axle].Grounded) Body.AddForceAtPosition(up * -force, Wheels[axle].transform.position);
+                if (States[axle + 1].Grounded) Body.AddForceAtPosition(up * force, Wheels[axle + 1].transform.position);
+            }
+
+            // Arrasto do ar, neve funda segurando as rodas e um pouco de pressão aerodinâmica.
+            float speed = velocity.magnitude;
+            int deep = 0;
+            for (int i = 0; i < 4; i++) if (States[i].Grounded && States[i].Surface == Surface.DeepSnow) deep++;
+            Vector3 drag = velocity * (-0.42f * speed) + velocity * (-Body.mass * 0.085f * deep);
+            Body.AddForce(drag);
+            if (GroundedWheels > 0) Body.AddForce(up * (-1.6f * speed * speed));
+
+            Vector3 spinRate = Body.angularVelocity;
+            if (GroundedWheels == 0)
+            {
+                // No ar: amortece o giro, para o salto cair sobre as rodas.
+                Body.AddTorque(spinRate * (-Body.mass * 0.9f));
+                Body.AddTorque(Vector3.Cross(up, Vector3.up) * (Body.mass * 1.6f));
+            }
+            else
+            {
+                // Segura a rodada em drift muito aberto, sem impedir o drift.
+                float yaw = Vector3.Dot(spinRate, up);
+                float open = Mathf.InverseLerp(16f, 46f, Mathf.Abs(SlipAngle)) * (1f - 0.25f * Mathf.Clamp01(Input.Handbrake));
+                bool opening = yaw * SlipAngle < 0f;
+                Body.AddTorque(up * (-yaw * Body.mass * (0.12f + (opening ? 5.5f * open : 0.2f * open))));
+            }
+        }
+
+        void OnCollisionEnter(Collision collision)
+        {
+            if (Impact == null || collision.contactCount == 0) return;
+            float force = collision.relativeVelocity.magnitude;
+            if (force > 1.2f) Impact(force, collision.GetContact(0).point);
+        }
+
+        void Update()
+        {
+            // As rodas visuais acompanham a carroceria interpolada, sem tremer entre passos da física.
+            for (int i = 0; i < WheelVisuals.Length; i++)
+            {
+                if (WheelVisuals[i] == null) continue;
+                WheelCollider w = Wheels[i];
+                spin[i] = Mathf.Repeat(spin[i] + w.rpm * 6f * Time.deltaTime, 360f);
+                Vector3 p = w.transform.localPosition;
+                Vector3 old = WheelVisuals[i].localPosition;
+                p.y = Mathf.Lerp(old.y, p.y - travel[i] * w.suspensionDistance, 1f - Mathf.Exp(-30f * Time.deltaTime));
+                WheelVisuals[i].localPosition = p;
+                WheelVisuals[i].localRotation = Quaternion.Euler(0f, w.steerAngle, 0f) * Quaternion.Euler(spin[i], 0f, 0f);
+            }
+            if (SteeringWheel != null) SteeringWheel.localRotation = Quaternion.Euler(18f, 0f, 0f) * Quaternion.Euler(0f, 0f, -steer * 5f);
+        }
+
+        const float RpmToRad = 2f * Mathf.PI / 60f;
+    }
+}

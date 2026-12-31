@@ -1,0 +1,18 @@
+html, body { margin: 0; height: 100%; overflow: hidden; background: #0a1018; color: #f2f7ff; font-family: "Arial Narrow", "Roboto Condensed", system-ui, sans-serif; overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none; }
+[hidden] { display: none !important; }
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; outline: none; touch-action: none; }
+#rally-safe { position: fixed; visibility: hidden; pointer-events: none; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+#inicio { position: fixed; inset: 0; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: min(4vh, 24px); padding: 0 max(8vw, env(safe-area-inset-left)); background: linear-gradient(100deg, #16283c 0%, #55647c 52%, #d99a6a 100%); }
+#inicio h1 { margin: 0; font-size: min(22vh, 13vw, 150px); line-height: .9; font-weight: 900; letter-spacing: -.02em; }
+#inicio p { margin: 0; font-size: 18px; max-width: 34em; line-height: 1.4; }
+#barra { width: min(420px, 70vw); height: 8px; background: rgba(255,255,255,.25); }
+#nivel { width: 0; height: 100%; background: #f2f7ff; transition: width .2s; }
+#jogar { font: inherit; font-weight: 900; font-size: 30px; color: #fff; background: #d8301f; border: 0; border-radius: 8px; padding: 14px 54px; min-height: 60px; cursor: pointer; }
+#jogar:active { background: #b02417; }
+#jogar:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+#girar { position: fixed; inset: 0; display: none; flex-direction: column; justify-content: center; align-items: center; gap: 28px; background: #0a1018; font-size: 26px; font-weight: 700; }
+#girar p { margin: 0; }
+.celular { width: 54px; height: 96px; border: 5px solid #f2f7ff; border-radius: 12px; animation: girar 2.4s ease-in-out infinite; }
+@keyframes girar { 0%, 25% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
+@media (orientation: portrait) and (pointer: coarse) { #girar { display: flex; } }
+@media (prefers-reduced-motion: reduce) { .celular { animation: none; transform: rotate(-90deg); } }

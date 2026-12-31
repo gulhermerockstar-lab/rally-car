@@ -5,268 +5,139 @@ using UnityEngine.UI;
 
 namespace RallyCar
 {
-    /// <summary>Small factory for the game's uGUI look: rounded ink panels, amber accents.</summary>
-    public static class UiKit
+    /// <summary>Peças da interface feitas por código: formas geradas (sem imagens para baixar), textos e botões.</summary>
+    public class UiKit
     {
-        static Font font;
-        static Sprite rounded, disc, ring;
+        public static readonly Color Ink = new Color(0.035f, 0.055f, 0.085f, 0.66f);
+        public static readonly Color Solid = new Color(0.035f, 0.055f, 0.085f, 0.90f);
+        public static readonly Color Paper = new Color(0.95f, 0.97f, 1f, 1f);
+        public static readonly Color Soft = new Color(0.95f, 0.97f, 1f, 0.62f);
+        public static readonly Color Red = new Color(0.93f, 0.20f, 0.13f, 1f);
+        public static readonly Color Amber = new Color(1f, 0.74f, 0.24f, 1f);
 
-        static Font Font
+        public readonly Font Bold, Black;
+        public readonly Sprite Panel, Disc, Ring;
+
+        public UiKit(Font bold, Font black)
         {
-            get
-            {
-                if (font != null) return font;
-#if UNITY_2022_2_OR_NEWER
-                font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-#else
-                font = Resources.GetBuiltinResource<Font>("Arial.ttf");
-#endif
-                return font;
-            }
+            Bold = bold;
+            Black = black;
+            Panel = RoundedBox(48, 14f);
+            Disc = Circle(128, 0f);
+            Ring = Circle(256, 0.86f);
         }
 
-        public static Sprite Rounded { get { return rounded != null ? rounded : rounded = Shape(64, 0f, 20f); } }
-        public static Sprite Disc { get { return disc != null ? disc : disc = Shape(256, 0f, 0f); } }
-        public static Sprite Ring { get { return ring != null ? ring : ring = Shape(256, 0.80f, 0f); } }
-
-        // Antialiased disc, ring (inner radius as a fraction) or nine-sliced rounded square (corner radius in pixels).
-        static Sprite Shape(int size, float inner, float corner)
+        static Sprite RoundedBox(int size, float radius)
         {
-            Texture2D texture = new Texture2D(size, size, TextureFormat.RGBA32, false);
-            texture.wrapMode = TextureWrapMode.Clamp;
-            Color32[] pixels = new Color32[size * size];
-            float half = size * 0.5f;
-            float radius = corner > 0f ? corner : half - 1f;
+            return Make(size, new Vector4(radius + 2f, radius + 2f, radius + 2f, radius + 2f), delegate (float x, float y)
+            {
+                float h = size * 0.5f, dx = Mathf.Max(Mathf.Abs(x - h) - (h - radius), 0f), dy = Mathf.Max(Mathf.Abs(y - h) - (h - radius), 0f);
+                return radius - Mathf.Sqrt(dx * dx + dy * dy);
+            });
+        }
+
+        static Sprite Circle(int size, float hole)
+        {
+            return Make(size, Vector4.zero, delegate (float x, float y)
+            {
+                float h = size * 0.5f, d = Mathf.Sqrt((x - h) * (x - h) + (y - h) * (y - h));
+                float outer = h - 1f - d;
+                return hole > 0f ? Mathf.Min(outer, d - (h - 1f) * hole) : outer;
+            });
+        }
+
+        /// <summary>Desenha uma forma a partir da distância até a borda, com serrilhado suavizado.</summary>
+        static Sprite Make(int size, Vector4 border, Func<float, float, float> distance)
+        {
+            Texture2D t = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            t.wrapMode = TextureWrapMode.Clamp;
+            Color32[] p = new Color32[size * size];
             for (int y = 0; y < size; y++)
-            {
-                for (int x = 0; x < size; x++)
-                {
-                    float dx = Mathf.Abs(x + 0.5f - half), dy = Mathf.Abs(y + 0.5f - half);
-                    if (corner > 0f)
-                    {
-                        dx = Mathf.Max(0f, dx - (half - corner));
-                        dy = Mathf.Max(0f, dy - (half - corner));
-                    }
-                    float d = Mathf.Sqrt(dx * dx + dy * dy);
-                    float a = Mathf.Clamp01(radius - d + 0.5f);
-                    if (inner > 0f) a *= Mathf.Clamp01(d - radius * inner + 0.5f);
-                    pixels[y * size + x] = new Color32(255, 255, 255, (byte)(a * 255f));
-                }
-            }
-            texture.SetPixels32(pixels);
-            texture.Apply(false, true);
-            Vector4 border = corner > 0f ? new Vector4(corner, corner, corner, corner) : Vector4.zero;
-            return Sprite.Create(texture, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect, border);
+                for (int x = 0; x < size; x++) p[y * size + x] = new Color32(255, 255, 255, (byte)(255f * Mathf.Clamp01(distance(x + 0.5f, y + 0.5f) + 0.5f)));
+            t.SetPixels32(p);
+            t.Apply(false, true);
+            return Sprite.Create(t, new Rect(0f, 0f, size, size), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect, border);
         }
 
-        public static RectTransform Rect(string label, Transform parent)
+        /// <summary>Retângulo preso a um ponto do pai (âncora e pivô iguais): x, y é o afastamento desse ponto.</summary>
+        public static RectTransform Rect(string name, Transform parent, Vector2 anchor, float x, float y, float width, float height)
         {
-            GameObject go = new GameObject(label, typeof(RectTransform));
-            go.layer = 5;
-            RectTransform rect = go.GetComponent<RectTransform>();
-            rect.SetParent(parent, false);
-            return rect;
+            GameObject o = new GameObject(name, typeof(RectTransform));
+            RectTransform r = (RectTransform)o.transform;
+            r.SetParent(parent, false);
+            r.anchorMin = r.anchorMax = r.pivot = anchor;
+            r.anchoredPosition = new Vector2(x, y);
+            r.sizeDelta = new Vector2(width, height);
+            return r;
         }
 
-        public static RectTransform Stretch(RectTransform rect)
+        /// <summary>Retângulo que ocupa o pai inteiro.</summary>
+        public static RectTransform Fill(string name, Transform parent)
         {
-            rect.anchorMin = Vector2.zero;
-            rect.anchorMax = Vector2.one;
-            rect.offsetMin = rect.offsetMax = Vector2.zero;
-            return rect;
+            RectTransform r = Rect(name, parent, new Vector2(0.5f, 0.5f), 0f, 0f, 0f, 0f);
+            r.anchorMin = Vector2.zero;
+            r.anchorMax = Vector2.one;
+            r.offsetMin = r.offsetMax = Vector2.zero;
+            return r;
         }
 
-        /// <summary>Anchors to a point of the parent (0..1) with the pivot at the same point.</summary>
-        public static RectTransform Pin(RectTransform rect, float ax, float ay, float x, float y, float w, float h)
+        public Image Box(RectTransform r, Sprite sprite, Color color, bool touchable)
         {
-            rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(ax, ay);
-            rect.anchoredPosition = new Vector2(x, y);
-            rect.sizeDelta = new Vector2(w, h);
-            return rect;
+            Image i = r.gameObject.AddComponent<Image>();
+            i.sprite = sprite;
+            i.color = color;
+            if (sprite == Panel) i.type = Image.Type.Sliced;
+            i.raycastTarget = touchable;
+            return i;
         }
 
-        public static Image Panel(string label, Transform parent, Color color, Sprite sprite)
+        public Text Label(RectTransform r, string text, int size, Color color, TextAnchor align, bool heavy)
         {
-            Image image = Rect(label, parent).gameObject.AddComponent<Image>();
-            image.color = color;
-            image.sprite = sprite;
-            image.type = sprite == rounded && sprite != null ? Image.Type.Sliced : Image.Type.Simple;
-            image.raycastTarget = false;
-            return image;
+            Text t = r.gameObject.AddComponent<Text>();
+            t.font = heavy ? Black : Bold;
+            t.fontSize = size;
+            t.color = color;
+            t.alignment = align;
+            t.text = text;
+            t.raycastTarget = false;
+            t.horizontalOverflow = HorizontalWrapMode.Overflow;
+            t.verticalOverflow = VerticalWrapMode.Overflow;
+            return t;
         }
 
-        public static Text Label(string label, Transform parent, string content, int size, Color color, TextAnchor anchor, bool bold)
+        /// <summary>Botão com texto; devolve o texto para poder trocar o rótulo.</summary>
+        public Text Button(RectTransform r, string text, int size, Color back, Color front, Action click)
         {
-            Text text = Rect(label, parent).gameObject.AddComponent<Text>();
-            text.font = Font;
-            text.text = content;
-            text.fontSize = size;
-            text.fontStyle = bold ? FontStyle.Bold : FontStyle.Normal;
-            text.color = color;
-            text.alignment = anchor;
-            text.horizontalOverflow = HorizontalWrapMode.Overflow;
-            text.verticalOverflow = VerticalWrapMode.Overflow;
-            text.raycastTarget = false;
-            return text;
-        }
-
-        public static Button Button(Transform parent, string content, bool primary, Action pressed, out Text caption)
-        {
-            Image image = Panel("Button " + content, parent, Color.white, Rounded);
-            image.raycastTarget = true;
-            Button button = image.gameObject.AddComponent<Button>();
-            button.targetGraphic = image;
-            ColorBlock colors = button.colors;
-            Color normal = primary ? Palette.Accent : Palette.WithAlpha(Palette.Ink, 0.82f);
-            colors.normalColor = normal;
-            colors.highlightedColor = colors.selectedColor = Palette.Mix(normal, Palette.CarWhite, primary ? 0.35f : 0.28f);
-            colors.pressedColor = Palette.Mix(normal, Palette.CarRed, 0.5f);
-            colors.fadeDuration = 0.08f;
-            button.colors = colors;
-            button.onClick.AddListener(() => pressed());
-            caption = Label("Caption", image.transform, content, 30, primary ? Palette.Ink : Palette.CarWhite, TextAnchor.MiddleCenter, true);
-            Stretch(caption.rectTransform);
-            return button;
-        }
-
-        public static string Clock(float seconds)
-        {
-            int hundredths = Mathf.Max(0, Mathf.FloorToInt(seconds * 100f));
-            return string.Format("{0}:{1:00}.{2:00}", hundredths / 6000, hundredths / 100 % 60, hundredths % 100);
+            Image i = Box(r, Panel, back, true);
+            Button b = r.gameObject.AddComponent<Button>();
+            b.targetGraphic = i;
+            ColorBlock c = b.colors;
+            c.highlightedColor = new Color(0.86f, 0.86f, 0.86f, 1f);
+            c.selectedColor = new Color(0.86f, 0.86f, 0.86f, 1f);
+            c.pressedColor = new Color(0.65f, 0.65f, 0.65f, 1f);
+            c.fadeDuration = 0.06f;
+            b.colors = c;
+            b.onClick.AddListener(delegate { click(); });
+            return Label(Fill("Texto", r), text, size, front, TextAnchor.MiddleCenter, true);
         }
     }
 
-    /// <summary>Keeps its rectangle inside the screen's safe area (notches, rounded corners).</summary>
+    /// <summary>Mantém a interface longe do furo da câmera e dos cantos arredondados do celular.</summary>
     public class SafeArea : MonoBehaviour
     {
-        Rect applied;
+        float next;
+
+        void OnEnable() { next = 0f; }
 
         void Update()
         {
-            if (Screen.safeArea != applied) Apply(Screen.safeArea);
-        }
-
-        public void Apply(Rect area)
-        {
-            applied = area;
-            RectTransform rect = (RectTransform)transform;
-            rect.anchorMin = new Vector2(area.xMin / Screen.width, area.yMin / Screen.height);
-            rect.anchorMax = new Vector2(area.xMax / Screen.width, area.yMax / Screen.height);
-            rect.offsetMin = rect.offsetMax = Vector2.zero;
-        }
-    }
-
-    /// <summary>
-    /// On-screen analogue control. As a pedal the value is how high the finger is (0..1);
-    /// as a steering pad it is the sideways distance from the centre (-1..1); as a button it is simply 1.
-    /// </summary>
-    public class TouchControl : MonoBehaviour, IPointerDownHandler, IDragHandler, IPointerUpHandler
-    {
-        public enum Kind { Pedal, Steering, Button }
-
-        public Kind Type;
-        public Action<float> Changed;
-        public RectTransform Fill; // pedal level or steering knob
-        public Image Face;
-
-        Color rest;
-        int pointer = int.MinValue;
-
-        public void OnPointerDown(PointerEventData e)
-        {
-            if (pointer != int.MinValue) return;
-            pointer = e.pointerId;
-            if (Face != null) { rest = Face.color; Face.color = Palette.WithAlpha(Palette.Accent, 0.75f); }
-            Read(e);
-        }
-
-        public void OnDrag(PointerEventData e) { if (e.pointerId == pointer) Read(e); }
-
-        public void OnPointerUp(PointerEventData e) { if (e.pointerId == pointer) Release(); }
-
-        void OnDisable() { if (pointer != int.MinValue) Release(); }
-
-        void Release()
-        {
-            pointer = int.MinValue;
-            if (Face != null) Face.color = rest;
-            Show(0f);
-            Changed?.Invoke(0f);
-        }
-
-        void Read(PointerEventData e)
-        {
-            float value = 1f;
-            RectTransform rect = (RectTransform)transform;
-            Vector2 local;
-            if (Type != Kind.Button && RectTransformUtility.ScreenPointToLocalPointInRectangle(rect, e.position, e.pressEventCamera, out local))
-            {
-                Rect r = rect.rect;
-                if (Type == Kind.Pedal) value = Mathf.Clamp01(Mathf.InverseLerp(r.yMin + r.height * 0.08f, r.yMin + r.height * 0.88f, local.y));
-                else value = Mathf.Clamp((local.x - r.center.x) / (r.width * 0.38f), -1f, 1f);
-            }
-            Show(value);
-            Changed?.Invoke(value);
-        }
-
-        void Show(float value)
-        {
-            if (Fill == null) return;
-            if (Type == Kind.Pedal) Fill.anchorMax = new Vector2(1f, value);
-            else Fill.anchoredPosition = new Vector2(value * ((RectTransform)transform).rect.width * 0.38f, 0f);
-        }
-    }
-
-    /// <summary>Draws the stage outline.</summary>
-    [RequireComponent(typeof(CanvasRenderer))]
-    public class Minimap : MaskableGraphic
-    {
-        TrackLayout track;
-        Vector2 middle;
-        float extent = 1f;
-
-        public void Setup(TrackLayout layout)
-        {
-            track = layout;
-            Vector2 low = Vector2.one * float.MaxValue, high = Vector2.one * float.MinValue;
-            foreach (TrackLayout.Sample s in track.Samples)
-            {
-                Vector2 p = new Vector2(s.Position.x, s.Position.z);
-                low = Vector2.Min(low, p);
-                high = Vector2.Max(high, p);
-            }
-            middle = (low + high) * 0.5f;
-            extent = Mathf.Max(high.x - low.x, high.y - low.y);
-            raycastTarget = false;
-            SetVerticesDirty();
-        }
-
-        public Vector2 ToMap(Vector3 world)
-        {
-            Rect r = rectTransform.rect;
-            return r.center + (new Vector2(world.x, world.z) - middle) * (Mathf.Min(r.width, r.height) / extent);
-        }
-
-        protected override void OnPopulateMesh(VertexHelper vh)
-        {
-            vh.Clear();
-            if (track == null) return;
-            const int stride = 3;
-            const float half = 2.6f;
-            int count = track.Samples.Length / stride;
-            for (int i = 0; i < count; i++)
-            {
-                TrackLayout.Sample s = track.Samples[i * stride];
-                Vector2 p = ToMap(s.Position), side = new Vector2(s.Right.x, s.Right.z) * half;
-                vh.AddVert(p - side, color, Vector2.zero);
-                vh.AddVert(p + side, color, Vector2.zero);
-            }
-            for (int i = 0; i < count; i++)
-            {
-                int a = i * 2, b = (i + 1) % count * 2;
-                vh.AddTriangle(a, b, b + 1);
-                vh.AddTriangle(a, b + 1, a + 1);
-            }
+            if (Time.unscaledTime < next) return;
+            next = Time.unscaledTime + 0.5f;
+            Vector4 m = WebBridge.SafeInsets;
+            RectTransform r = (RectTransform)transform;
+            r.anchorMin = new Vector2(Mathf.Clamp(m.x, 0f, 0.2f), Mathf.Clamp(m.z, 0f, 0.2f));
+            r.anchorMax = new Vector2(1f - Mathf.Clamp(m.y, 0f, 0.2f), 1f - Mathf.Clamp(m.w, 0f, 0.2f));
+            r.offsetMin = r.offsetMax = Vector2.zero;
         }
     }
 }

@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>{{{ PRODUCT_NAME }}}</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" content="#0a1018">
+  <link rel="manifest" href="app.webmanifest">
+  <link rel="icon" href="icone-192.png">
+  <link rel="apple-touch-icon" href="icone-192.png">
+  <link rel="stylesheet" href="pagina.css">
+</head>
+<body>
+  <canvas id="unity-canvas" tabindex="-1"></canvas>
+  <div id="rally-safe"></div>
+
+  <main id="inicio">
+    <h1>RALLY CAR</h1>
+    <p id="estado" role="status">Carregando</p>
+    <div id="barra"><div id="nivel"></div></div>
+    <button id="jogar" type="button" hidden>JOGAR</button>
+    <p id="dica" hidden></p>
+  </main>
+
+  <div id="girar">
+    <div class="celular"></div>
+    <p>Gire o celular</p>
+  </div>
+
+  <script>
+    // Endereços preenchidos pela Unity ao gerar a versão Web.
+    window.rallyBuild = {
+      loader: "Build/{{{ LOADER_FILENAME }}}",
+      config: {
+        dataUrl: "Build/{{{ DATA_FILENAME }}}",
+        frameworkUrl: "Build/{{{ FRAMEWORK_FILENAME }}}",
+        codeUrl: "Build/{{{ CODE_FILENAME }}}",
+        streamingAssetsUrl: "StreamingAssets",
+        companyName: {{{ JSON.stringify(COMPANY_NAME) }}},
+        productName: {{{ JSON.stringify(PRODUCT_NAME) }}},
+        productVersion: {{{ JSON.stringify(PRODUCT_VERSION) }}}
+      }
+    };
+  </script>
+  <script src="pagina.js"></script>
+</body>
+</html>
