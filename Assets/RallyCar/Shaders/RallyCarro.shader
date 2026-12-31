@@ -11,7 +11,7 @@ Shader "RallyCar/Carro"
         _CorFarol ("Cor dos farois", Color) = (1, 0.97, 0.9, 1)
         _CorBarro ("Neve, poeira ou lama grudada", Color) = (0.915, 0.934, 0.957, 1)
         _Adesivo ("Desenho do adesivo (0 a 6)", Float) = 0
-        _Acabamento ("0 brilhante, 1 metalica, 2 fosca", Float) = 0
+        _Acabamento ("0 brilhante, 1 metalica, 2 fosca, 3 perolada, 4 cromada", Float) = 0
         [NoScaleOffset] _NeveMapa ("Ruido da neve", 2D) = "grey" {}
         _Sujeira ("Neve grudada", Range(0, 1)) = 0.6
         _Farol ("Farol", Range(0, 8)) = 4
@@ -46,7 +46,13 @@ Shader "RallyCar/Carro"
             if (n < 2.5) return max(Faixa(raio - 0.62, 0.16), max(Faixa(raio - 0.28, 0.08), Faixa(raio - 0.08, 0.035))) * (1.0 - cima * 0.999); // raio lateral
             if (n < 3.5) return Lado(0.62 + 0.10 * p.z - p.y);                                        // saia e blusa
             if (n < 4.5) { float2 q = floor(float2(cima > 0.5 ? p.x : p.y, p.z) / 0.14); return frac((q.x + q.y) * 0.5) * 2.0 * Lado(-0.95 - p.z); } // quadriculado
-            if (n < 5.5) return Lado(p.z - 0.55 + 0.32 * sin(p.y * 9.0) * (0.6 + 0.4 * sin(p.y * 23.0 + 1.0)) - x * 0.35 * cima); // chamas
+            if (n < 5.5)
+            {
+                // Chamas: línguas de ponta fina que nascem na frente e correm para trás.
+                float c1 = lerp(p.y * 11.0, x * 9.0 + 0.6, cima > 0.5) + 0.55 * sin(p.z * 4.2);
+                float lingua = 1.0 - abs(sin(c1)), menor = 1.0 - abs(sin(c1 * 2.0 + 0.9));
+                return Lado(p.z - 1.55 + 1.30 * lingua * lingua * (0.75 + 0.25 * sin(c1 * 0.63 + 1.0)) + 0.35 * menor * menor);
+            }
             float2 c = floor(float2(p.z, p.y + p.x * 0.9) / 0.17);                                   // blocos
             return step(0.60, Aleatorio(c + 7.0));
         }
@@ -162,7 +168,7 @@ Shader "RallyCar/Carro"
                 half tipo = floor(i.uv.y + 0.5);
                 half pintura = step(tipo, 0.5), vidro = step(abs(tipo - 1.0), 0.5), metal = step(abs(tipo - 3.0), 0.5), farol = step(abs(tipo - 4.0), 0.5), freio = step(abs(tipo - 5.0), 0.5), grade = step(abs(tipo - 7.0), 0.5);
                 float3 p = i.positionOS;
-                half3 tinta = lerp(_Cor.rgb, _Cor2.rgb, Adesivo(p, smoothstep(0.45, 0.62, abs(i.normalOS.y)))) * 1.25;
+                half3 tinta = lerp(_Cor.rgb, _Cor2.rgb, Adesivo(p, smoothstep(0.45, 0.62, abs(i.normalOS.y)))) * 1.15;
                 // UV.x: 0 = cor própria da peça, 1 = pintura, 2 = cor da roda.
                 half3 albedo = CorVertice(i.cor.rgb) * (i.uv.x > 1.5 ? _CorRoda.rgb : lerp(half3(1, 1, 1), tinta, i.uv.x));
                 half3 luz = half3(0, 0, 0);
@@ -176,6 +182,9 @@ Shader "RallyCar/Carro"
                     half moldura = saturate(v.y / (fwidth(v.y) + 0.0005) + 0.5) * (1.0 - vidro);
                     pintura = 1.0 - max(vidro, moldura);
                     albedo = lerp(albedo, half3(0.012, 0.012, 0.013), moldura);
+                    // Colunas da frente em preto brilhante: o teto parece flutuar.
+                    half coluna = Lado(p.z - _Colunas.y) * Lado(_Cabine1.w - 0.040 - p.y) * step(_Colunas.w, 0.05) * step(0.0, _Portas.w - 0.1);
+                    albedo = lerp(albedo, half3(0.010, 0.010, 0.012), coluna * pintura);
                     transparente = vidro;
                 }
                 else if (farol + freio + grade > 0.5)
@@ -228,11 +237,14 @@ Shader "RallyCar/Carro"
                     transparente = farol + freio;
                 }
                 else if (pintura * i.uv.x > 0.5) vao = Vaos(p, i.normalOS);
+                // Saia preta fosca embaixo da carroceria.
+                half saia = pintura * step(0.5, i.uv.x) * step(tipo, 0.5) * step(i.uv.x, 1.5) * step(0.1, _Portas.w) * Lado(_Portas.w - 0.004 - p.y);
+                albedo = lerp(albedo, half3(0.012, 0.012, 0.014), saia);
                 albedo *= 1.0 - 0.93 * vao;
 
                 // Rugosidade por material: borracha e tecido foscos, pintura e vidro polidos.
-                half fosca = step(1.5, _Acabamento), metalica = step(0.5, _Acabamento) - fosca;
-                half liso = 0.18 + pintura * (0.42 - 0.24 * fosca) + vidro * 0.42 + metal * 0.50 + (farol + freio) * 0.45;
+                half fosca = step(abs(_Acabamento - 2.0), 0.5), metalica = step(abs(_Acabamento - 1.0), 0.5), perola = step(abs(_Acabamento - 3.0), 0.5), cromo = step(3.5, _Acabamento) * i.uv.x * pintura * (1.0 - saia);
+                half liso = 0.18 + pintura * (0.46 - 0.26 * fosca) * (1.0 - saia) + vidro * 0.42 + metal * 0.50 + (farol + freio) * 0.45;
 
                 // Neve grudada: mais embaixo e atrás das rodas, com borda irregular.
                 half ruido = SAMPLE_TEXTURE2D(_NeveMapa, sampler_NeveMapa, p.zy * 0.9 + p.x * 0.3).b;
@@ -240,16 +252,22 @@ Shader "RallyCar/Carro"
                 half suja = smoothstep(0.42, 0.62, baixo * 0.62 + (ruido - 0.5) * 0.75) * _Sujeira * (1.0 - max(max(farol, freio), vidro));
                 albedo = lerp(albedo, _CorBarro.rgb, suja * 0.85);
                 liso = lerp(liso, 0.2, suja);
-                half verniz = (max(pintura * (1.0 - fosca) * i.uv.x, 0.0) * (1.0 - suja) + max(vidro, transparente)) * (1.0 - vao);
+                half verniz = (max(pintura * (1.0 - fosca) * i.uv.x, 0.0) * (1.0 - suja) + max(vidro, transparente)) * (1.0 - vao) * (1.0 - saia);
                 verniz = saturate(verniz);
 
-                half ndv = saturate(dot(N, V)), escurece = i.cor.a * (tipo > 3.5 && tipo < 5.5 ? 1.0 : 0.55 + 0.45 * saturate(p.y * 1.6 + i.normalOS.y * 0.4));
+                half ndv = saturate(dot(N, V)), casca = pintura * i.uv.x * (1.0 - saia) * (1.0 - suja), escurece = i.cor.a * (tipo > 3.5 && tipo < 5.5 ? 1.0 : 0.55 + 0.45 * saturate(p.y * 1.6 + i.normalOS.y * 0.4));
                 float3 R = reflect(-V, N);
+                // Tinta com profundidade: cheia de frente e mais escura e saturada de lado.
+                albedo *= lerp(1.0, lerp(0.62, 1.10, ndv), casca);
+                // Perolada: a cor vira conforme o ângulo.
+                half3 virada = albedo * 0.45 + albedo.gbr * 0.30 + half3(0.10, 0.05, 0.16) * (0.20 + dot(albedo, half3(0.3, 0.6, 0.1)));
+                albedo = lerp(albedo, virada, perola * casca * smoothstep(0.85, 0.25, ndv) * 0.6);
+                albedo = lerp(albedo, albedo * 0.55 + 0.42, cromo);
             #if !defined(RALLY_LEVE)
                 // Pintura metálica: grãos que piscam conforme o ângulo, só de perto.
                 float longe = length(_WorldSpaceCameraPos - i.positionWS);
                 half grao = Aleatorio(floor((abs(i.normalOS.y) > 0.6 ? p.xz : p.zy) * 420.0));
-                albedo *= 1.0 + pintura * i.uv.x * metalica * ((grao - 0.5) * 0.9 * saturate(1.4 - longe * 0.16) + 0.35 * ndv);
+                albedo *= 1.0 + pintura * i.uv.x * saturate(metalica + perola * 0.7) * ((grao - 0.5) * 0.42 * saturate(1.4 - longe * 0.16) + 0.35 * ndv);
 
                 if (vidro > 0.01)
                 {
@@ -272,12 +290,12 @@ Shader "RallyCar/Carro"
                 albedo = lerp(albedo, half3(0.006, 0.008, 0.010), vidro);
 
                 InputData dados = MontarInput(i.positionWS, N, V, i.positionCS);
-                SurfaceData sup = MontarSuperficie(albedo, (metal * 0.85 + pintura * metalica * 0.45 * i.uv.x) * (1.0 - suja), liso, escurece);
+                SurfaceData sup = MontarSuperficie(albedo, saturate(metal * 0.85 + casca * (metalica * 0.45 + perola * 0.30) + cromo) * (1.0 - suja), lerp(liso, 0.93, cromo * (1.0 - suja)), escurece);
                 Light sol;
                 half3 cor = Iluminar(dados, sup, SombraPronta(i.positionWS.xz + _NevoaSolDir.xz * 1.5), sol) + luz * (0.35 + 0.65 * ndv);
 
                 // Verniz: segunda camada de reflexo, nítida, só na pintura, no vidro e nas lentes; e o brilho do sol nela.
-                half fresnel = 0.045 + 0.955 * pow(1.0 - ndv, 5.0);
+                half fresnel = 0.045 + 0.030 * casca + 0.925 * pow(1.0 - ndv, 5.0);
                 half3 H = normalize(V + sol.direction);
                 half brilho = pow(saturate(dot(N, H)), 600.0) * 3.0 + pow(saturate(dot(N, H)), 140.0) * 0.45;
                 cor = cor * (1.0 - fresnel * verniz * 0.8) + (Entorno(R, 0.03, escurece) * fresnel * 1.15 + sol.color * sol.shadowAttenuation * brilho * (0.3 + 0.7 * saturate(dot(N, sol.direction) * 4.0)) * 0.35) * verniz;

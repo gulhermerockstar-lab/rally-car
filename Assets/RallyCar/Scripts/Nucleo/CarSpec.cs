@@ -49,7 +49,7 @@ namespace RallyCar
                 return new[] { new Vector3(-0.20f, Cabin[6] + Lift + 0.32f, Cabin[1] - 0.50f), new Vector3(0.20f, Cabin[6] + Lift + 0.32f, Cabin[1] - 0.50f) };
             }
             exit = Vector3.back;
-            float x = Keys[0][3] * 0.56f, y = Keys[0][1] + Lift - 0.10f, z = Keys[0][0] - 0.09f;
+            float x = Keys[0][3] * 0.56f, y = Keys[0][1] + Lift - 0.10f, z = Keys[0][0] - (Round ? 0.035f : 0.09f);
             return Cylinders >= 6 ? new[] { new Vector3(x, y, z), new Vector3(-x, y, z) } : new[] { new Vector3(x, y, z) };
         }
 
@@ -105,7 +105,7 @@ namespace RallyCar
             {
                 Key = "seda", Brand = "TOVARO", Name = "BOREAL 4", Kind = "SEDÃ", Summary = "Estável em alta velocidade", Price = 1200,
                 Mass = 1360f, Torque = 1.13f, FinalDrive = 4.45f, Grip = 1.02f, Brakes = 1.08f, SteerSlow = 32f, SteerFast = 12f, AntiRoll = 10500f,
-                Cylinders = 4, Depth = 1.12f, Rough = 0.85f, Wing = 2,
+                Cylinders = 4, Depth = 1.12f, Rough = 0.85f, Wing = 2, Lamps = 0,
                 FrontAxle = 1.33f, RearAxle = -1.30f, HalfTrack = 0.80f,
                 Keys = new[]
                 {
@@ -119,7 +119,7 @@ namespace RallyCar
             {
                 Key = "cupe", Brand = "VESTRA", Name = "ZENDA GT", Kind = "CUPÊ", Summary = "Tração traseira, feito para o drift", Price = 2500,
                 Mass = 1180f, Torque = 1.10f, Redline = 7800f, FinalDrive = 4.55f, Front = 0f, Grip = 1.06f, Brakes = 1.12f, SteerSlow = 38f, SteerFast = 14f, AntiRoll = 11000f, MassHeight = 0.33f,
-                Cylinders = 6, Depth = 0.95f, Rough = 0.25f, Turbo = 0.7f, Wing = 1, Lamps = 2,
+                Cylinders = 6, Depth = 0.95f, Rough = 0.25f, Turbo = 0.7f, Wing = 1, Lamps = 0,
                 FrontAxle = 1.32f, RearAxle = -1.22f, HalfTrack = 0.80f,
                 Keys = new[]
                 {
@@ -270,7 +270,7 @@ namespace RallyCar
     {
         public int Paint, Finish, Wheel, Rim, Wing, Decal, DecalColor, Number = 7, Light, Height = 1;
 
-        public static readonly string[] Finishes = { "BRILHANTE", "METÁLICA", "FOSCA" };
+        public static readonly string[] Finishes = { "BRILHANTE", "METÁLICA", "FOSCA", "PEROLADA", "CROMADA" };
         public static readonly string[] Wheels = { "SEIS RAIOS", "CINCO RAIOS", "MULTIRRAIOS", "FECHADA", "AÇO" };
         public static readonly string[] Wings = { "SEM ASA", "DUPLA", "ALTA", "NO TETO", "GIGANTE" };
         public static readonly string[] Decals = { "NENHUM", "DUAS FAIXAS", "RAIO", "SAIA E BLUSA", "BANDEIRADA", "CHAMAS", "BLOCOS" };
@@ -295,7 +295,7 @@ namespace RallyCar
         {
             int i = CarSpec.IndexOf(spec.Key);
             int[] paint = { 0, 1, 6, 11, 3, 2, 7, 4 }, decal = { 2, 2, 1, 3, 0, 6, 1, 5 }, wheel = { 0, 0, 2, 4, 1, 4, 1, 2 }, rim = { 0, 0, 1, 2, 1, 2, 1, 4 };
-            return new CarLook { Paint = paint[i], Decal = decal[i], DecalColor = i == 7 ? 0 : i == 3 || i == 6 ? 4 : i == 2 ? 5 : 4, Wheel = wheel[i], Rim = rim[i], Wing = spec.Wing };
+            return new CarLook { Paint = paint[i], Decal = decal[i], Finish = i == 1 || i == 2 || i == 4 ? 1 : i == 7 ? 3 : 0, DecalColor = i == 7 ? 0 : i == 3 || i == 6 ? 4 : i == 2 ? 5 : 4, Wheel = wheel[i], Rim = rim[i], Wing = spec.Wing };
         }
 
         /// <summary>Muda uma parte e dá a volta no fim da lista.</summary>
