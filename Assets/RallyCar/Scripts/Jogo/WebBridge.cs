@@ -18,6 +18,20 @@ namespace RallyCar
         [DllImport("__Internal")] static extern int RallyScreenMode();
         [DllImport("__Internal")] static extern float RallyInset(int side);
         [DllImport("__Internal")] static extern void RallyReady();
+        [DllImport("__Internal")] static extern void RallyMusic(float volume);
+        [DllImport("__Internal")] static extern void RallyNextTrack();
+        [DllImport("__Internal")] static extern void RallyOpenOnline(string player);
+        [DllImport("__Internal")] static extern void RallySaveAccount(string data);
+        [DllImport("__Internal")] static extern void RallyNetEvent(string text);
+        [DllImport("__Internal")] static extern void RallyNetState(string text);
+
+        /// <summary>A trilha toca pela página: fica fora do pacote do jogo e só baixa quando é usada.</summary>
+        public static void Music(float volume) { RallyMusic(volume); }
+        public static void NextTrack() { RallyNextTrack(); }
+        public static void OpenOnline(string player) { RallyOpenOnline(player); }
+        public static void SaveAccount(string data) { RallySaveAccount(data); }
+        public static void NetEvent(string text) { RallyNetEvent(text); }
+        public static void NetState(string text) { RallyNetState(text); }
 
         public static bool IsTouch { get { return RallyIsTouch() != 0; } }
         /// <summary>No celular, tenta tela cheia e trava na horizontal ao começar a corrida.</summary>
@@ -33,6 +47,12 @@ namespace RallyCar
         public static void ToggleFullscreen() { Screen.fullScreen = !Screen.fullScreen; }
         public static ScreenMode Mode { get { return Screen.fullScreen ? ScreenMode.Active : ScreenMode.Available; } }
         public static void Ready() { }
+        public static void Music(float volume) { }
+        public static void NextTrack() { }
+        public static void OpenOnline(string player) { Debug.Log("Rally Car: conta e salas só existem na versão Web."); }
+        public static void SaveAccount(string data) { }
+        public static void NetEvent(string text) { }
+        public static void NetState(string text) { }
         public static Vector4 SafeInsets
         {
             get

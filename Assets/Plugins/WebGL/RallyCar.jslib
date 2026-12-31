@@ -24,5 +24,24 @@ mergeInto(LibraryManager.library, {
   },
   RallyReady: function () {
     if (window.rallyReady) window.rallyReady();
+  },
+  RallyMusic: function (volume) {
+    if (window.rallyMusica) window.rallyMusica.volume(volume);
+  },
+  RallyNextTrack: function () {
+    if (window.rallyMusica) window.rallyMusica.proxima();
+  },
+  // Conta, salas e conexão entre jogadores: online.js.
+  RallyOpenOnline: function (player) {
+    if (window.rallyOnline) window.rallyOnline.abrir(UTF8ToString(player));
+  },
+  RallySaveAccount: function (data) {
+    if (window.rallyOnline) window.rallyOnline.salvar(UTF8ToString(data));
+  },
+  RallyNetEvent: function (text) {
+    if (window.rallyOnline) window.rallyOnline.evento(UTF8ToString(text));
+  },
+  RallyNetState: function (text) {
+    if (window.rallyOnline) window.rallyOnline.estado(UTF8ToString(text));
   }
 });

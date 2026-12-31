@@ -26,6 +26,9 @@ namespace RallyCar
         Menus menus;
         TouchLayout layout;
         RectTransform safe, panel, touch, rotate, centerText, loading, loadingLevel, limitMark, raceBox, timeBox;
+        Text driftPoints, driftTimes;
+        readonly Text[] tags = new Text[4];
+        int lastDrift = -1, lastTimes = -1;
         Text position, lap, checkpoint, time, best, speed, gear, rpm, mode, limit, big, message, warning, fps, loadingText;
         Image rpmBar;
         MiniMap map;
@@ -115,6 +118,24 @@ namespace RallyCar
             message = ui.Label(UiKit.Rect("Mensagem", centerText, Center, 0f, 245f, 1200f, 90f), "", 74, UiKit.Paper, TextAnchor.MiddleCenter, true);
             warning = ui.Label(UiKit.Rect("Contramao", centerText, Center, 0f, 150f, 1200f, 90f), "CONTRAMÃO", 74, UiKit.Red, TextAnchor.MiddleCenter, true);
             UiKit.Shade(big); UiKit.Shade(message); UiKit.Shade(warning);
+
+            RectTransform d = UiKit.Rect("Drift", panel, Top, 0f, -178f, 520f, 150f);
+            d.gameObject.AddComponent<Canvas>();
+            driftPoints = ui.Label(UiKit.Rect("Pontos", d, Top, 0f, 0f, 520f, 96f), "", 92, UiKit.Amber, TextAnchor.MiddleCenter, true);
+            driftTimes = ui.Label(UiKit.Rect("Vezes", d, Top, 0f, -92f, 520f, 46f), "", 40, UiKit.Paper, TextAnchor.MiddleCenter, true);
+            UiKit.Shade(driftPoints); UiKit.Shade(driftTimes);
+
+            // Gamertag em cima de cada jogador da sala.
+            RectTransform names = UiKit.Fill("Gamertags", panel);
+            names.gameObject.AddComponent<Canvas>();
+            for (int i = 1; i < 4; i++)
+            {
+                RectTransform r = UiKit.Rect("Gamertag", names, Center, 0f, 0f, 400f, 44f);
+                r.anchorMin = r.anchorMax = Vector2.zero;
+                tags[i] = ui.Label(r, "", 34, UiKit.Paper, TextAnchor.MiddleCenter, true);
+                UiKit.Shade(tags[i]);
+                tags[i].enabled = false;
+            }
 
             RectTransform m = UiKit.Rect("Mapa", panel, TopLeft, 36f, -178f, 220f, 220f);
             m.gameObject.AddComponent<Canvas>();
@@ -305,11 +326,14 @@ namespace RallyCar
             if (l != lastLimit) { lastLimit = l; limit.text = l >= 100 ? "" : "ACEL. ATÉ " + l + "%"; }
 
             if (!Race.Free) RaceNumbers(p);
+            DriftNumbers();
+            Gamertags();
 
             int count = Race.State == RaceState.Countdown && Race.Countdown <= 3f ? Mathf.CeilToInt(Race.Countdown) : 0;
             if (count != lastCount) { lastCount = count; big.text = count > 0 ? Numbers[count] : ""; }
             messageTime -= Time.deltaTime;
-            bool talk = messageTime > 0f && Race.State == RaceState.Racing;
+            if (Race.Waiting) { if (message.text != WaitText) message.text = WaitText; messageTime = 0.2f; }
+            bool talk = messageTime > 0f && (Race.State == RaceState.Racing || Race.Waiting);
             if (message.enabled != talk) message.enabled = talk;
             if (warning.enabled != Race.WrongWay) warning.enabled = Race.WrongWay;
 
@@ -318,6 +342,42 @@ namespace RallyCar
             fps.text = !Menus.Meter ? Numbers[Mathf.Clamp(Mathf.RoundToInt(Quality.Fps), 0, 399)] + " FPS"
                 : Mathf.RoundToInt(Quality.Fps) + " FPS   " + Quality.FrameMs.ToString("0.0") + " ms   1% " + Quality.WorstMs.ToString("0.0") + " ms\n"
                   + Menus.TierNames[(int)Quality.Tier] + "   resolução " + Mathf.RoundToInt(Quality.Scale * 100f) + "%   economia " + Quality.Relief;
+        }
+
+        const string WaitText = "ESPERANDO OS OUTROS JOGADORES";
+        static readonly string[] Times = { "", "DRIFT", "DRIFT  x2", "DRIFT  x3", "DRIFT  x4", "DRIFT  x5" };
+
+        /// <summary>Pontos do drift, de 10 em 10 e no máximo 10 vezes por segundo.</summary>
+        void DriftNumbers()
+        {
+            DriftScore d = Race.Drift;
+            bool on = d.Points >= 30f && Race.State == RaceState.Racing;
+            if (driftPoints.enabled != on) driftPoints.enabled = driftTimes.enabled = on;
+            if (!on) { lastDrift = -1; return; }
+            int v = (int)(d.Points / 10f);
+            if (v != lastDrift && Time.unscaledTime >= nextDrift)
+            {
+                nextDrift = Time.unscaledTime + 0.1f;
+                lastDrift = v;
+                driftPoints.text = (v * 10).ToString();
+            }
+            if (d.Multiplier != lastTimes) { lastTimes = d.Multiplier; driftTimes.text = Times[Mathf.Clamp(lastTimes, 0, 5)]; }
+        }
+
+        float nextDrift;
+
+        void Gamertags()
+        {
+            for (int i = 1; i < 4; i++)
+            {
+                bool on = Race.Versus && Race.Net.Present(i);
+                Vector3 at = on ? Race.World.Eye.WorldToViewportPoint(Race.Cars[i].transform.position + Vector3.up * 2.1f) : Vector3.zero;
+                on = on && at.z > 2f && at.z < 160f && at.x > 0f && at.x < 1f && at.y > 0f && at.y < 1f;
+                if (tags[i].enabled != on) tags[i].enabled = on;
+                if (!on) continue;
+                if (tags[i].text != Race.Net.Name(i)) tags[i].text = Race.Net.Name(i);
+                tags[i].rectTransform.anchorMin = tags[i].rectTransform.anchorMax = new Vector2(at.x, at.y);
+            }
         }
 
         void RaceNumbers(RaceProgress p)

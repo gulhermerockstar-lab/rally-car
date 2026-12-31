@@ -1,0 +1,433 @@
+// Conta, salas e corrida entre jogadores.
+//
+// Banco: funções "rally_..." do Supabase (Servidor/banco.sql). Recados da sala (carregou, largou, chegou, saiu) passam pelo
+// canal em tempo real do Supabase. As posições dos carros vão direto de um aparelho para o outro (WebRTC); quando a rede
+// não deixa, passam pelo mesmo canal, em ritmo menor.
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var server = window.rallyServidor || {}, base = String(server.url || "").replace(/\/+$/, ""), key = server.chave || "", ready = !!(base && key);
+  var MAPS = { neve: "Vale Branco", serra: "Serra Alta", terra: "Sertão", aberto: "Mundo Aberto" };
+  var CARS = { compacto: "Norvi Kiska R", seda: "Tovaro Boreal 4", cupe: "Vestra Zenda GT", picape: "Grauna Serrana", suv: "Altiro Pampa X", buggy: "Calango Duna 2", classico: "Solare 1968 Corsário", prototipo: "Kairós K1 Proto" };
+  var ICE = server.ice || [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }];
+  var token = read("rally.sessao"), me = null, room = null, player = { carro: "compacto", visual: "" }, page = "", drawn = "", lastRace = 0, race = null;
+
+  function read(k) { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } }
+  function write(k, v) { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) {} }
+  function game(method, text) {
+    if (!window.rallyInstance) { setTimeout(function () { game(method, text); }, 200); return; }
+    if (text === undefined) window.rallyInstance.SendMessage("Jogo", method); else window.rallyInstance.SendMessage("Jogo", method, String(text));
+  }
+
+  // ---------------------------------------------------------------- banco
+  function call(name, args) {
+    var body = {}, stop = window.AbortController ? new AbortController() : null, timer = stop && setTimeout(function () { stop.abort(); }, 12000);
+    if (name !== "entrar" && name !== "criar_conta") body.p_token = token;
+    for (var k in args || {}) body["p_" + k] = args[k];
+    return fetch(base + "/rest/v1/rpc/rally_" + name, { method: "POST", headers: { "Content-Type": "application/json", apikey: key }, body: JSON.stringify(body), signal: stop ? stop.signal : undefined, keepalive: name === "sair_sala" })
+      .then(function (r) { if (!r.ok) throw new Error("banco " + r.status); return r.json(); })
+      .then(function (r) { clearTimeout(timer); return r || { erro: "O servidor não respondeu direito." }; },
+        function (e) { clearTimeout(timer); console.warn("Rally Car online: " + e.message); return { erro: "Sem conexão com o servidor. Confira a internet e tente de novo.", rede: true }; });
+  }
+  // Mostra o erro na tela; sessão vencida volta para a entrada.
+  function run(name, args, done) {
+    warn("");
+    busy(true);
+    return call(name, args).then(function (r) {
+      busy(false);
+      if (r.erro === "sessao") { expired(); return; }
+      if (r.erro === "fora") { leftRoom("Você não está mais nessa sala."); return; }
+      if (r.erro) { warn(r.erro); return; }
+      done(r);
+    });
+  }
+  function expired() {
+    var had = !!me;
+    if (race) game("OnlineEnd");
+    token = ""; write("rally.sessao", ""); me = null; room = null;
+    endNet();
+    game("AccountOut");
+    if (page) { show("entrar"); if (had) warn("Sua sessão terminou. Entre de novo."); }
+  }
+
+  // ---------------------------------------------------------------- telas
+  function el(tag, props, children) {
+    var e = document.createElement(tag);
+    for (var k in props || {}) { if (k === "attrs") for (var a in props.attrs) e.setAttribute(a, props.attrs[a]); else e[k] = props[k]; }
+    (children || []).forEach(function (c) { if (c) e.appendChild(typeof c === "string" ? document.createTextNode(c) : c); });
+    return e;
+  }
+  function button(text, click, main) { return el("button", { type: "button", textContent: text, onclick: click, className: main ? "principal" : "" }); }
+  function field(text, props, attrs) { var i = el("input", props); for (var a in attrs || {}) i.setAttribute(a, attrs[a]); return { input: i, box: el("label", {}, [el("span", { textContent: text }), i]) }; }
+  function check(text, value, change) { var i = el("input", { type: "checkbox", checked: value }); if (change) i.onchange = function () { change(i.checked); }; return { input: i, box: el("label", { className: "marca" }, [i, el("span", { textContent: text })]) }; }
+  function mapSelect(value, change) {
+    var s = el("select", {}, Object.keys(MAPS).map(function (k) { return el("option", { value: k, textContent: MAPS[k], selected: k === value }); }));
+    if (change) s.onchange = function () { change(s.value); };
+    return { input: s, box: el("label", {}, [el("span", { textContent: "Mapa" }), s]) };
+  }
+  function tag(p) { return el("span", {}, [p.gamertag, p.admin ? el("b", { className: "selo", textContent: "ADMIN" }) : null, p.dono ? el("b", { className: "selo", textContent: "DONO" }) : null]); }
+  function warn(text) { var a = $("online-aviso"); a.textContent = text || ""; a.hidden = !text; if (text) $("online").scrollTop = 0; }
+  function busy(on) { Array.prototype.forEach.call($("online-corpo").querySelectorAll("button"), function (b) { if (on) { b.dataset.antes = b.disabled ? "1" : ""; b.disabled = true; } else if (b.dataset.antes !== undefined) { b.disabled = b.dataset.antes === "1"; delete b.dataset.antes; } }); }
+  function put(title, nodes) { $("online-titulo").textContent = title; var c = $("online-corpo"); c.textContent = ""; nodes.forEach(function (n) { if (n) c.appendChild(n); }); }
+  function form(nodes, submit) { var f = el("form", { noValidate: true }, nodes); f.onsubmit = function (e) { e.preventDefault(); submit(); }; return f; }
+
+  function show(name) {
+    page = name; drawn = "";
+    $("online").hidden = false;
+    warn("");
+    ({ desligado: off, entrar: login, trocar: change, conta: account, salas: rooms, sala: lobby })[name]();
+    $("online").scrollTop = 0;
+  }
+  function close() {
+    if (!page) return;
+    page = "";
+    $("online").hidden = true;
+    if (document.activeElement) document.activeElement.blur();
+    window.scrollTo(0, 0); // o teclado do iPhone deixa a página deslocada
+    $("unity-canvas").focus();
+    game("PanelClosed");
+  }
+
+  function off() { put("ONLINE", [el("p", { textContent: "O modo online ainda não foi ligado neste site. As corridas contra o computador funcionam normalmente." }), button("VOLTAR", close, true)]); }
+
+  function login() {
+    var g = field("Gamertag", { type: "text", maxLength: 16 }, { autocomplete: "username", autocapitalize: "none", autocorrect: "off", spellcheck: "false" });
+    var s = field("Senha", { type: "password", maxLength: 72 }, { autocomplete: "current-password" });
+    var go = function (name) {
+      var tagName = g.input.value.trim();
+      if (!tagName || !s.input.value) { warn("Escreva o gamertag e a senha."); return; }
+      run(name, { gamertag: tagName, senha: s.input.value }, signed);
+    };
+    put("ENTRAR", [form([g.box, s.box, el("div", { className: "linha" }, [el("button", { type: "submit", className: "principal", textContent: "ENTRAR" }), button("CRIAR CONTA NOVA", function () { go("criar_conta"); })])], function () { go("entrar"); }),
+      el("p", { textContent: "Para criar a conta, escreva o gamertag e a senha que você quer (8 letras ou números, no mínimo) e toque em Criar conta nova. Anote a senha: o jogo não pede e-mail, então não há como recuperar sozinho." })]);
+  }
+  function signed(r) {
+    token = r.token || token;
+    write("rally.sessao", token);
+    if (r.trocar_senha) { me = { gamertag: r.gamertag, admin: r.admin, trocar: true }; show("trocar"); return; }
+    enter(r);
+    show("salas");
+  }
+  function enter(r) {
+    me = { gamertag: r.gamertag, admin: r.admin, trocar: false };
+    game("AccountIn", r.gamertag + ";" + (r.admin ? 1 : 0) + ";" + r.revisao + "\n" + (r.dados || ""));
+  }
+
+  function change() {
+    var forced = me && me.trocar;
+    var user = el("input", { type: "text", value: me ? me.gamertag : "", hidden: true }); user.setAttribute("autocomplete", "username");
+    var a = field("Senha atual", { type: "password", maxLength: 72 }, { autocomplete: "current-password" });
+    var n = field("Senha nova", { type: "password", maxLength: 72 }, { autocomplete: "new-password" });
+    var r = field("Repita a senha nova", { type: "password", maxLength: 72 }, { autocomplete: "new-password" });
+    put("TROCAR SENHA", [forced ? el("p", { textContent: "Primeira entrada de " + me.gamertag + ": troque a senha para continuar." }) : null,
+      form([user, a.box, n.box, r.box, el("div", { className: "linha" }, [el("button", { type: "submit", className: "principal", textContent: "SALVAR SENHA" }), forced ? button("SAIR DA CONTA", logout) : button("VOLTAR", function () { show("conta"); })])], function () {
+        if (n.input.value !== r.input.value) { warn("As duas senhas novas estão diferentes."); return; }
+        run("trocar_senha", { atual: a.input.value, nova: n.input.value }, function (x) { signed(x); warn("Senha trocada. Os outros aparelhos precisam entrar de novo."); });
+      })]);
+  }
+  function account() {
+    put("CONTA", [el("p", {}, [tag(me)]), el("p", { textContent: me.admin ? "Administrador: moedas infinitas e comando em todas as salas." : "Moedas, carros e recordes ficam guardados nesta conta e aparecem em qualquer aparelho." }),
+      el("div", { className: "linha" }, [button("VOLTAR ÀS SALAS", function () { show("salas"); }, true), button("TROCAR SENHA", function () { show("trocar"); }), button("SAIR DA CONTA", logout)])]);
+  }
+  function logout() {
+    var wait = pending ? call("salvar", { dados: pending }) : Promise.resolve();
+    pending = "";
+    wait.then(function () { return call("sair"); });
+    token = ""; write("rally.sessao", ""); me = null; room = null;
+    endNet();
+    game("AccountOut");
+    show("entrar");
+  }
+
+  function rooms() {
+    var list = el("ul"), m = mapSelect(read("rally.salaMapa") || "neve"), pub = check("Aparecer na lista de salas", true);
+    var code = field("Código da sala", { type: "text", maxLength: 5 }, { autocomplete: "off", autocapitalize: "characters", autocorrect: "off", spellcheck: "false" });
+    put("SALAS", [el("div", { className: "linha" }, [el("p", {}, ["Conta: ", tag(me)]), button("CONTA E SENHA", function () { show("conta"); })]),
+      el("h3", { textContent: "Salas abertas" }), list,
+      el("h3", { textContent: "Criar sala" }), el("div", { className: "linha" }, [m.box, pub.box, button("CRIAR SALA", function () {
+        write("rally.salaMapa", m.input.value);
+        run("criar_sala", { mapa: m.input.value, publica: pub.input.checked, carro: player.carro, visual: player.visual }, joined);
+      }, true)]),
+      el("h3", { textContent: "Entrar com código" }), form([el("div", { className: "linha" }, [code.box, el("button", { type: "submit", textContent: "ENTRAR NA SALA" })])], function () { if (code.input.value.trim()) join(code.input.value); })]);
+    list.appendChild(el("li", {}, [el("span", { textContent: "Procurando salas" })]));
+    refreshRooms(list);
+  }
+  function refreshRooms(list) {
+    if (page !== "salas" || !list.isConnected) return;
+    call("salas").then(function (r) {
+      if (page !== "salas" || !list.isConnected) return;
+      if (r.erro === "sessao") { expired(); return; }
+      var now = JSON.stringify(r);
+      if (now !== list.dataset.visto) {
+        list.dataset.visto = now;
+        list.textContent = "";
+        if (r.erro) list.appendChild(el("li", {}, [el("span", { textContent: r.erro })]));
+        else if (!r.salas.length) list.appendChild(el("li", {}, [el("span", { textContent: "Nenhuma sala aberta agora. Crie a sua e passe o código para os amigos." })]));
+        else r.salas.forEach(function (s) {
+          list.appendChild(el("li", {}, [el("div", {}, [el("span", {}, ["Sala de " + s.dono, s.admin ? el("b", { className: "selo", textContent: "ADMIN" }) : null]), el("small", { textContent: (MAPS[s.mapa] || s.mapa) + ", " + s.jogadores + " de 4" + (s.correndo ? ", correndo agora" : "") + (s.publica ? "" : ", fechada") })]),
+            el("button", { type: "button", textContent: "ENTRAR", disabled: s.jogadores >= 4, onclick: function () { join(s.codigo); } })]));
+        });
+      }
+      setTimeout(function () { refreshRooms(list); }, 4000);
+    });
+  }
+  function join(code) { run("entrar_sala", { codigo: code, carro: player.carro, visual: player.visual }, joined); }
+  function joined(r) {
+    room = r;
+    lastRace = r.corrida; // corrida que já estava em andamento não me puxa
+    listen();
+    poll(1500);
+    show("sala");
+  }
+  function leftRoom(text) {
+    room = null;
+    clearTimeout(pollTimer);
+    endNet();
+    if (page) { show(me ? "salas" : "entrar"); warn(text); }
+  }
+
+  function lobby() {
+    if (!room) { show("salas"); return; }
+    var now = JSON.stringify([room.codigo, room.mapa, room.contato, room.publica, room.correndo, room.manda, room.jogadores]);
+    if (now === drawn) return;
+    drawn = now;
+    var order = function (a, v) { return function () { run("mandar", { codigo: room.codigo, acao: a, valor: v === undefined ? null : v }, function (r) { if (r.codigo) { update(r); } else if (r.ok) leftRoom(""); }); }; };
+    var gone = room.jogadores.filter(function (p) { return !p.pronto; }).length, people = room.jogadores.length;
+    var list = el("ul", {}, room.jogadores.map(function (p) {
+      var mine = p.lugar === room.lugar;
+      return el("li", {}, [el("div", {}, [tag(p), el("small", { textContent: (mine ? "Você, " : "") + (CARS[p.carro] || p.carro) + (p.pronto ? "" : ", correndo") })]), room.manda && !mine ? button("RETIRAR", order("expulsar", p.gamertag)) : null]);
+    }));
+    var controls = room.manda ? [el("div", { className: "linha" }, [mapSelect(room.mapa, function (v) { order("mapa", v)(); }).box, check("Carros batem uns nos outros", room.contato, function (v) { order("contato", v ? "1" : "0")(); }).box, check("Aparecer na lista de salas", room.publica, function (v) { order("publica", v ? "1" : "0")(); }).box])]
+      : [el("p", { textContent: "Mapa: " + MAPS[room.mapa] + ". " + (room.contato ? "Os carros batem uns nos outros." : "Os carros não se tocam.") })];
+    var state = gone ? "A corrida ainda não terminou para todos." : people < 2 ? "Falta mais alguém. Passe o código para um amigo." : room.manda ? "" : "Esperando o dono da sala começar.";
+    var start = button("COMEÇAR CORRIDA", order("correr"), true); start.disabled = people < 2 || gone > 0;
+    put("SALA", [el("p", {}, ["Código para os amigos entrarem:"]), el("div", { className: "codigo", textContent: room.codigo }), state ? el("p", { textContent: state }) : null,
+      el("div", { className: "linha" }, [room.manda ? start : null, button("SAIR DA SALA", function () { clearTimeout(pollTimer); call("sair_sala"); leftRoom(""); }), room.manda ? button("FECHAR SALA", order("fechar")) : null]), list].concat(controls));
+  }
+
+  // ---------------------------------------------------------------- acompanhar a sala
+  var pollTimer = 0, polling = false;
+  function poll(ms) { clearTimeout(pollTimer); pollTimer = setTimeout(tick, ms); }
+  function tick() {
+    if (!room || polling) return;
+    polling = true;
+    call("sala", { terminada: race ? race.id - 1 : lastRace, carro: player.carro, visual: player.visual }).then(function (r) {
+      polling = false;
+      if (!room) return;
+      if (r.erro === "sessao") { expired(); return; }
+      if (r.erro === "fora") { if (race) { race = null; game("OnlineEnd"); } leftRoom("Você não está mais nessa sala."); return; }
+      if (!r.erro) update(r);
+      if (room) poll(race ? 6000 : 1500);
+    });
+  }
+  function update(r) {
+    var changed = room && r.chave !== room.chave;
+    room = r;
+    if (changed) listen();
+    var mine = r.jogadores.filter(function (p) { return p.lugar === r.lugar; })[0];
+    if (!race && r.corrida > lastRace && mine && !mine.pronto && r.participantes.some(function (p) { return p.lugar === r.lugar; })) { begin(r); return; }
+    if (page === "sala") lobby();
+  }
+
+  // ---------------------------------------------------------------- canal da sala (Supabase Realtime)
+  var socket = null, topic = "", ref = 0, beat = 0, retry = 0, joinedTopic = false;
+  function listen() {
+    var want = "realtime:sala-" + room.codigo + "-" + room.chave;
+    if (socket && topic === want) return;
+    hang();
+    topic = want;
+    connect();
+  }
+  function connect() {
+    if (!topic) return;
+    var mine = topic, s;
+    try { s = socket = new WebSocket(base.replace(/^http/, "ws") + "/realtime/v1/websocket?apikey=" + encodeURIComponent(key) + "&vsn=1.0.0"); } catch (e) { return; }
+    s.onopen = function () {
+      frame("phx_join", { config: { broadcast: { self: false, ack: false }, presence: { key: "" }, postgres_changes: [], private: false } });
+      clearInterval(beat);
+      beat = setInterval(function () { if (s.readyState === 1) s.send(JSON.stringify({ topic: "phoenix", event: "heartbeat", payload: {}, ref: String(++ref) })); }, 25000);
+    };
+    s.onmessage = function (e) {
+      var m;
+      try { m = JSON.parse(e.data); } catch (x) { return; }
+      if (s !== socket || m.topic !== mine) return;
+      if (m.event === "phx_reply" && m.payload && m.payload.status === "ok") { if (!joinedTopic) { joinedTopic = true; retry = 0; step(); } }
+      else if (m.event === "phx_reply" && m.payload && m.payload.status === "error") console.warn("Rally Car online: canal recusado", JSON.stringify(m.payload.response));
+      else if (m.event === "phx_error" || m.event === "phx_close") s.close();
+      else if (m.event === "broadcast" && m.payload && m.payload.payload) heard(m.payload.payload);
+    };
+    s.onclose = function () {
+      if (s !== socket) return;
+      joinedTopic = false; clearInterval(beat); socket = null;
+      setTimeout(function () { if (!socket && topic === mine) connect(); }, Math.min(8000, 500 * Math.pow(2, retry++)));
+    };
+  }
+  function frame(event, payload) { if (socket && socket.readyState === 1) socket.send(JSON.stringify({ topic: topic, event: event, payload: payload, ref: String(++ref) })); }
+  function say(o) {
+    if (!race || !joinedTopic) return;
+    o.de = race.me; o.c = race.id;
+    frame("broadcast", { type: "broadcast", event: "m", payload: o });
+  }
+  function hang() { var s = socket; socket = null; topic = ""; joinedTopic = false; clearInterval(beat); if (s) s.close(); }
+
+  // ---------------------------------------------------------------- corrida
+  function begin(r) {
+    lastRace = r.corrida;
+    race = { id: r.corrida, me: r.lugar, others: {}, loaded: false, went: false, readyAt: 0, timer: 0, sent: 0 };
+    r.participantes.forEach(function (p) { if (p.lugar !== r.lugar) race.others[p.lugar] = { ready: false, pc: null, ch: null, tries: 0, since: 0, queue: [] }; });
+    // Som e tela cheia continuam liberados pelo toque anterior; aqui só escondemos o painel.
+    if (page) { page = ""; $("online").hidden = true; if (document.activeElement) document.activeElement.blur(); $("unity-canvas").focus(); }
+    game("OnlineStart", r.mapa + ";" + r.lugar + ";" + (r.contato ? 1 : 0) + "\n" + r.participantes.map(function (p) { return [p.lugar, p.gamertag, p.carro, p.visual].join(";"); }).join("\n"));
+    race.timer = setInterval(step, 1000);
+    poll(6000);
+    step();
+  }
+  function step() {
+    if (!race) return;
+    var now = Date.now(), slots = Object.keys(race.others).map(Number);
+    if (race.loaded && !race.went) {
+      say({ t: "pronto" });
+      var leader = slots.every(function (s) { return s > race.me; }), all = slots.every(function (s) { return race.others[s].ready; });
+      // Quem não carregar em 25 s larga atrasado. Se o aparelho que dá a largada sumir, cada um larga sozinho.
+      if (!slots.length || leader && (all || now - race.readyAt > 25000)) { say({ t: "go" }); go(); }
+      else if (now - race.readyAt > 35000) go();
+    }
+    // O jogador de lugar maior pede a ligação direta e o de lugar menor oferece.
+    slots.forEach(function (s) {
+      var o = race.others[s];
+      if (joinedTopic && s < race.me && !(o.ch && o.ch.readyState === "open") && o.tries < 6 && now - o.since > 5000 && window.RTCPeerConnection) { o.since = now; o.tries++; say({ t: "quero", para: s }); }
+    });
+  }
+  function go() { if (race && !race.went) { race.went = true; game("OnlineGo"); } }
+  function heard(m) {
+    if (!race || m.c !== race.id || !race.others[m.de]) return;
+    var o = race.others[m.de];
+    if (m.t === "p") game("OnlineState", m.de + ":" + m.d);
+    else if (m.t === "pronto") { o.ready = true; if (race.went) say({ t: "go" }); else allReady(); }
+    else if (m.t === "go") { if (race.loaded) go(); else race.early = true; }
+    else if (m.t === "chegou") game("OnlineFinish", m.de + ";" + (m.v | 0));
+    else if (m.t === "saiu") { drop(m.de); }
+    else if (m.para === race.me) signal(m, o);
+  }
+  // Largada assim que o último avisa, sem esperar o próximo segundo.
+  function allReady() {
+    var slots = Object.keys(race.others).map(Number);
+    if (race.loaded && slots.every(function (s) { return s > race.me && race.others[s].ready; })) { say({ t: "go" }); go(); }
+  }
+  function drop(slot) {
+    var o = race && race.others[slot];
+    if (!o) return;
+    if (o.pc) o.pc.close();
+    delete race.others[slot];
+    game("OnlineLeft", slot);
+  }
+
+  // ---------------------------------------------------------------- ligação direta (WebRTC)
+  function peer(slot, o) {
+    if (o.pc) o.pc.close();
+    var pc = o.pc = new RTCPeerConnection({ iceServers: ICE });
+    o.ch = null; o.queue = [];
+    pc.onicecandidate = function (e) { if (e.candidate && o.pc === pc) say({ t: "ice", para: slot, i: o.id, d: e.candidate.toJSON() }); };
+    pc.ondatachannel = function (e) { wire(slot, o, e.channel); };
+    return pc;
+  }
+  function wire(slot, o, ch) { o.ch = ch; ch.onmessage = function (e) { if (typeof e.data === "string" && e.data.length < 400 && race && race.others[slot] === o) game("OnlineState", slot + ":" + e.data); }; }
+  function signal(m, o) {
+    var pc, slot = m.de, failed = function (e) { console.warn("Rally Car online: ligação direta falhou (" + e.message + ")"); };
+    if (m.t === "quero") {
+      if (!window.RTCPeerConnection) return;
+      o.id = Date.now();
+      pc = peer(slot, o);
+      wire(slot, o, pc.createDataChannel("p", { ordered: false, maxRetransmits: 0 }));
+      pc.createOffer().then(function (d) { return pc.setLocalDescription(d); }).then(function () { say({ t: "oferta", para: slot, i: o.id, d: pc.localDescription.sdp }); }).catch(failed);
+    } else if (m.t === "oferta") {
+      o.id = m.i;
+      pc = peer(slot, o);
+      pc.setRemoteDescription({ type: "offer", sdp: m.d }).then(function () { flush(o, pc); return pc.createAnswer(); }).then(function (d) { return pc.setLocalDescription(d); }).then(function () { say({ t: "resposta", para: slot, i: o.id, d: pc.localDescription.sdp }); }).catch(failed);
+    } else if (!o.pc || m.i !== o.id) return;
+    else if (m.t === "resposta") { pc = o.pc; pc.setRemoteDescription({ type: "answer", sdp: m.d }).then(function () { flush(o, pc); }).catch(failed); }
+    else if (m.t === "ice") { if (o.pc.remoteDescription) o.pc.addIceCandidate(m.d).catch(function () {}); else o.queue.push(m.d); }
+  }
+  function flush(o, pc) { o.queue.splice(0).forEach(function (c) { pc.addIceCandidate(c).catch(function () {}); }); }
+
+  function endRace() {
+    if (!race) return;
+    clearInterval(race.timer);
+    Object.keys(race.others).forEach(function (s) { if (race.others[s].pc) race.others[s].pc.close(); });
+    race = null;
+  }
+  function endNet() { endRace(); hang(); }
+
+  // ---------------------------------------------------------------- gravação do progresso
+  var pending = "", saving = false;
+  function flushSave() {
+    if (!pending || saving || !token || !me || me.trocar) return;
+    var data = pending;
+    pending = ""; saving = true;
+    call("salvar", { dados: data }).then(function (r) {
+      saving = false;
+      if (r.erro === "sessao") { expired(); return; }
+      if (r.rede) { if (!pending) pending = data; setTimeout(flushSave, 10000); return; }
+      if (r.revisao !== undefined) game("AccountSaved", r.revisao);
+      flushSave();
+    });
+  }
+
+  // ---------------------------------------------------------------- ligação com o jogo
+  function car(line) { var p = String(line).split(";"); if (p.length > 1) player = { carro: p[0], visual: p[1] }; }
+  window.rallyOnline = {
+    abrir: function (line) {
+      car(line);
+      if (!ready) { show("desligado"); return; }
+      if (!me) { show("entrar"); if (token) restore(true); return; }
+      if (me.trocar) { show("trocar"); return; }
+      if (room) { show("sala"); poll(0); return; }
+      show("salas");
+    },
+    salvar: function (data) { pending = data; flushSave(); },
+    evento: function (text) {
+      var p = text.split(";");
+      if (p[0] === "carro") car(p.slice(1).join(";"));
+      if (!race) return;
+      if (p[0] === "pronto") { race.loaded = true; race.readyAt = Date.now(); if (race.early) go(); step(); }
+      else if (p[0] === "chegou") { var m = { t: "chegou", v: +p[1] }; say(m); [1500, 4000].forEach(function (t) { setTimeout(function () { say({ t: "chegou", v: +p[1] }); }, t); }); }
+      else if (p[0] === "saiu") { say({ t: "saiu" }); endRace(); poll(0); }
+    },
+    estado: function (text) {
+      if (!race) return;
+      var relay = false;
+      for (var s in race.others) {
+        var ch = race.others[s].ch;
+        if (ch && ch.readyState === "open") { if (ch.bufferedAmount < 4000) try { ch.send(text); } catch (e) {} } else relay = true;
+      }
+      var now = Date.now();
+      if (relay && now - race.sent > 220) { race.sent = now; say({ t: "p", d: text }); }
+    },
+    jogoPronto: function () { if (ready && token) restore(false); },
+    situacao: function () { return { conta: me, sala: room && room.codigo, corrida: race && { largou: race.went, ligacoes: Object.keys(race.others).map(function (s) { var c = race.others[s].ch; return s + ":" + (c ? c.readyState : "canal"); }) } }; }
+  };
+  // Sessão guardada no aparelho: entra sozinho ao abrir o jogo.
+  function restore(visible) {
+    if (visible) busy(true);
+    call("minha_conta").then(function (r) {
+      if (visible) busy(false);
+      if (me) return;
+      if (r.erro === "sessao") { expired(); return; }
+      if (r.erro) { if (page === "entrar") warn(r.erro); return; }
+      if (r.trocar_senha) me = { gamertag: r.gamertag, admin: r.admin, trocar: true }; else enter(r);
+      if (page === "entrar") show(me.trocar ? "trocar" : "salas");
+    });
+  }
+
+  $("online-fechar").addEventListener("click", close);
+  // O jogo escuta o teclado na janela inteira: com o painel aberto, as teclas ficam só no painel.
+  ["keydown", "keyup", "keypress"].forEach(function (n) {
+    window.addEventListener(n, function (e) {
+      if (!page) return;
+      if (n === "keydown" && e.key === "Escape") close();
+      e.stopImmediatePropagation();
+    }, true);
+  });
+  window.addEventListener("pagehide", function () { if (room) { say({ t: "saiu" }); call("sair_sala"); } });
+  window.addEventListener("online", flushSave);
+})();

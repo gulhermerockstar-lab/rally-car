@@ -1,6 +1,6 @@
 # Rally Car
 
-Rally em 3D para um jogador, feito na **Unity 6 com URP**, para jogar no navegador do celular (deitado) e do computador. São 8 carros, 4 mapas e corridas contra 3 rivais, com câmbio automático ou manual, acelerador regulável e freio de mão para drift. Não há código de rede: moedas, carros e recordes ficam salvos no próprio aparelho.
+Rally em 3D para um jogador ou até 4 pela internet, feito na **Unity 6 com URP**, para jogar no navegador do celular (deitado) e do computador. São 8 carros, 4 mapas e corridas contra 3 rivais, com câmbio automático ou manual, acelerador regulável e freio de mão para drift. Moedas, carros e recordes ficam salvos no próprio aparelho ou, com o modo online ligado, na conta do jogador.
 
 Tudo é gerado por código: pistas, cidade, vegetação, carros, texturas, céu e sons. O único arquivo externo é a fonte Saira Condensed (licença livre OFL, em `Assets/RallyCar/Fontes`).
 
@@ -100,6 +100,26 @@ Todos os carros e marcas são inventados. Você começa com o Kiska R, o Vale Br
 - **Passeio livre:** anda por qualquer mapa seu, sem tempo nem posição, com os outros pilotos rodando por lá.
 - **Rivais:** dificuldade fácil, média ou difícil, e a batida com eles pode ser desligada na tela de mapas.
 - **Opções:** volume geral e do motor, câmbio, qualidade, tela cheia, medidor de desempenho e o editor dos controles da tela (mover, tamanho, opacidade, salvar e restaurar).
+
+## Rivais, drift e música
+
+- **Rivais**: a cada corrida o jogo sorteia 3 carros de força parecida com a do seu, pintura, número, lugar no grid, linha na pista, ritmo, reação na largada e erros (`Nature` em `AiDriver.cs`, sorteio em `RaceManager.PickRivals`).
+- **Drift**: conta acima de 38 km/h, com o carro de lado a partir de 15 graus. Velocidade, ângulo e duração aumentam os pontos (até x5). Um drift de 200 pontos ou mais vira moedas, 1 a cada 25 pontos. Bater ou voltar para a pista perde o que ainda não foi guardado (`DriftScore.cs`).
+- **Música**: 4 faixas originais, compostas por `Ferramentas/musica.py`. Músicas de filmes têm dono e não podem ir para um site público sem licença. Para usar outra faixa que você possa publicar, ponha o MP3 em `Assets/WebGLTemplates/RallyCar/musica/` e o nome dela na lista `tracks` de `audio.js`.
+
+## Modo online
+
+Contas com gamertag e senha, progresso guardado no banco e salas de 2 a 4 jogadores. O banco é o [Supabase](https://supabase.com), que tem plano gratuito.
+
+1. Crie um projeto no Supabase, abra **SQL Editor**, cole `Servidor/banco.sql` inteiro e toque em **Run**.
+2. Em **Project Settings > API Keys**, copie a chave **publishable** (ou **anon**). O endereço do projeto é `https://<id>.supabase.co`.
+3. Preencha os dois em `Assets/WebGLTemplates/RallyCar/servidor.js` e gere a versão Web de novo. Nunca use ali a chave **secret** ou **service_role**.
+
+Para tornar uma conta administradora (manda em todas as salas e tem moedas infinitas), rode no SQL Editor: `update interno.contas set admin = true where gamertag = 'nome';`
+
+Quem esqueceu a senha recebe uma provisória, trocada na entrada seguinte: `update interno.contas set senha = extensions.crypt('provisoria1', extensions.gen_salt('bf', 10)), trocar_senha = true where gamertag = 'nome';`
+
+Limites: as posições vão direto de um aparelho para o outro (WebRTC), então os jogadores de uma sala podem descobrir o endereço de internet uns dos outros; quando a rede não permite a ligação direta, elas passam pelo Supabase em ritmo menor. As moedas e os tempos são calculados no aparelho, e alguém com conhecimento técnico consegue alterar os próprios.
 
 ## Desempenho
 

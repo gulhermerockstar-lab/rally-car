@@ -5,11 +5,15 @@ namespace RallyCar
 {
     public enum Difficulty { Easy, Medium, Hard }
 
-    /// <summary>Tudo que fica salvo no aparelho: moedas, carros, mapas, personalização e opções.</summary>
+    /// <summary>
+    /// Tudo que fica salvo no aparelho: moedas, carros, mapas, personalização e opções. Com uma conta aberta, o progresso
+    /// (menos as opções) também vai para o banco; ao sair, volta o progresso de visitante.
+    /// </summary>
     public static class Profile
     {
         const string CoinsKey = "rally.moedas", CarsKey = "rally.carros", MapsKey = "rally.mapas", CarKey = "rally.carro", MapKey = "rally.mapa",
-                     LookKey = "rally.visual.", LevelKey = "rally.dificuldade", TouchKey = "rally.colisao", VolumeKey = "rally.volume", EngineKey = "rally.volumeMotor";
+                     LookKey = "rally.visual.", LevelKey = "rally.dificuldade", TouchKey = "rally.colisao", VolumeKey = "rally.volume", EngineKey = "rally.volumeMotor", MusicKey = "rally.musica",
+                     AccountKey = "rally.conta", GuestKey = "rally.visitante", RevisionKey = "rally.revisao", PendingKey = "rally.pendente";
         const int StartCoins = 500;
 
         static readonly HashSet<string> cars = new HashSet<string>(), maps = new HashSet<string>();
@@ -23,6 +27,11 @@ namespace RallyCar
         public static bool Contact { get; private set; }
         public static float Volume { get; private set; }
         public static float EngineVolume { get; private set; }
+        public static float MusicVolume { get; private set; }
+        /// <summary>Conta de administrador: compra tudo sem gastar. Quem diz isso é o banco, a cada entrada.</summary>
+        public static bool Infinite;
+        /// <summary>Progresso mudou (moedas, compras ou visual).</summary>
+        public static event System.Action Changed;
 
         public static void Load()
         {
@@ -40,8 +49,11 @@ namespace RallyCar
             Contact = PlayerPrefs.GetInt(TouchKey, 1) == 1;
             Volume = Mathf.Clamp01(PlayerPrefs.GetFloat(VolumeKey, 0.8f));
             EngineVolume = Mathf.Clamp01(PlayerPrefs.GetFloat(EngineKey, 0.8f));
+            MusicVolume = Mathf.Clamp01(PlayerPrefs.GetFloat(MusicKey, 0.45f));
             AudioListener.volume = Volume;
         }
+
+        static void Commit() { PlayerPrefs.SetInt(PendingKey, 1); PlayerPrefs.Save(); if (Changed != null) Changed(); }
 
         static void Read(string key, HashSet<string> into)
         {
@@ -56,7 +68,7 @@ namespace RallyCar
         public static void SaveLook(int car)
         {
             PlayerPrefs.SetString(LookKey + CarSpec.All[car].Key, looks[car].Save());
-            PlayerPrefs.Save();
+            Commit();
         }
 
         public static void ResetLook(int car)
@@ -70,7 +82,7 @@ namespace RallyCar
             if (!OwnsCar(i)) return;
             Car = i;
             PlayerPrefs.SetString(CarKey, CarSpec.All[i].Key);
-            PlayerPrefs.Save();
+            Commit();
         }
 
         public static void PickMap(int i)
@@ -84,22 +96,112 @@ namespace RallyCar
         public static bool BuyCar(int i) { return !OwnsCar(i) && Buy(CarSpec.All[i].Price, CarSpec.All[i].Key, cars, CarsKey); }
         public static bool BuyMap(int i) { return !OwnsMap(i) && Buy(MapInfo.All[i].Price, MapInfo.All[i].Key, maps, MapsKey); }
 
+        public static bool CanPay(int price) { return Infinite || Coins >= price; }
+
         static bool Buy(int price, string item, HashSet<string> list, string key)
         {
-            if (Coins < price) return false;
-            Coins -= price;
+            if (!CanPay(price)) return false;
+            if (!Infinite) Coins -= price;
             list.Add(item);
             PlayerPrefs.SetInt(CoinsKey, Coins);
             PlayerPrefs.SetString(key, string.Join(",", new List<string>(list).ToArray()));
-            PlayerPrefs.Save();
+            Commit();
             return true;
         }
 
         public static void Earn(int coins)
         {
-            Coins += coins;
+            Coins = Mathf.Min(Coins + coins, 99999999);
             PlayerPrefs.SetInt(CoinsKey, Coins);
+            Commit();
+        }
+
+        // ------------------------------------------------------------ conta
+        static List<string> Numbers()
+        {
+            List<string> keys = new List<string>();
+            foreach (MapInfo m in MapInfo.All)
+            {
+                string end = m == MapInfo.All[0] ? "" : "." + m.Key;
+                keys.Add("rally.melhorVolta" + end);
+                keys.Add("rally.melhorCorrida" + end);
+            }
+            return keys;
+        }
+
+        static List<string> Texts()
+        {
+            List<string> keys = new List<string> { CarsKey, MapsKey, CarKey, MapKey };
+            foreach (CarSpec c in CarSpec.All) keys.Add(LookKey + c.Key);
+            return keys;
+        }
+
+        /// <summary>Progresso em linhas chave=valor; recordes em milésimos.</summary>
+        public static string Export()
+        {
+            System.Text.StringBuilder s = new System.Text.StringBuilder();
+            s.Append(CoinsKey).Append('=').Append(PlayerPrefs.GetInt(CoinsKey, StartCoins));
+            foreach (string k in Texts()) { string v = PlayerPrefs.GetString(k, ""); if (v.Length > 0) s.Append('\n').Append(k).Append('=').Append(v); }
+            foreach (string k in Numbers()) { float v = PlayerPrefs.GetFloat(k, 0f); if (v > 0f) s.Append('\n').Append(k).Append('=').Append(Mathf.RoundToInt(v * 1000f)); }
+            return s.ToString();
+        }
+
+        /// <summary>Troca o progresso do aparelho pelo recebido. Só aceita chaves conhecidas.</summary>
+        static void Import(string data)
+        {
+            List<string> texts = Texts(), numbers = Numbers();
+            PlayerPrefs.DeleteKey(CoinsKey);
+            foreach (string k in texts) PlayerPrefs.DeleteKey(k);
+            foreach (string k in numbers) PlayerPrefs.DeleteKey(k);
+            foreach (string line in data.Split('\n'))
+            {
+                int cut = line.IndexOf('='), n;
+                if (cut < 1) continue;
+                string key = line.Substring(0, cut), value = line.Substring(cut + 1);
+                if (key == CoinsKey) { if (int.TryParse(value, out n)) PlayerPrefs.SetInt(key, Mathf.Clamp(n, 0, 99999999)); }
+                else if (texts.Contains(key)) PlayerPrefs.SetString(key, value);
+                else if (numbers.Contains(key) && int.TryParse(value, out n) && n > 0) PlayerPrefs.SetFloat(key, n * 0.001f);
+            }
             PlayerPrefs.Save();
+            Load();
+        }
+
+        public static bool HasAccount { get { return PlayerPrefs.GetString(AccountKey, "").Length > 0; } }
+
+        /// <summary>Abre uma conta. Devolve true quando é o aparelho que tem o progresso mais novo e ele deve ser enviado.</summary>
+        public static bool EnterAccount(string tag, int revision, string data)
+        {
+            bool same = PlayerPrefs.GetString(AccountKey, "") == tag;
+            // De uma conta direto para outra, o progresso de visitante já está guardado.
+            if (!same && !HasAccount) PlayerPrefs.SetString(GuestKey, Export());
+            // Mudança feita sem internet, sobre a mesma versão do banco: vale a do aparelho.
+            bool mine = same && PlayerPrefs.GetInt(PendingKey, 0) == 1 && PlayerPrefs.GetInt(RevisionKey, -1) == revision;
+            // Conta nova começa com o que o visitante já ganhou.
+            bool empty = data.Length == 0;
+            if (empty && !same && HasAccount) Import(PlayerPrefs.GetString(GuestKey, ""));
+            PlayerPrefs.SetString(AccountKey, tag);
+            PlayerPrefs.SetInt(RevisionKey, revision);
+            if (mine || empty) { PlayerPrefs.SetInt(PendingKey, 1); PlayerPrefs.Save(); return true; }
+            PlayerPrefs.SetInt(PendingKey, 0);
+            Import(data);
+            return false;
+        }
+
+        public static void MarkSaved(int revision, bool complete)
+        {
+            PlayerPrefs.SetInt(RevisionKey, revision);
+            if (complete) PlayerPrefs.SetInt(PendingKey, 0);
+            PlayerPrefs.Save();
+        }
+
+        public static void LeaveAccount()
+        {
+            string guest = PlayerPrefs.GetString(GuestKey, "");
+            PlayerPrefs.DeleteKey(AccountKey);
+            PlayerPrefs.DeleteKey(GuestKey);
+            PlayerPrefs.DeleteKey(RevisionKey);
+            PlayerPrefs.DeleteKey(PendingKey);
+            Import(guest);
         }
 
         /// <summary>Moedas de uma corrida: colocação x mapa x dificuldade, mais um bônus por recorde.</summary>
@@ -118,7 +220,15 @@ namespace RallyCar
         {
             Volume = Mathf.Clamp01(value);
             AudioListener.volume = Volume;
+            WebBridge.Music(MusicVolume * Volume);
             if (save) { PlayerPrefs.SetFloat(VolumeKey, Volume); PlayerPrefs.Save(); }
+        }
+
+        public static void SetMusicVolume(float value, bool save)
+        {
+            MusicVolume = Mathf.Clamp01(value);
+            WebBridge.Music(MusicVolume * Volume);
+            if (save) { PlayerPrefs.SetFloat(MusicKey, MusicVolume); PlayerPrefs.Save(); }
         }
 
         public static void SetEngineVolume(float value, bool save)

@@ -30,6 +30,14 @@
     <p>Gire o celular</p>
   </div>
 
+  <section id="online" role="dialog" aria-modal="true" aria-labelledby="online-titulo" hidden>
+    <div class="folha">
+      <header><h2 id="online-titulo">ONLINE</h2><button id="online-fechar" type="button" aria-label="Fechar">✕</button></header>
+      <p id="online-aviso" role="alert" hidden></p>
+      <div id="online-corpo"></div>
+    </div>
+  </section>
+
   <script>
     // Endereços preenchidos pela Unity ao gerar a versão Web.
     window.rallyBuild = {
@@ -45,6 +53,9 @@
       }
     };
   </script>
+  <script src="audio.js"></script>
+  <script src="servidor.js"></script>
+  <script src="online.js"></script>
   <script src="pagina.js"></script>
 </body>
 </html>

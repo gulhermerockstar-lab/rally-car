@@ -41,6 +41,7 @@
 
   // O jogo avisa quando o cenário terminou de ser montado.
   window.rallyReady = function () {
+    if (window.rallyOnline) window.rallyOnline.jogoPronto();
     if (!$("estado").dataset.erro) {
       $("estado").textContent = "Pronto";
       $("barra").hidden = true;
@@ -52,6 +53,7 @@
 
   $("jogar").addEventListener("click", function () {
     window.rallyEnterRace();
+    if (window.rallyMusica) window.rallyMusica.comecar();
     $("inicio").hidden = true;
     canvas.focus();
   });
