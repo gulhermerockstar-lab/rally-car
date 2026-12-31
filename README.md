@@ -1,8 +1,8 @@
 # Rally Car
 
-Rally na neve em 3D, feito na **Unity 6 com URP**, para jogar no navegador do celular (deitado) e do computador. São 2 voltas contra 3 carros, com câmbio automático ou manual, acelerador regulável e freio de mão para drift.
+Rally em 3D para um jogador, feito na **Unity 6 com URP**, para jogar no navegador do celular (deitado) e do computador. São 8 carros, 4 mapas e corridas contra 3 rivais, com câmbio automático ou manual, acelerador regulável e freio de mão para drift. Não há código de rede: moedas, carros e recordes ficam salvos no próprio aparelho.
 
-Tudo é gerado por código: pista, floresta, montanhas, carro, texturas, céu e sons. O único arquivo externo é a fonte Saira Condensed (licença livre OFL, em `Assets/RallyCar/Fontes`).
+Tudo é gerado por código: pistas, cidade, vegetação, carros, texturas, céu e sons. O único arquivo externo é a fonte Saira Condensed (licença livre OFL, em `Assets/RallyCar/Fontes`).
 
 ## Abrir na Unity
 
@@ -74,6 +74,42 @@ No automático, segurar o freio com o carro parado engata a ré.
 
 **Drift:** entre na curva a uns 80 km/h, vire, puxe o freio de mão por meio segundo e solte. Controle o resto com o acelerador e o volante para o lado contrário.
 
+## Carros, mapas e moedas
+
+Todos os carros e marcas são inventados. Você começa com o Kiska R, o Vale Branco e 500 moedas; o resto é comprado na garagem e na tela de mapas com moedas ganhas nas corridas. Não existe compra com dinheiro real.
+
+| Carro | Tipo | Preço |
+|---|---|---|
+| Norvi Kiska R | Compacto | inicial |
+| Tovaro Boreal 4 | Sedã | 1200 |
+| Vestra Zenda GT | Cupê | 2500 |
+| Grauna Serrana | Picape | 3200 |
+| Altiro Pampa X | SUV | 4200 |
+| Calango Duna 2 | Buggy | 5200 |
+| Solare 1968 Corsário | Clássico | 6500 |
+| Kairós K1 Proto | Protótipo | 12000 |
+
+| Mapa | O que tem | Preço |
+|---|---|---|
+| Vale Branco | Neve, gelo e lago congelado | inicial |
+| Serra Alta | Cascalho, grampos e subidas | 800 |
+| Sertão | Terra, poeira, lama e saltos | 1500 |
+| Mundo Aberto | Cidade, asfalto e estradas do campo | 2500 |
+
+- **Garagem:** troque de carro com as setas ou deslizando o dedo. Pintura, rodas, aerofólio, adesivos, número, faróis e suspensão são grátis.
+- **Passeio livre:** anda por qualquer mapa sem rivais e sem tempo.
+- **Rivais:** dificuldade fácil, média ou difícil, e a batida com eles pode ser desligada na tela de mapas.
+- **Opções:** volume geral e do motor, câmbio, qualidade, tela cheia, medidor de desempenho e o editor dos controles da tela (mover, tamanho, opacidade, salvar e restaurar).
+
+## Desempenho
+
+- Cenário dividido em blocos de terreno que são criados aos poucos em volta do carro e reaproveitados; blocos atrás da câmera ou escondidos pelo relevo não são desenhados.
+- Árvores, pedras e carros têm versões leves para longe; árvores repetidas são desenhadas em lote (GPU instancing). Os shaders são compatíveis com o SRP Batcher.
+- A luz e a sombra do cenário fixo são calculadas uma vez, ao criar cada bloco, e guardadas nos vértices. Sombra em tempo real só até 28, 45 ou 70 m, conforme a qualidade.
+- Partículas, marcas de pneu, vozes de áudio e malhas são reaproveitadas, sem criar memória nova a cada quadro.
+- Resolução dinâmica e qualidade automática: primeiro saem os efeitos pesados, depois cai a resolução e só por último o nível de qualidade.
+- **Opções > Medidor** mostra FPS, tempo de quadro, o 1% pior, a resolução e a qualidade durante a corrida.
+
 ## Os 12 itens de realismo
 
 | Item | Como foi feito | No celular fraco (Baixa) |
@@ -82,26 +118,30 @@ No automático, segurar o freio com o carro parado engata a ré.
 | 2. Normal maps | Rastros de pneu e neve com mapa de normais | Rastros iguais |
 | 3. Roughness map | Gelo liso e brilhante, borracha fosca | Igual |
 | 4. Ambient occlusion | Sombra de contato e oclusão nas malhas; SSAO na Alta | Sem SSAO |
-| 5. HDRI sky | Panorama HDR de fim de tarde calculado por código | Igual |
-| 6. Soft shadows | Sombras suaves da floresta, 1 a 4 cascatas | Mais curtas |
+| 5. HDRI sky | Panorama de fim de tarde com brilho HDR, calculado por código | Igual |
+| 6. Soft shadows | Sombras suaves perto do carro; as do cenário fixo já vêm calculadas | Mais curtas |
 | 7. Planar reflection | Segunda câmera espelhada no lago | Reflexo só do céu |
 | 8. Subsurface scattering | Luz azulada que atravessa a neve | Versão simples |
-| 9. Particles | Neve em cada roda e flocos em dois tamanhos 1:2 | Menos partículas |
+| 9. Particles | Neve, poeira ou lama em cada roda e flocos em dois tamanhos 1:2 | Menos partículas |
 | 10. Volumetric light | Fachos com neve passando dentro | Desligado |
 | 11. Motion blur | Só na Alta; nas outras, flocos esticados e campo de visão | Desligado |
-| 12. Color grade | Tonemapping, tom dividido, vinheta, bloom e grão | Sem bloom e grão |
+| 12. Color grade | Tonemapping, tom dividido, vinheta e bloom | Sem bloom |
 
-A qualidade é escolhida pelo tipo de aparelho e pode ser trocada no menu. Se o jogo ficar abaixo de 30 FPS no celular, ele reduz a resolução e, no modo automático, o nível.
+A qualidade é escolhida pelo tipo de aparelho e pode ser trocada no menu. No modo automático o jogo se ajusta sozinho para manter a fluidez.
 
 ## Onde ajustar
 
 | O quê | Arquivo em `Assets/RallyCar` |
 |---|---|
+| Ficha e física de cada carro, preços | `Scripts/Nucleo/CarSpec.cs` |
+| Mapas, superfícies, clima e preços | `Scripts/Nucleo/MapInfo.cs` |
+| Prêmios em moedas | `Scripts/Jogo/Profile.cs`, função `Reward` |
 | Aderência, freios, direção, drift | `Scripts/Jogo/CarController.cs` |
 | Marchas e torque | `Scripts/Nucleo/Drivetrain.cs` |
-| Suspensão e curvas dos pneus | `Editor/SceneBuilder.cs`, função `Wheel` |
-| Traçado, saltos e gelo | `Scripts/Nucleo/TrackLayout.cs` |
-| Dificuldade dos adversários e voltas | `Scripts/Jogo/RaceManager.cs` (`Skill`, `Laps`) |
+| Curvas dos pneus | `Editor/SceneBuilder.cs`, função `Wheel` |
+| Construção da pista, saltos e gelo | `Scripts/Nucleo/TrackLayout.cs` |
+| Dificuldade dos rivais | `Scripts/Jogo/RaceManager.cs` |
+| Menus e painel | `Scripts/UI/Menus.cs` e `Scripts/UI/Hud.cs` |
 | Níveis de qualidade | `Editor/PipelineFactory.cs` e `Scripts/Jogo/GraphicsQuality.cs` |
 | Cores e efeitos de cinema | `Editor/AssetFactory.cs`, função `Grade` |
 | Página do navegador | `Assets/WebGLTemplates/RallyCar` |
