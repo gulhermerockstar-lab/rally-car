@@ -1,0 +1,119 @@
+:root { color-scheme: light; --red: #d9281e; --ink: #14181c; --plate: #f5f5f0; --gold: #ffb81c; --gap: max(14px, env(safe-area-inset-left, 0px)); --foot: max(14px, env(safe-area-inset-bottom, 0px)); --top: max(14px, env(safe-area-inset-top, 0px)); }
+* { box-sizing: border-box; min-width: 0; }
+html, body { height: 100%; margin: 0; overflow: hidden; background: #cfe0ee; color: var(--ink); font: 500 17px/1.35 'Saira Condensed', 'Arial Narrow', sans-serif; overscroll-behavior: none; }
+body { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
+[hidden] { display: none !important; }
+#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+
+button { font: 700 20px/1 'Saira Condensed', 'Arial Narrow', sans-serif; color: var(--ink); background: var(--plate); border: 0; border-radius: 6px; min-height: 48px; padding: 0 18px; text-align: left; cursor: pointer; }
+button:hover { background: #fff; }
+button:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+button:active { transform: translateY(1px); }
+.go { background: var(--red); color: #fff; font-size: 26px; min-height: 58px; }
+.go:hover { background: #b91d14; }
+.go:disabled { background: #7d3a36; cursor: wait; }
+
+/* Telas */
+.screen { position: fixed; inset: 0; overflow-y: auto; padding: calc(var(--top) + 3vh) max(5vw, var(--gap)) calc(var(--foot) + 12px); display: flex; flex-direction: column; justify-content: center; align-items: flex-start; }
+.screen > :first-child { margin-top: auto; }
+.screen > :last-child { margin-bottom: auto; }
+.dim { background: #14181cb8; align-items: center; }
+h1 { margin: 0; padding: .02em .16em .06em; background: var(--red); color: #fff; border: 5px solid #fff; border-radius: 10px; font-size: clamp(56px, 13vmin, 118px); font-weight: 900; line-height: .92; }
+h2 { margin: 0 0 14px; font-size: 48px; font-weight: 900; line-height: 1; }
+.dim h2 { color: #fff; }
+#lead { max-width: 25em; margin: 12px 0 14px; padding: 6px 12px 7px; font-size: 18px; font-weight: 700; background: #14181cd9; color: #fff; border-radius: 6px; }
+.menu { display: grid; gap: 8px; width: min(340px, 100%); }
+#record { margin: 12px 0 0; font-size: 20px; font-weight: 700; }
+#record:empty { display: none; }
+#keys { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 16px 0 0; padding: 10px 14px; background: #14181cd9; color: #fff; border-radius: 6px; font-size: 16px; }
+#keys div { display: flex; gap: 7px; }
+dt { font-weight: 900; color: var(--gold); }
+dd { margin: 0; }
+#result section { background: var(--plate); border-top: 10px solid var(--red); border-radius: 8px; padding: 22px 26px 26px; width: min(420px, 100%); }
+#medal { margin: 0; font-size: 22px; font-weight: 700; }
+#final { display: block; font-size: 84px; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
+#details { white-space: pre-line; margin: 8px 0 18px; font-size: 18px; }
+
+/* Painel */
+#hud { position: fixed; inset: 0; pointer-events: none; font-variant-numeric: tabular-nums; }
+#hud button { pointer-events: auto; }
+#clock, #left { position: absolute; top: var(--top); background: var(--plate); border-radius: 6px; padding: 6px 14px 8px; }
+#clock { left: var(--gap); border-left: 8px solid var(--red); display: grid; font-size: 16px; }
+#clock b { font-size: 36px; font-weight: 900; line-height: 1; width: 4.1em; }
+#left { left: 50%; transform: translateX(-50%); text-align: center; font-size: 15px; line-height: 1.1; }
+#left b { display: block; font-size: 42px; font-weight: 900; line-height: .95; width: 2.4em; }
+#left.low { background: var(--red); color: #fff; }
+#corner { position: absolute; top: var(--top); right: max(14px, env(safe-area-inset-right, 0px)); display: flex; gap: 8px; align-items: flex-start; }
+#map { width: 120px; height: 120px; background: #14181ca8; border-radius: 6px; }
+#tools { display: grid; gap: 6px; }
+#tools button { min-height: 44px; padding: 0 8px; width: 56px; text-align: center; font-size: 17px; }
+#message { position: absolute; top: 27%; left: 0; right: 0; text-align: center; font-weight: 900; font-size: clamp(30px, 7vmin, 60px); line-height: 1; color: #fff; text-shadow: 0 0 2px var(--ink), 0 3px 0 var(--ink), 0 0 14px #14181c99; }
+#message.big { font-size: clamp(110px, 30vmin, 220px); }
+#drift { position: absolute; top: 40%; left: 0; right: 0; text-align: center; font-weight: 900; font-size: 34px; color: var(--gold); text-shadow: 0 0 2px var(--ink), 0 2px 0 var(--ink); }
+#dash { position: absolute; right: max(14px, env(safe-area-inset-right, 0px)); bottom: var(--foot); display: flex; gap: 10px; align-items: flex-end; }
+#dial { position: relative; width: 190px; height: 190px; display: grid; justify-items: center; align-content: center; line-height: 1; }
+#dial svg { position: absolute; inset: 0; }
+#dial > :not(svg) { position: relative; }
+.arc { fill: none; stroke-width: 14; transform: rotate(135deg); transform-origin: center; }
+#gear { font-size: 74px; font-weight: 900; line-height: .85; }
+#speed { font-size: 36px; }
+#dial span { font-size: 15px; }
+#mode { font-style: normal; font-weight: 700; font-size: 16px; color: var(--red); margin-top: 3px; }
+#gauge { position: relative; width: 46px; height: 170px; background: var(--plate); border-radius: 6px; overflow: hidden; }
+#gas { position: absolute; left: 0; right: 0; bottom: 0; height: 100%; background: #2c9b5a; transform: scaleY(0); transform-origin: bottom; }
+#limit { position: absolute; left: 0; right: 0; bottom: 100%; height: 5px; background: var(--red); }
+#gasText { position: absolute; bottom: 5px; left: 0; right: 0; text-align: center; font-size: 15px; font-weight: 700; }
+
+/* Controles na tela */
+#touch { position: fixed; inset: 0; pointer-events: none; font-weight: 700; font-size: 17px; }
+.pad { position: absolute; pointer-events: auto; touch-action: none; background: #14181c9c; color: #fff; border: 2px solid #ffffff80; border-radius: 12px; display: grid; place-items: center; text-align: center; overflow: hidden; }
+.pad.on { border-color: #fff; background: #d9281ecc; }
+#tSteer { left: var(--gap); bottom: var(--foot); width: min(42vw, 300px); height: 104px; }
+#tSteer::before { content: '◀'; position: absolute; left: 12px; }
+#tSteer::after { content: '▶'; position: absolute; right: 12px; }
+#tSteer i { width: 62px; height: 62px; border-radius: 50%; background: var(--plate); }
+#tHand { left: var(--gap); bottom: calc(var(--foot) + 114px); width: min(30vw, 150px); height: 68px; }
+.pedal span { position: absolute; bottom: 8px; }
+.pedal i { position: absolute; inset: 0; transform: scaleY(0); transform-origin: bottom; background: #2c9b5a; }
+#tBrake i { background: var(--red); }
+#tGas { right: var(--gap); bottom: var(--foot); width: 88px; height: min(212px, 48vh); }
+#tBrake { right: calc(var(--gap) + 96px); bottom: var(--foot); width: 78px; height: min(140px, 36vh); }
+.shift { width: 78px; height: 52px; font-size: 15px; right: calc(var(--gap) + 182px); }
+#tUp { bottom: calc(var(--foot) + 60px); }
+#tDown { bottom: var(--foot); }
+.touching #dash { right: 50%; transform: translateX(50%); }
+.touching #gauge { display: none; }
+.touching #dial { width: 128px; height: 128px; }
+.touching #gear { font-size: 46px; }
+.touching #speed { font-size: 26px; }
+.touching #mode { font-size: 13px; margin: 0; }
+.touching #dial span { font-size: 13px; }
+
+@media (max-width: 1000px) { .touching #dash { right: calc(var(--gap) + 40px); bottom: auto; top: calc(var(--top) + 170px); transform: none; } }
+@media (max-width: 1000px) and (orientation: landscape) { .touching #dash { right: auto; left: 50%; transform: translateX(-50%); top: auto; bottom: 6px; } .touching #dial { width: 104px; height: 104px; } .touching #gear { font-size: 36px; } .touching #speed { font-size: 22px; } .touching #dial span { display: none; } .touching #map { width: 90px; height: 90px; } }
+@media (max-width: 560px) {
+  #clock { padding: 5px 9px 6px; border-left-width: 6px; font-size: 14px; }
+  #clock b { font-size: 25px; }
+  #left { padding: 5px 6px; }
+  #left b { font-size: 30px; }
+  #map { width: 84px; height: 84px; }
+  #tools button { width: 48px; }
+  #corner { flex-direction: row-reverse; gap: 6px; }
+  #map { position: absolute; right: 54px; top: 78px; }
+  #dial { width: 150px; height: 150px; }
+  #gear { font-size: 56px; }
+  .shift { right: var(--gap); }
+  #tUp { right: var(--gap); bottom: calc(var(--foot) + min(212px, 48vh) + 10px); }
+  #tDown { right: calc(var(--gap) + 88px); bottom: calc(var(--foot) + min(212px, 48vh) + 10px); }
+}
+@media (max-aspect-ratio: 1/1) {
+  #title > :first-child { margin-top: 0; }
+  #title .menu { margin-top: auto; grid-template-columns: 1fr 1fr; width: 100%; }
+  #title .go { grid-column: 1 / -1; }
+  #title button { padding: 0 12px; font-size: 18px; }
+  #title .go { font-size: 26px; }
+  #title > :last-child { margin-bottom: 0; }
+  #result { justify-content: flex-end; }
+}
+@media (max-height: 560px) { #keys { font-size: 14px; } #lead { margin: 8px 0; font-size: 17px; } .menu { gap: 6px; } button { min-height: 44px; } .go { min-height: 48px; } #title .menu { grid-template-columns: 1fr 1fr; width: min(560px, 100%); } #title .go { grid-column: 1 / -1; } #pause .menu { grid-template-columns: 1fr 1fr; width: min(560px, 100%); } #final { font-size: 52px; } #result section { padding: 10px 20px 14px; } h2 { font-size: 36px; margin-bottom: 4px; } #details { margin: 2px 0 8px; font-size: 16px; line-height: 1.2; } #result .menu { grid-template-columns: 1fr 1fr; width: 100%; } #result .go { font-size: 20px; } }
+@media (pointer: coarse) { #keys { display: none; } }

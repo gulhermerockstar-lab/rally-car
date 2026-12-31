@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Rally Car</title>
+<meta name="claude:search" content="Jogo 3D de rally na neve que roda no navegador. O jogador dirige um carro vermelho 4x4 contra o tempo, com câmbio automático ou manual, acelerador regulável e freio de mão para drift. Visual low-poly com floresta de pinheiros nevados e montanhas. Também: jogo de corrida, racing game, snow rally, drift.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@500;700;900&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="view"></canvas>
+
+<div id="hud" hidden>
+  <div id="clock"><b id="time">0:00.00</b><span id="best"></span><span id="gates"></span></div>
+  <div id="left"><span>Tempo</span><b id="remain">40.0</b></div>
+  <div id="corner">
+    <canvas id="map" width="240" height="240"></canvas>
+    <div id="tools">
+      <button id="pauseBtn" aria-label="Pausar">II</button>
+      <button id="camBtn">Câm</button>
+      <button id="backBtn">Pista</button>
+    </div>
+  </div>
+  <div id="message" aria-live="polite"></div>
+  <div id="drift"></div>
+  <div id="dash">
+    <div id="gauge"><i id="gas"></i><u id="limit"></u><span id="gasText">100%</span></div>
+    <div id="dial">
+      <svg viewBox="0 0 200 200" aria-hidden="true">
+        <circle cx="100" cy="100" r="98" fill="#f5f5f0"/>
+        <circle class="arc" cx="100" cy="100" r="84" stroke="#d3d8dc" pathLength="400" stroke-dasharray="300 400"/>
+        <circle class="arc" id="tach" cx="100" cy="100" r="84" stroke="#14181c" pathLength="400" stroke-dasharray="0 400"/>
+      </svg>
+      <b id="gear">1</b><strong id="speed">0</strong><span>km/h</span><em id="mode">Auto</em>
+    </div>
+  </div>
+</div>
+
+<div id="touch" hidden>
+  <div id="tSteer" class="pad"><i></i></div>
+  <div id="tHand" class="pad">Freio de mão</div>
+  <div id="tDown" class="pad shift">Marcha −</div>
+  <div id="tUp" class="pad shift">Marcha +</div>
+  <div id="tBrake" class="pad pedal"><i></i><span>Freia</span></div>
+  <div id="tGas" class="pad pedal"><i></i><span>Acelera</span></div>
+</div>
+
+<main id="title" class="screen">
+  <h1>Rally Car</h1>
+  <p id="lead">Volte ao pórtico antes de o tempo acabar. Cada checkpoint vale mais 27 segundos.</p>
+  <div class="menu">
+    <button id="play" class="go" disabled>Preparando a neve…</button>
+    <button data-set="gearbox"></button>
+    <button data-set="touch"></button>
+    <button data-set="sound"></button>
+    <button id="full">Tela cheia</button>
+  </div>
+  <p id="record"></p>
+  <dl id="keys">
+    <div><dt>W S</dt><dd>acelera, freia</dd></div>
+    <div><dt>A D</dt><dd>vira</dd></div>
+    <div><dt>Espaço</dt><dd>freio de mão</dd></div>
+    <div><dt>E Q</dt><dd>sobe, desce marcha</dd></div>
+    <div><dt>T</dt><dd>automático ou manual</dd></div>
+    <div><dt>Z X</dt><dd>regula o acelerador (ou roda do mouse)</dd></div>
+    <div><dt>C R Esc</dt><dd>câmera, volta à pista, pausa</dd></div>
+  </dl>
+</main>
+
+<div id="pause" class="screen dim" hidden>
+  <h2>Pausa</h2>
+  <div class="menu">
+    <button id="resume" class="go">Continuar</button>
+    <button class="again">Reiniciar</button>
+    <button data-set="gearbox"></button>
+    <button data-set="touch"></button>
+    <button data-set="sound"></button>
+    <button class="home">Menu principal</button>
+  </div>
+</div>
+
+<div id="result" class="screen" hidden>
+  <section>
+    <h2 id="verdict"></h2>
+    <p id="medal"></p>
+    <b id="final"></b>
+    <p id="details"></p>
+    <div class="menu">
+      <button class="go again">Correr de novo</button>
+      <button class="home">Menu principal</button>
+    </div>
+  </section>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script src="core.js"></script>
+<script src="world.js"></script>
+<script src="game.js"></script>
+</body>
+</html>

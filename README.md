@@ -10,6 +10,17 @@ Jogo de rally na neve feito em Unity: tração 4x4, câmbio **automático ou man
 
 A cena parece vazia antes do Play: carro, pista, floresta, sons e telas são criados por código quando o jogo começa.
 
+## Versão web
+
+A pasta `web/` tem uma versão que roda direto no navegador, sem instalar nada. É uma adaptação para JavaScript (three.js) com a mesma física, pista e carro, não um build feito pela Unity. Para rodar no seu computador:
+
+```bash
+cd web
+python3 -m http.server 8000
+```
+
+Depois abra `http://localhost:8000`. Mudanças feitas nos scripts C# não passam sozinhas para essa pasta.
+
 ## Objetivo
 
 Passe pelos 5 checkpoints e volte ao pórtico antes de o tempo acabar. Cada checkpoint dá mais 27 segundos.
