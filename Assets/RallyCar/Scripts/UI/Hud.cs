@@ -258,6 +258,10 @@ namespace RallyCar
             {
                 message.text = "";
                 messageTime = 0f;
+            }
+            // O passeio livre pode passar direto para a corrida, sem contagem.
+            if (driving)
+            {
                 float red = Race.Player.Drivetrain.RedlineRpm * 0.93f / TopRpm;
                 limitMark.anchorMin = new Vector2(red, 1f);
                 limitMark.anchorMax = new Vector2(Race.Player.Drivetrain.RedlineRpm / TopRpm, 1f);

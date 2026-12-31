@@ -121,6 +121,8 @@ namespace RallyCar
             AudioListener.pause = true;
             foreach (CarController c in Cars) c.gameObject.SetActive(false);
             yield return null; // deixa a tela de carregamento aparecer
+            // Atrás dela nada se vê: sem desenhar o 3D, o mapa fica pronto bem mais cedo em aparelho fraco.
+            World.Eye.enabled = false;
             loaded = map;
             MapInfo info = MapInfo.All[map];
             IEnumerator work = World.Load(info, p => Loading = p);
@@ -138,6 +140,7 @@ namespace RallyCar
             }
             World.SetQuality(Quality.Tier);
             Quality.Settle();
+            World.Eye.enabled = true;
             if (race) StartRace(free); else ToMenu();
             World.ReviewAll();
             yield return null;
