@@ -211,6 +211,12 @@ namespace RallyCar
 
         static void Keyword(string name, bool on) { if (on) Shader.EnableKeyword(name); else Shader.DisableKeyword(name); }
 
+        float dust = 1f;
+        bool rich, bright;
+
+        /// <summary>Ajusta os efeitos de um carro ao nível atual; também para os que são criados depois.</summary>
+        public void Dress(CarEffects car) { if (car != null) car.SetQuality(dust, rich, bright); }
+
         /// <summary>Desliga efeitos pesados em degraus, do que menos se nota para o que mais se nota.</summary>
         void Relieve(int level)
         {
@@ -224,7 +230,10 @@ namespace RallyCar
             if (asset != null) asset.shadowDistance = baseShadow * (level >= 2 ? 0.7f : 1f);
             float particles = (low ? 0.45f : high ? 1f : 0.75f) * (level >= 1 ? 0.6f : 1f);
             if (Snow != null) Snow.SetAmount(particles);
-            for (int i = 0; i < cars.Length; i++) cars[i].SetQuality(particles, !low, !low && level < 2);
+            dust = particles;
+            rich = !low;
+            bright = !low && level < 2;
+            for (int i = 0; i < cars.Length; i++) Dress(cars[i]);
             if (Main != null)
             {
                 // Sem FXAA: no WebGL ele guarda a imagem em textura sem filtro, e a ampliação vira blocos. Quem suaviza é o MSAA.

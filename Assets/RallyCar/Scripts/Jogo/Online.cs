@@ -8,30 +8,36 @@ namespace RallyCar
     /// <summary>
     /// Lado do jogo no modo online. A página (online.js) cuida da conta, das salas e da conexão entre os aparelhos;
     /// aqui os carros dos outros jogadores são guiados pelos comandos e posições que chegam.
+    /// Os adversários do computador são iguais em todos os aparelhos (mesma semente) e quem os dirige é um aparelho só:
+    /// o do jogador de lugar mais baixo que estiver mandando o estado deles. Se ele parar, o seguinte assume de onde os carros estão.
     /// Os métodos que a página chama por SendMessage ficam no objeto "Jogo".
     /// </summary>
     public class Online : MonoBehaviour
     {
         const float SendEvery = 1f / 12f;
 
-        /// <summary>O que se sabe de outro jogador.</summary>
+        /// <summary>Lugares 0 a 3 são de pessoas; do 4 em diante, do computador.</summary>
+        const int FirstBot = 4;
+
+        /// <summary>O que se sabe de outro carro.</summary>
         class Remote
         {
-            public bool Present, Fresh;
+            public bool Present, Away, Fresh, Bot;
             public string Name;
             public int Car, Slot, Sequence;
             public CarLook Look;
             public Vector3 Position, Velocity, Spin;
             public Quaternion Rotation;
             public DriveInput Input;
-            public float Total, FinishTime, Heard;
+            public float Total, FinishTime, Heard, Leading = -99f;
         }
 
-        readonly Remote[] cars = new Remote[4]; // mesma ordem de RaceManager.Cars; 0 é o próprio jogador
-        readonly StringBuilder text = new StringBuilder(200);
+        readonly Remote[] cars = new Remote[RaceManager.MaxCars]; // mesma ordem de RaceManager.Cars; 0 é o próprio jogador
+        readonly StringBuilder text = new StringBuilder(800);
         RaceManager race;
-        float nextSend, saveAt;
+        float nextSend, saveAt, lastStep, awake;
         int sequence;
+        bool leading;
         bool wantSave;
 
         /// <summary>Verdadeiro em uma corrida entre jogadores.</summary>
@@ -43,6 +49,19 @@ namespace RallyCar
         /// <summary>Gamertag da conta aberta; vazio para visitante.</summary>
         public string Tag { get; private set; }
         public event System.Action AccountChanged;
+        /// <summary>Passeio no mapa com os amigos: sem voltas nem chegada.</summary>
+        public bool FreeRoam { get; private set; }
+        /// <summary>Voltas da sala; 0 usa o número do mapa.</summary>
+        public int Laps { get; private set; }
+        /// <summary>Pessoas na largada, contando este jogador.</summary>
+        public int People { get; private set; }
+        public int Bots { get; private set; }
+        /// <summary>Dificuldade dos adversários do computador, de 0 a 2.</summary>
+        public int Level { get; private set; }
+        /// <summary>Semente do sorteio, a mesma em todos os aparelhos.</summary>
+        public int Seed { get; private set; }
+        /// <summary>Carro médio das pessoas da sala: os adversários ficam perto dele.</summary>
+        public int Middle { get; private set; }
 
         public void Setup(RaceManager manager)
         {
@@ -54,9 +73,10 @@ namespace RallyCar
         void OnDestroy() { Profile.Changed -= OnProfileChanged; }
 
         // ------------------------------------------------------------ consulta
-        public bool Present(int i) { return i == 0 || cars[i] != null && cars[i].Present; }
+        public bool Present(int i) { return i == 0 || cars[i] != null && cars[i].Present && !cars[i].Away; }
         public string Name(int i) { return i == 0 ? Tag : cars[i] == null ? "" : cars[i].Name; }
         public int Row(int i) { return i == 0 ? Slot : cars[i].Slot; }
+        public bool IsBot(int i) { return i > 0 && cars[i] != null && cars[i].Bot; }
         public int Car(int i) { return cars[i].Car; }
         public CarLook Look(int i) { return cars[i].Look; }
         public float Total(int i) { return cars[i].Total; }
@@ -129,7 +149,7 @@ namespace RallyCar
 
         // ------------------------------------------------------------ corrida
         /// <summary>
-        /// Primeira linha: mapa;lugar;colisão. Depois, uma linha por jogador: lugar;gamertag;carro;visual.
+        /// Primeira linha: mapa;lugar;colisão;modo;voltas;adversários;dificuldade;semente. Depois, uma linha por jogador: lugar;gamertag;carro;visual.
         /// </summary>
         [Preserve]
         public void OnlineStart(string data)
@@ -141,19 +161,39 @@ namespace RallyCar
             Map = map;
             Slot = Mathf.Clamp(int.Parse(head[1], CultureInfo.InvariantCulture), 0, 3);
             Contact = head[2] == "1";
-            for (int i = 0; i < 4; i++) cars[i] = null;
-            int next = 1;
-            for (int k = 1; k < lines.Length && next < 4; k++)
+            FreeRoam = head.Length > 3 && head[3] == "livre";
+            Laps = Mathf.Clamp(Part(head, 4), 0, 10);
+            Level = Mathf.Clamp(Part(head, 6), 0, 2);
+            Seed = Part(head, 7);
+            for (int i = 0; i < cars.Length; i++) cars[i] = null;
+            int next = 1, sum = 0, known = 0;
+            for (int k = 1; k < lines.Length && next <= FirstBot; k++)
             {
                 string[] p = lines[k].Split(';');
                 int slot;
-                if (p.Length < 4 || !int.TryParse(p[0], out slot) || slot == Slot) continue;
+                if (p.Length < 4 || !int.TryParse(p[0], out slot)) continue;
                 int car = CarSpec.IndexOf(p[2]);
+                sum += car;
+                known++;
+                if (slot == Slot || next == FirstBot) continue;
                 cars[next++] = new Remote { Present = true, Slot = Mathf.Clamp(slot, 0, 3), Name = p[1], Car = car, Look = CarLook.Load(p[3], CarSpec.All[car]), Rotation = Quaternion.identity, Sequence = -1, Heard = Time.unscaledTime + 30f };
             }
+            People = next;
+            Middle = known > 0 ? sum / known : Profile.Car;
+            Bots = Mathf.Clamp(Part(head, 5), 0, cars.Length - People);
+            for (int k = 0; k < Bots; k++) cars[next++] = new Remote { Present = true, Bot = true, Slot = FirstBot + k, Name = "", Rotation = Quaternion.identity, Sequence = -1, Heard = -99f };
             sequence = 0;
+            lastStep = Time.unscaledTime;
+            awake = 9f;
+            leading = false;
             Active = true;
             race.StartOnline();
+        }
+
+        static int Part(string[] p, int i)
+        {
+            int v;
+            return i < p.Length && int.TryParse(p[i], NumberStyles.Integer, CultureInfo.InvariantCulture, out v) ? v : 0;
         }
 
         /// <summary>Todos carregaram: começa a contagem.</summary>
@@ -167,7 +207,7 @@ namespace RallyCar
             if (i > 0) Remove(i);
         }
 
-        /// <summary>Chegada de outro jogador: lugar;centésimos.</summary>
+        /// <summary>Chegada de outro carro: lugar;centésimos.</summary>
         [Preserve]
         public void OnlineFinish(string data)
         {
@@ -197,11 +237,19 @@ namespace RallyCar
         public void Loaded() { WebBridge.NetEvent("pronto"); }
         public void Finished(float seconds) { WebBridge.NetEvent("chegou;" + Mathf.RoundToInt(seconds * 100f)); }
 
+        /// <summary>Chegada de um carro do computador, contada por quem o dirige.</summary>
+        void BotFinished(int i, float seconds)
+        {
+            cars[i].FinishTime = Mathf.Max(0.01f, seconds);
+            WebBridge.NetEvent("chegou;" + Mathf.RoundToInt(seconds * 100f) + ";" + cars[i].Slot);
+            race.RemoteFinished();
+        }
+
         int Find(string slot)
         {
             int s;
             if (!Active || !int.TryParse(slot, out s)) return -1;
-            for (int i = 1; i < 4; i++) if (cars[i] != null && cars[i].Present && cars[i].Slot == s) return i;
+            for (int i = 1; i < cars.Length; i++) if (cars[i] != null && cars[i].Present && cars[i].Slot == s) return i;
             return -1;
         }
 
@@ -211,44 +259,116 @@ namespace RallyCar
             race.RemoteLeft(i, cars[i].Name, cars[i].FinishTime > 0f);
         }
 
+        // ------------------------------------------------------------ quem dirige os carros do computador
+        /// <summary>Chamado a cada passo da física, antes de mover os carros. Devolve quantos segundos este aparelho passou parado.</summary>
+        public float Step()
+        {
+            float now = Time.unscaledTime, asleep = now - lastStep;
+            lastStep = now;
+            awake += asleep;
+            if (asleep > 1.5f)
+            {
+                // A aba ficou parada: recomeça a contar o silêncio de cada um e, antes de voltar a dirigir os carros do
+                // computador, deixa chegar onde eles estão agora.
+                awake = 0f;
+                foreach (Remote r in cars) if (r != null && !r.Bot) r.Heard = Mathf.Max(r.Heard, now);
+            }
+            for (int i = 1; i < People; i++)
+            {
+                Remote r = cars[i];
+                if (!r.Present || r.Away || now - r.Heard < 12f) continue;
+                r.Away = true;
+                race.RemoteLeft(i, r.Name, r.FinishTime > 0f);
+            }
+            leading = awake > 1f && Leader(Slot) < 0;
+            return asleep > 1.5f ? asleep : 0f;
+        }
+
+        /// <summary>Quem, com lugar menor que "below", está mandando o estado dos carros do computador; -1 se ninguém.</summary>
+        int Leader(int below)
+        {
+            int best = -1;
+            for (int i = 1; i < People; i++)
+                if (cars[i].Present && Time.unscaledTime - cars[i].Leading < 0.7f && cars[i].Slot < below) { below = cars[i].Slot; best = i; }
+            return best;
+        }
+
+        /// <summary>
+        /// O carro segue o que chega de outro aparelho. Um carro do computador sem notícia recente continua com o piloto daqui:
+        /// assim ninguém vê os adversários pararem quando quem os dirigia sai.
+        /// </summary>
+        public bool Steered(int i) { return !cars[i].Bot || !leading && cars[i].Sequence >= 0 && Time.unscaledTime - cars[i].Heard < 0.7f; }
+
         // ------------------------------------------------------------ posições
-        /// <summary>Envia o próprio carro 12 vezes por segundo, só com números inteiros.</summary>
-        public void Send(CarController c, float total)
+        /// <summary>
+        /// Envia o próprio carro 12 vezes por segundo, só com números inteiros. Quem dirige os carros do computador manda
+        /// junto o estado deles: números|lugar:números|lugar:números.
+        /// </summary>
+        public void Send(CarController[] all, RaceProgress[] progress)
         {
             if (Time.unscaledTime < nextSend) return;
             nextSend = Time.unscaledTime + SendEvery;
             text.Length = 0;
-            Vector3 p = c.Body.position, v = c.Body.linearVelocity, w = c.Body.angularVelocity;
-            Quaternion q = c.Body.rotation;
-            Put(sequence++, 1f); Put(p.x, 100f); Put(p.y, 100f); Put(p.z, 100f);
-            Put(q.x, 10000f); Put(q.y, 10000f); Put(q.z, 10000f); Put(q.w, 10000f);
-            Put(v.x, 100f); Put(v.y, 100f); Put(v.z, 100f); Put(w.x, 100f); Put(w.y, 100f); Put(w.z, 100f);
-            Put(c.Input.Steer, 100f); Put(c.Input.Throttle, 100f); Put(c.Input.Brake, 100f); Put(c.Input.Handbrake, 100f); Put(total, 10f);
+            Write(all[0], sequence++, progress[0].Total);
+            for (int i = People; leading && i < People + Bots; i++)
+            {
+                if (progress[i].Finished && cars[i].FinishTime <= 0f) BotFinished(i, progress[i].FinishTime);
+                text.Append('|').Append(cars[i].Slot).Append(':');
+                Write(all[i], ++cars[i].Sequence, progress[i].Total);
+            }
             WebBridge.NetState(text.ToString());
         }
 
-        void Put(float value, float scale)
+        void Write(CarController c, int number, float total)
         {
-            if (text.Length > 0) text.Append(',');
-            text.Append(Mathf.RoundToInt(value * scale));
+            Vector3 p = c.Body.position, v = c.Body.linearVelocity, w = c.Body.angularVelocity;
+            Quaternion q = c.Body.rotation;
+            text.Append(number); Put(p.x, 100f); Put(p.y, 100f); Put(p.z, 100f);
+            Put(q.x, 10000f); Put(q.y, 10000f); Put(q.z, 10000f); Put(q.w, 10000f);
+            Put(v.x, 100f); Put(v.y, 100f); Put(v.z, 100f); Put(w.x, 100f); Put(w.y, 100f); Put(w.z, 100f);
+            Put(c.Input.Steer, 100f); Put(c.Input.Throttle, 100f); Put(c.Input.Brake, 100f); Put(c.Input.Handbrake, 100f); Put(total, 10f);
         }
+
+        void Put(float value, float scale) { text.Append(',').Append(Mathf.RoundToInt(value * scale)); }
 
         readonly float[] read = new float[19];
 
-        /// <summary>Posição de outro jogador: lugar:números. Pacote atrasado, incompleto ou absurdo é ignorado.</summary>
+        /// <summary>Estado que chegou: lugar:números, e os carros do computador depois de cada "|". Pacote atrasado, incompleto ou absurdo é ignorado.</summary>
         [Preserve]
         public void OnlineState(string data)
         {
             int cut = data.IndexOf(':');
             if (cut < 1) return;
             int i = Find(data.Substring(0, cut));
-            if (i < 1 || !Numbers(data, cut + 1)) return;
-            Remote r = cars[i];
-            if (read[0] <= r.Sequence) return;
+            if (i < 1 || cars[i].Bot) return;
+            int at = cut + 1, end = data.IndexOf('|', at);
+            if (Take(cars[i], data, at, end < 0 ? data.Length : end) && cars[i].Away)
+            {
+                cars[i].Away = false;
+                race.RemoteBack(i, cars[i].Name);
+            }
+            if (end < 0) return;
+            cars[i].Leading = Time.unscaledTime;
+            // Só vale a palavra de quem dirige agora.
+            if (leading && Slot < cars[i].Slot || Leader(99) != i) return;
+            while (end >= 0)
+            {
+                at = end + 1;
+                end = data.IndexOf('|', at);
+                cut = data.IndexOf(':', at);
+                if (cut < 0) return;
+                int bot = Find(data.Substring(at, cut - at));
+                if (bot > 0 && cars[bot].Bot && Take(cars[bot], data, cut + 1, end < 0 ? data.Length : end)) race.Progress[bot].Sync(cars[bot].Total);
+            }
+        }
+
+        bool Take(Remote r, string data, int from, int to)
+        {
+            if (!Numbers(data, from, to) || read[0] <= r.Sequence) return false;
             Vector3 p = new Vector3(read[1], read[2], read[3]) * 0.01f, v = new Vector3(read[8], read[9], read[10]) * 0.01f;
             Quaternion q = new Quaternion(read[4], read[5], read[6], read[7]);
             float size = Mathf.Sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
-            if (p.magnitude > 6000f || v.magnitude > 150f || size < 5000f) return;
+            if (p.magnitude > 6000f || v.magnitude > 150f || size < 5000f) return false;
             r.Sequence = (int)read[0];
             r.Position = p;
             r.Velocity = v;
@@ -258,17 +378,18 @@ namespace RallyCar
             r.Total = read[18] * 0.1f;
             r.Heard = Time.unscaledTime;
             r.Fresh = true;
+            return true;
         }
 
         /// <summary>Lê inteiros separados por vírgula sem criar textos novos.</summary>
-        bool Numbers(string s, int at)
+        bool Numbers(string s, int at, int end)
         {
             int n = 0;
             long value = 0;
             bool minus = false, digit = false;
-            for (int k = at; k <= s.Length; k++)
+            for (int k = at; k <= end; k++)
             {
-                char c = k < s.Length ? s[k] : ',';
+                char c = k < end ? s[k] : ',';
                 if (c == ',')
                 {
                     if (!digit || n >= read.Length) return false;
@@ -284,14 +405,13 @@ namespace RallyCar
         }
 
         /// <summary>
-        /// Leva o carro de outro jogador para onde ele deve estar agora. A física local continua valendo, com os comandos
+        /// Leva o carro de outro aparelho para onde ele deve estar agora. A física local continua valendo, com os comandos
         /// recebidos: rodas, poeira, som e batida saem de graça, e a diferença é corrigida pela velocidade.
         /// </summary>
         public void Guide(int i, CarController c, float dt)
         {
             Remote r = cars[i];
             float silence = Time.unscaledTime - r.Heard;
-            if (silence > 12f) { Remove(i); return; }
             if (r.Sequence < 0) { c.Input = new DriveInput { Throttle = 0.3f }; return; }
             c.Input = silence > 1.5f ? new DriveInput { Brake = 1f } : r.Input;
             if (silence > 1.5f) return;

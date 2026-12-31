@@ -37,6 +37,21 @@ namespace RallyCar
             }
         }
 
+        /// <summary>Acerta a volta e o checkpoint pela distância que outro aparelho contou, quando a daqui ficou para trás.</summary>
+        public void Sync(float total)
+        {
+            if (Finished || total < 0f || Mathf.Abs(total - Total) < 40f) return;
+            int lap = Mathf.FloorToInt(total / track.Length), next = 0;
+            if (lap >= laps) return;
+            float rest = total - lap * track.Length;
+            while (next < track.Checkpoints.Length - 1 && track.Checkpoints[next] <= rest) next++;
+            Lap = lap;
+            NextCheckpoint = next;
+        }
+
+        /// <summary>Tempo que passou sem o jogo rodar.</summary>
+        public void Wait(float seconds) { if (!Finished) { FinishTime += seconds; LapTime += seconds; } }
+
         /// <summary>Atualiza com a posição do carro. Devolve true quando cruza um checkpoint.</summary>
         public bool Step(float dt, float distance, float lateral, float forwardSpeed)
         {

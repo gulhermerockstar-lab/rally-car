@@ -51,7 +51,9 @@ namespace RallyCar
         Image[] cards;
         Text[] cardPrices;
         RawImage[] cardRoutes;
-        Text mapBest, levelValue, contactValue, lapsValue, lineValue, runLabel;
+        Text mapBest, levelValue, contactValue, lapsValue, lineValue, rivalsValue, runLabel;
+        GameObject standing;
+        Text standingNames, standingTimes;
         GameObject freeButton;
         int shownMap;
         // Opções.
@@ -181,7 +183,7 @@ namespace RallyCar
         {
             RectTransform r = UiKit.Rect(label, parent, TopLeft, 0f, y, width, 76f);
             ui.Box(r, ui.Panel, Quiet, false);
-            ui.Label(UiKit.Rect("Nome", r, Left, 22f, 0f, 240f, 60f), label, 34, UiKit.Soft, TextAnchor.MiddleLeft, false);
+            ui.Label(UiKit.Rect("Nome", r, Left, 22f, 0f, width - 380f, 60f), label, width < 600f ? 30 : 34, UiKit.Soft, TextAnchor.MiddleLeft, false);
             Press(r, Right, -290f, 0f, 76f, 76f, "‹", 64, Quiet, delegate { step(-1); });
             Press(r, Right, 0f, 0f, 76f, 76f, "›", 64, Quiet, delegate { step(1); });
             RectTransform box = UiKit.Rect("Valor", r, Right, -80f, 0f, 206f, 60f);
@@ -459,30 +461,35 @@ namespace RallyCar
             cards = new Image[n];
             cardPrices = new Text[n];
             cardRoutes = new RawImage[n];
-            const float width = 416f, gap = 24f;
-            RectTransform row = UiKit.Rect("Cartoes", m, Top, 0f, -126f, n * width + (n - 1) * gap, 500f);
+            // Duas fileiras: percurso à esquerda, nome e resumo ao lado.
+            const int across = 4;
+            const float width = 422f, high = 246f, gap = 16f;
+            RectTransform grid = UiKit.Rect("Cartoes", m, Top, 0f, -124f, across * width + (across - 1) * gap, 2f * high + gap);
             for (int i = 0; i < n; i++)
             {
                 int map = i;
-                RectTransform c = UiKit.Rect(MapInfo.All[i].Name, row, TopLeft, i * (width + gap), 0f, width, 500f);
-                Press(c, Center, 0f, 0f, width, 500f, "", 10, Color.white, delegate { PickMap(map); });
+                RectTransform c = UiKit.Rect(MapInfo.All[i].Name, grid, TopLeft, i % across * (width + gap), -(i / across) * (high + gap), width, high);
+                Press(c, Center, 0f, 0f, width, high, "", 10, Color.white, delegate { PickMap(map); });
                 cards[i] = c.GetChild(0).GetComponent<Image>();
-                RectTransform pic = UiKit.Rect("Percurso", c, Top, 0f, -14f, 256f, 256f);
+                RectTransform pic = UiKit.Rect("Percurso", c, TopLeft, 6f, -52f, 164f, 164f);
                 cardRoutes[i] = pic.gameObject.AddComponent<RawImage>();
                 cardRoutes[i].raycastTarget = false;
                 cardRoutes[i].enabled = false;
-                ui.Label(UiKit.Rect("Nome", c, TopLeft, 28f, -274f, 380f, 60f), MapInfo.All[i].Name, 54, UiKit.Paper, TextAnchor.MiddleLeft, true);
-                Text about = ui.Label(UiKit.Rect("Resumo", c, TopLeft, 28f, -334f, 366f, 104f), MapInfo.All[i].Summary, 32, UiKit.Soft, TextAnchor.UpperLeft, false);
+                ui.Label(UiKit.Rect("Nome", c, TopLeft, 20f, -6f, 390f, 52f), MapInfo.All[i].Name, 46, UiKit.Paper, TextAnchor.MiddleLeft, true);
+                Text about = ui.Label(UiKit.Rect("Resumo", c, TopLeft, 176f, -64f, 236f, 126f), MapInfo.All[i].Summary, 28, UiKit.Soft, TextAnchor.UpperLeft, false);
                 about.horizontalOverflow = HorizontalWrapMode.Wrap;
-                cardPrices[i] = ui.Label(UiKit.Rect("Preco", c, BottomLeft, 28f, 10f, 380f, 44f), "", 34, UiKit.Amber, TextAnchor.MiddleLeft, true);
+                cardPrices[i] = ui.Label(UiKit.Rect("Preco", c, BottomLeft, 176f, 10f, 236f, 40f), "", 32, UiKit.Amber, TextAnchor.MiddleLeft, true);
             }
-            mapBest = ui.Label(UiKit.Rect("Recorde", m, Top, 0f, -634f, 1700f, 44f), "", 36, UiKit.Amber, TextAnchor.MiddleCenter, false);
-            RectTransform o = UiKit.Rect("Ajustes", m, Top, 0f, -688f, 1736f, 80f);
-            levelValue = Stepper(o, 0f, 850f, "DIFICULDADE", delegate (int way) { Profile.SetLevel((Difficulty)(((int)Profile.Level + way + 3) % 3)); RefreshMaps(); });
-            RectTransform o2 = UiKit.Rect("Colisao", o, TopLeft, 886f, 0f, 850f, 80f);
-            contactValue = Stepper(o2, 0f, 850f, "BATER NOS RIVAIS", delegate { Profile.SetContact(!Profile.Contact); RefreshMaps(); });
-            lapsValue = Stepper(o, -86f, 850f, "VOLTAS", delegate (int way) { Profile.StepLaps(way); RefreshMaps(); });
-            lineValue = Stepper(o2, -86f, 850f, "TRAÇADO IDEAL", delegate (int way) { race.StepLine(way); RefreshMaps(); });
+            mapBest = ui.Label(UiKit.Rect("Recorde", m, Top, 0f, -640f, 1700f, 44f), "", 36, UiKit.Amber, TextAnchor.MiddleCenter, false);
+            const float third = 568f;
+            RectTransform[] column = new RectTransform[3];
+            for (int i = 0; i < 3; i++) column[i] = UiKit.Rect("Ajustes " + i, m, Top, (i - 1) * (third + 16f), -694f, third, 164f);
+            rivalsValue = Stepper(column[0], 0f, third, "ADVERSÁRIOS", delegate (int way) { Profile.StepRivals(way); RefreshMaps(); });
+            levelValue = Stepper(column[0], -84f, third, "DIFICULDADE", delegate (int way) { Profile.SetLevel((Difficulty)(((int)Profile.Level + way + 3) % 3)); RefreshMaps(); });
+            lapsValue = Stepper(column[1], 0f, third, "VOLTAS", delegate (int way) { Profile.StepLaps(way); RefreshMaps(); });
+            contactValue = Stepper(column[1], -84f, third, "COLISÃO", delegate { Profile.SetContact(!Profile.Contact); RefreshMaps(); });
+            lineValue = Stepper(column[2], 0f, third, "TRAÇADO", delegate (int way) { race.StepLine(way); RefreshMaps(); });
+            Press(column[2], TopLeft, 0f, -84f, third, 76f, "CORRER OU PASSEAR ONLINE", 38, UiKit.Solid, delegate { race.Net.OpenPanel(); });
             RectTransform go = UiKit.Rect("Acoes", m, Top, 0f, -878f, 1736f, 130f);
             Press(go, TopLeft, 0f, 0f, 340f, 130f, "VOLTAR", 46, Quiet, Home);
             freeButton = Press(go, TopLeft, 364f, 0f, 660f, 130f, "PASSEIO LIVRE", 54, Quiet, delegate { race.LoadMap(Profile.Map, true, true); }).transform.parent.gameObject;
@@ -513,7 +520,8 @@ namespace RallyCar
             MapInfo map = MapInfo.All[shownMap];
             int laps = Profile.LapsOn(map);
             float run = PlayerPrefs.GetFloat("rally.melhorCorrida" + (shownMap == 0 ? "" : "." + map.Key) + Profile.LapSuffix(map, laps), 0f);
-            mapBest.text = laps + (laps > 1 ? " voltas" : " volta") + "   •   vitória vale " + Profile.Reward(1, map, Profile.Level, false, laps) + " moedas" + (run > 0f ? "   •   recorde " + RaceManager.FormatTime(run) : "");
+            mapBest.text = laps + (laps > 1 ? " voltas" : " volta") + "   •   vitória vale " + Profile.Reward(1, map, Profile.Level, false, laps, Profile.Rivals) + " moedas" + (run > 0f ? "   •   recorde " + RaceManager.FormatTime(run) : "");
+            rivalsValue.text = Profile.Rivals == 0 ? "NENHUM" : Profile.Rivals.ToString();
             levelValue.text = LevelNames[(int)Profile.Level];
             lapsValue.text = Profile.Laps == 0 ? "DO MAPA: " + map.Laps : laps.ToString();
             lineValue.text = LineShort[Profile.Line];
@@ -688,19 +696,31 @@ namespace RallyCar
             finishCoins = ui.Label(UiKit.Rect("Moedas", f, Top, 0f, -482f, 560f, 70f), "", 60, UiKit.Amber, TextAnchor.MiddleCenter, true);
             finishAgain = Press(f, Top, 0f, -576f, 500f, 120f, "CORRER DE NOVO", 54, UiKit.Red, Again);
             Press(f, Top, 0f, -712f, 500f, 100f, "MENU", 44, Quiet, race.ToMenu);
+
+            RectTransform s = UiKit.Rect("Classificacao", m, Right, -90f, 0f, 560f, 640f);
+            ui.Box(s, ui.Panel, UiKit.Solid, false);
+            standing = s.gameObject;
+            ui.Label(UiKit.Rect("Titulo", s, TopLeft, 36f, -24f, 480f, 60f), "CLASSIFICAÇÃO", 46, UiKit.Paper, TextAnchor.MiddleLeft, true);
+            standingNames = ui.Label(UiKit.Rect("Nomes", s, TopLeft, 36f, -96f, 340f, 520f), "", 42, UiKit.Paper, TextAnchor.UpperLeft, false);
+            standingTimes = ui.Label(UiKit.Rect("Tempos", s, TopRight, -36f, -96f, 200f, 520f), "", 42, UiKit.Soft, TextAnchor.UpperRight, false);
         }
 
-        /// <summary>Tempo dos outros jogadores da sala.</summary>
-        string Rivals()
+        /// <summary>Todos os carros da corrida, na ordem de agora.</summary>
+        void RefreshStanding()
         {
-            string s = "";
-            for (int i = 1; i < 4; i++)
+            standing.SetActive(race.Racers > 1);
+            string names = "", times = "";
+            int place = 1;
+            foreach (int i in race.Standing())
             {
-                if (race.Net.Name(i).Length == 0) continue;
-                float t = race.Net.FinishTime(i);
-                s += (s.Length > 0 ? "\n" : "") + race.Net.Name(i) + "  " + (t > 0f ? RaceManager.FormatTime(t) : race.Net.Present(i) ? "correndo" : "saiu");
+                float t = race.FinishOf(i);
+                string name = race.NameOf(i);
+                if (i == 0) name = "<color=#FFBD3D>" + name + "</color>";
+                names += place++ + "   " + name + "\n";
+                times += (t > 0f ? RaceManager.FormatTime(t) : race.Running(i) ? "correndo" : "saiu") + "\n";
             }
-            return s;
+            standingNames.text = names;
+            standingTimes.text = times;
         }
 
         void Again()
@@ -713,13 +733,13 @@ namespace RallyCar
         void RefreshFinish()
         {
             finishAgain.text = race.Versus ? "VOLTAR À SALA" : "CORRER DE NOVO";
-            finishRecord.fontSize = race.Versus ? 34 : 44;
             finishTitle.text = "P" + race.Position;
             finishTitle.color = race.Position == 1 ? UiKit.Amber : UiKit.Paper;
             finishTime.text = "Tempo  " + RaceManager.FormatTime(race.PlayerProgress.FinishTime);
             finishLap.text = race.Drift.Total > 0 ? "Drift  " + race.Drift.Total + " pontos  •  + " + race.Drift.Coins + " moedas" : "Melhor volta  " + RaceManager.FormatTime(race.PlayerProgress.BestLap);
-            finishRecord.text = race.Versus ? Rivals() : race.NewRecord ? "NOVO RECORDE" : "Recorde  " + RaceManager.FormatTime(race.BestRace);
+            finishRecord.text = race.NewRecord ? "NOVO RECORDE" : "Recorde  " + RaceManager.FormatTime(race.BestRace);
             finishCoins.text = "+ " + race.Earned + " MOEDAS";
+            RefreshStanding();
         }
     }
 }

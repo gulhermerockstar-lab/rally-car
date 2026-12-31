@@ -28,16 +28,16 @@ namespace RallyCar
         TouchLayout layout;
         RectTransform safe, panel, touch, rotate, centerText, loading, loadingLevel, limitMark, raceBox, timeBox;
         Text driftPoints, driftTimes;
-        readonly Text[] tags = new Text[4];
+        readonly Text[] tags = new Text[4]; // até 4 pessoas em uma sala
         int lastDrift = -1, lastTimes = -1;
-        Text position, lap, checkpoint, time, best, speed, gear, rpm, mode, limit, big, message, warning, fps, loadingText;
+        Text position, field, lap, checkpoint, time, best, speed, gear, rpm, mode, limit, big, message, warning, fps, loadingText;
         Image rpmBar;
         MiniMap map;
         float messageTime;
         bool touching;
         RaceState shown = (RaceState)(-1);
         MapInfo shownMap;
-        int lastSpeed = -1, lastGear = -9, lastRpm = -1, lastPosition = -1, lastLap = -1, lastCheckpoint = -1, lastTime = -1, lastLimit = -1, lastCount = -1, lastMode = -1;
+        int lastSpeed = -1, lastGear = -9, lastRpm = -1, lastPosition = -1, lastLap = -1, lastCheckpoint = -1, lastTime = -1, lastLimit = -1, lastCount = -1, lastMode = -1, lastRacers = -1;
         float lastBest = -1f, nextMeter;
 
         void Start()
@@ -90,8 +90,9 @@ namespace RallyCar
             raceBox = UiKit.Rect("Posicao", panel, TopLeft, 36f, -30f, 330f, 132f);
             ui.Box(raceBox, ui.Panel, UiKit.Ink, false);
             position = ui.Label(UiKit.Rect("P", raceBox, Left, 26f, 0f, 120f, 120f), "P4", 104, UiKit.Paper, TextAnchor.MiddleLeft, true);
-            lap = ui.Label(UiKit.Rect("Volta", raceBox, TopLeft, 164f, -22f, 160f, 40f), "", 36, UiKit.Paper, TextAnchor.MiddleLeft, false);
-            checkpoint = ui.Label(UiKit.Rect("Checkpoint", raceBox, TopLeft, 164f, -68f, 160f, 40f), "", 36, UiKit.Soft, TextAnchor.MiddleLeft, false);
+            field = ui.Label(UiKit.Rect("De", raceBox, TopLeft, 164f, -92f, 160f, 34f), "", 28, UiKit.Soft, TextAnchor.MiddleLeft, false);
+            lap = ui.Label(UiKit.Rect("Volta", raceBox, TopLeft, 164f, -10f, 160f, 40f), "", 36, UiKit.Paper, TextAnchor.MiddleLeft, false);
+            checkpoint = ui.Label(UiKit.Rect("Checkpoint", raceBox, TopLeft, 164f, -52f, 160f, 40f), "", 36, UiKit.Soft, TextAnchor.MiddleLeft, false);
 
             timeBox = UiKit.Rect("Tempo", panel, Top, 0f, -30f, 330f, 132f);
             ui.Box(timeBox, ui.Panel, UiKit.Ink, false);
@@ -378,7 +379,7 @@ namespace RallyCar
         {
             for (int i = 1; i < 4; i++)
             {
-                bool on = Race.Versus && Race.Net.Present(i);
+                bool on = Race.Versus && Race.Running(i) && !Race.IsBot(i);
                 Vector3 at = on ? Race.World.Eye.WorldToViewportPoint(Race.Cars[i].transform.position + Vector3.up * 2.1f) : Vector3.zero;
                 on = on && at.z > 2f && at.z < 160f && at.x > 0f && at.x < 1f && at.y > 0f && at.y < 1f;
                 if (tags[i].enabled != on) tags[i].enabled = on;
@@ -391,6 +392,7 @@ namespace RallyCar
         void RaceNumbers(RaceProgress p)
         {
             if (Race.Position != lastPosition) { lastPosition = Race.Position; position.text = "P" + lastPosition; }
+            if (Race.Racers != lastRacers) { lastRacers = Race.Racers; field.text = lastRacers > 1 ? "DE " + lastRacers : "SOLO"; }
             if (p.Lap != lastLap) { lastLap = p.Lap; lap.text = "VOLTA " + (p.Lap + 1) + "/" + Race.Laps; }
             if (p.NextCheckpoint != lastCheckpoint) { lastCheckpoint = p.NextCheckpoint; checkpoint.text = "CHECK " + p.NextCheckpoint + "/" + (Race.World.Track.Checkpoints.Length - 1); }
             // Décimos durante a corrida; os centésimos aparecem no resultado.
@@ -413,7 +415,9 @@ namespace RallyCar
         const int Size = 192;
         RaceManager race;
         RawImage picture;
-        readonly RectTransform[] dots = new RectTransform[4];
+        readonly RectTransform[] dots = new RectTransform[RaceManager.MaxCars];
+        readonly Image[] marks = new Image[RaceManager.MaxCars];
+        static readonly Color Friend = new Color(0.30f, 0.72f, 1f, 1f);
         Texture2D texture;
         Rect area;
 
@@ -424,10 +428,10 @@ namespace RallyCar
             RectTransform r = UiKit.Fill("Desenho", transform);
             picture = r.gameObject.AddComponent<RawImage>();
             picture.raycastTarget = false;
-            for (int i = 3; i >= 0; i--)
+            for (int i = dots.Length - 1; i >= 0; i--)
             {
                 dots[i] = UiKit.Rect("Carro", r, new Vector2(0.5f, 0.5f), 0f, 0f, i == 0 ? 20f : 14f, i == 0 ? 20f : 14f);
-                ui.Box(dots[i], ui.Disc, i == 0 ? UiKit.Red : UiKit.Amber, false);
+                marks[i] = ui.Box(dots[i], ui.Disc, i == 0 ? UiKit.Red : UiKit.Amber, false);
             }
         }
 
@@ -481,12 +485,14 @@ namespace RallyCar
         void LateUpdate()
         {
             if (texture == null || race.Cars == null) return;
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < dots.Length; i++)
             {
-                // Lugar vazio da sala não aparece no mapa.
-                bool there = race.Cars[i].gameObject.activeSelf;
+                // Quem saiu da corrida não aparece no mapa. Azul é gente, amarelo é o computador.
+                bool there = race.Running(i);
                 if (dots[i].gameObject.activeSelf != there) dots[i].gameObject.SetActive(there);
                 if (!there) continue;
+                Color want = i == 0 ? UiKit.Red : race.IsBot(i) ? UiKit.Amber : Friend;
+                if (marks[i].color != want) marks[i].color = want;
                 Vector3 p = race.Cars[i].transform.position;
                 Vector2 at = new Vector2(Mathf.Clamp01((p.x - area.x) / area.width), Mathf.Clamp01((p.z - area.y) / area.height));
                 // Movimento menor que um pixel não refaz a interface.

@@ -58,6 +58,12 @@ create table if not exists interno.sala_jogadores (
   unique (codigo, lugar)
 );
 
+-- Ajustes da sala: 'corrida' ou 'livre' (passeio no mapa), voltas (0 = as do mapa), adversários do computador e a força deles.
+alter table interno.salas add column if not exists modo text not null default 'corrida' check (modo in ('corrida', 'livre'));
+alter table interno.salas add column if not exists voltas smallint not null default 0 check (voltas in (0, 1, 2, 3, 5, 10));
+alter table interno.salas add column if not exists npcs smallint not null default 0 check (npcs between 0 and 6);
+alter table interno.salas add column if not exists nivel smallint not null default 1 check (nivel between 0 and 2);
+
 alter table interno.contas enable row level security;
 alter table interno.sessoes enable row level security;
 alter table interno.tentativas enable row level security;
@@ -146,6 +152,7 @@ end $$;
 
 create or replace function interno.ver_sala(p_codigo text, c interno.contas) returns jsonb language sql stable set search_path = '' as $$
   select jsonb_build_object('codigo', s.codigo, 'chave', s.chave, 'mapa', s.mapa, 'contato', s.contato, 'publica', s.publica,
+    'modo', s.modo, 'voltas', s.voltas, 'npcs', s.npcs, 'nivel', s.nivel,
     'corrida', s.corrida, 'correndo', s.correndo, 'participantes', s.participantes, 'lugar', eu.lugar, 'manda', s.dono = c.id or c.admin,
     'jogadores', (select jsonb_agg(jsonb_build_object('lugar', j.lugar, 'gamertag', k.gamertag, 'admin', k.admin, 'dono', s.dono = k.id,
         'carro', j.carro, 'visual', j.visual, 'pronto', j.pronto) order by j.lugar)
@@ -157,7 +164,7 @@ create or replace function interno.carro_ok(p_carro text, p_visual text) returns
 $$ select p_carro ~ '^[a-z]{2,20}$' and p_visual ~ '^[0-9]{1,2}(,[0-9]{1,2}){9}$' $$;
 
 create or replace function interno.mapa_ok(p_mapa text) returns boolean language sql immutable set search_path = '' as
-$$ select p_mapa in ('neve', 'serra', 'terra', 'aberto') $$;
+$$ select p_mapa in ('neve', 'serra', 'terra', 'aberto', 'litoral', 'canion', 'outono', 'neon') $$;
 
 -- ------------------------------------------------------------ contas
 create or replace function public.rally_criar_conta(p_gamertag text, p_senha text) returns jsonb
@@ -254,24 +261,26 @@ begin
   for s in select distinct codigo from interno.sala_jogadores where visto < now() - interval '25 seconds' limit 20 loop perform interno.arrumar(s); end loop;
   -- O administrador também vê as salas fechadas ao público.
   return jsonb_build_object('salas', coalesce((select jsonb_agg(x) from (
-    select s2.codigo, s2.mapa, s2.publica, s2.correndo, k.gamertag as dono, k.admin,
+    select s2.codigo, s2.mapa, s2.modo, s2.npcs, s2.publica, s2.correndo, k.gamertag as dono, k.admin,
       (select count(*) from interno.sala_jogadores j where j.codigo = s2.codigo) as jogadores
     from interno.salas s2 join interno.contas k on k.id = s2.dono where s2.publica or c.admin order by s2.criada desc limit 30) x), '[]'));
 end $$;
 
-create or replace function public.rally_criar_sala(p_token text, p_mapa text, p_publica boolean, p_carro text, p_visual text) returns jsonb
+drop function if exists public.rally_criar_sala(text, text, boolean, text, text);
+create or replace function public.rally_criar_sala(p_token text, p_mapa text, p_publica boolean, p_carro text, p_visual text, p_modo text default 'corrida') returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare c interno.contas := interno.quem(p_token); cod text; letras text := 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; b bytea;
 begin
   if c.id is null then return interno.erro('sessao'); end if;
   perform interno.fila();
   if not interno.mapa_ok(p_mapa) or not interno.carro_ok(p_carro, p_visual) then return interno.erro('Carro ou mapa inválido.'); end if;
+  if p_modo is null or p_modo not in ('corrida', 'livre') then return interno.erro('Modo inválido.'); end if;
   perform interno.largar(c.id);
   loop
     b := extensions.gen_random_bytes(5);
     cod := '';
     for i in 0..4 loop cod := cod || substr(letras, get_byte(b, i) % 32 + 1, 1); end loop;
-    insert into interno.salas (codigo, chave, dono, mapa, publica) values (cod, encode(extensions.gen_random_bytes(12), 'hex'), c.id, p_mapa, coalesce(p_publica, true)) on conflict do nothing;
+    insert into interno.salas (codigo, chave, dono, mapa, publica, modo) values (cod, encode(extensions.gen_random_bytes(12), 'hex'), c.id, p_mapa, coalesce(p_publica, true), p_modo) on conflict do nothing;
     exit when found;
   end loop;
   insert into interno.sala_jogadores (conta, codigo, lugar, carro, visual) values (c.id, cod, 0, p_carro, p_visual);
@@ -327,7 +336,7 @@ begin
   return '{"ok":true}';
 end $$;
 
--- Comandos do dono da sala e dos administradores. p_acao: mapa, contato, publica, expulsar, fechar, correr.
+-- Comandos do dono da sala e dos administradores. p_acao: mapa, modo, voltas, npcs, nivel, contato, publica, expulsar, fechar, correr.
 create or replace function public.rally_mandar(p_token text, p_codigo text, p_acao text, p_valor text default null) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare c interno.contas := interno.quem(p_token); s interno.salas; alvo uuid; gente integer; soltos integer;
@@ -337,7 +346,13 @@ begin
   select * into s from interno.salas where codigo = upper(coalesce(p_codigo, '')) for update;
   if s.codigo is null then return interno.erro('Não achei essa sala.'); end if;
   if s.dono <> c.id and not c.admin then return interno.erro('Só o dono da sala pode fazer isso.'); end if;
+  -- Os aparelhos leem os ajustes ao largar: com gente correndo, eles não mudam.
+  if s.correndo and p_acao in ('mapa', 'modo', 'voltas', 'npcs', 'nivel', 'contato') then return interno.erro('Espere todos voltarem para a sala.'); end if;
   if p_acao = 'mapa' and interno.mapa_ok(p_valor) then update interno.salas set mapa = p_valor where codigo = s.codigo;
+  elsif p_acao = 'modo' and p_valor in ('corrida', 'livre') then update interno.salas set modo = p_valor where codigo = s.codigo;
+  elsif p_acao = 'voltas' and p_valor in ('0', '1', '2', '3', '5', '10') then update interno.salas set voltas = p_valor::smallint where codigo = s.codigo;
+  elsif p_acao = 'npcs' and p_valor ~ '^[0-6]$' then update interno.salas set npcs = p_valor::smallint where codigo = s.codigo;
+  elsif p_acao = 'nivel' and p_valor ~ '^[0-2]$' then update interno.salas set nivel = p_valor::smallint where codigo = s.codigo;
   elsif p_acao = 'contato' then update interno.salas set contato = p_valor = '1' where codigo = s.codigo;
   elsif p_acao = 'publica' then update interno.salas set publica = p_valor = '1' where codigo = s.codigo;
   elsif p_acao = 'fechar' then delete from interno.salas where codigo = s.codigo; return '{"ok":true}';

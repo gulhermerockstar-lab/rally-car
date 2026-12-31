@@ -13,7 +13,7 @@ namespace RallyCar
     {
         const string CoinsKey = "rally.moedas", CarsKey = "rally.carros", MapsKey = "rally.mapas", CarKey = "rally.carro", MapKey = "rally.mapa",
                      LookKey = "rally.visual.", LevelKey = "rally.dificuldade", TouchKey = "rally.colisao", VolumeKey = "rally.volume", EngineKey = "rally.volumeMotor", MusicKey = "rally.musica",
-                     PartsKey = "rally.pecas.", LapsKey = "rally.voltas", LineKey = "rally.tracado",
+                     PartsKey = "rally.pecas.", LapsKey = "rally.voltas", LineKey = "rally.tracado", RivalsKey = "rally.adversarios",
                      AccountKey = "rally.conta", GuestKey = "rally.visitante", RevisionKey = "rally.revisao", PendingKey = "rally.pendente";
         const int StartCoins = 500;
 
@@ -31,6 +31,8 @@ namespace RallyCar
         /// <summary>Voltas escolhidas; 0 usa o número do mapa.</summary>
         public static int Laps { get; private set; }
         public static readonly int[] LapChoices = { 0, 1, 2, 3, 5, 10 };
+        /// <summary>Adversários do computador nas corridas fora das salas, de 0 a 7.</summary>
+        public static int Rivals { get; private set; }
         /// <summary>Traçado ideal: 0 = desligado, 1 = só nas freadas, 2 = completo.</summary>
         public static int Line { get; private set; }
         public static float Volume { get; private set; }
@@ -58,6 +60,7 @@ namespace RallyCar
             Level = (Difficulty)Mathf.Clamp(PlayerPrefs.GetInt(LevelKey, 1), 0, 2);
             Contact = PlayerPrefs.GetInt(TouchKey, 1) == 1;
             Laps = Mathf.Clamp(PlayerPrefs.GetInt(LapsKey, 0), 0, 10);
+            Rivals = Mathf.Clamp(PlayerPrefs.GetInt(RivalsKey, 3), 0, RaceManager.MaxCars - 1);
             Line = Mathf.Clamp(PlayerPrefs.GetInt(LineKey, 2), 0, 2);
             Volume = Mathf.Clamp01(PlayerPrefs.GetFloat(VolumeKey, 0.8f));
             EngineVolume = Mathf.Clamp01(PlayerPrefs.GetFloat(EngineKey, 0.8f));
@@ -247,16 +250,25 @@ namespace RallyCar
             Import(guest);
         }
 
-        /// <summary>Moedas de uma corrida: colocação x mapa x dificuldade x voltas, mais um bônus por recorde.</summary>
-        public static int Reward(int position, MapInfo map, Difficulty level, bool record, int laps)
+        /// <summary>Moedas de uma corrida: colocação x mapa x dificuldade x voltas x adversários, mais um bônus por recorde.</summary>
+        public static int Reward(int position, MapInfo map, Difficulty level, bool record, int laps, int rivals)
         {
-            int[] place = { 600, 420, 300, 200 };
+            int[] place = { 600, 420, 300, 200, 160, 130, 100, 80 };
+            // Vencer mais gente vale mais; sozinho na pista, vale pouco.
+            float[] crowd = { 0.35f, 0.6f, 0.85f, 1f, 1.08f, 1.16f, 1.24f, 1.32f };
             float hard = level == Difficulty.Easy ? 0.75f : level == Difficulty.Medium ? 1f : 1.4f;
-            return Mathf.RoundToInt((place[Mathf.Clamp(position, 1, 4) - 1] * hard * laps / map.Laps + (record ? 100f : 0f)) * map.Reward / 10f) * 10;
+            return Mathf.RoundToInt((place[Mathf.Clamp(position, 1, 8) - 1] * crowd[Mathf.Clamp(rivals, 0, 7)] * hard * laps / map.Laps + (record ? 100f : 0f)) * map.Reward / 10f) * 10;
         }
 
         public static void SetLevel(Difficulty level) { Level = level; PlayerPrefs.SetInt(LevelKey, (int)level); PlayerPrefs.Save(); }
         public static void SetLine(int line) { Line = (line + 3) % 3; PlayerPrefs.SetInt(LineKey, Line); PlayerPrefs.Save(); }
+        public static void StepRivals(int way)
+        {
+            Rivals = (Rivals + way + RaceManager.MaxCars) % RaceManager.MaxCars;
+            PlayerPrefs.SetInt(RivalsKey, Rivals);
+            PlayerPrefs.Save();
+        }
+
         public static void StepLaps(int way)
         {
             int at = Mathf.Max(0, System.Array.IndexOf(LapChoices, Laps));

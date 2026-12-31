@@ -1,4 +1,4 @@
-// Conta, salas e corrida entre jogadores.
+// Conta, salas, corrida e passeio entre jogadores.
 //
 // Banco: funções "rally_..." do Supabase (Servidor/banco.sql). Recados da sala (carregou, largou, chegou, saiu) passam pelo
 // canal em tempo real do Supabase. As posições dos carros vão direto de um aparelho para o outro (WebRTC); quando a rede
@@ -7,7 +7,8 @@
   "use strict";
   var $ = function (id) { return document.getElementById(id); };
   var server = window.rallyServidor || {}, base = String(server.url || "").replace(/\/+$/, ""), key = server.chave || "", ready = !!(base && key);
-  var MAPS = { neve: "Vale Branco", serra: "Serra Alta", terra: "Sertão", aberto: "Mundo Aberto" };
+  var MAPS = { neve: "Vale Branco", serra: "Serra Alta", terra: "Sertão", aberto: "Mundo Aberto", litoral: "Costa Azul", canion: "Cânion Rubro", outono: "Bosque Dourado", neon: "Cidade Neon" };
+  var MOST = 8, LEVELS = ["Fácil", "Médio", "Difícil"], LAPS = [0, 1, 2, 3, 5, 10];
   var CARS = { compacto: "Norvi Kiska R", seda: "Tovaro Boreal 4", cupe: "Vestra Zenda GT", picape: "Grauna Serrana", suv: "Altiro Pampa X", buggy: "Calango Duna 2", classico: "Solare 1968 Corsário", prototipo: "Kairós K1 Proto" };
   var ICE = server.ice || [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }];
   var token = read("rally.sessao"), me = null, room = null, player = { carro: "compacto", visual: "" }, page = "", drawn = "", lastRace = 0, race = null;
@@ -60,11 +61,14 @@
   function button(text, click, main) { return el("button", { type: "button", textContent: text, onclick: click, className: main ? "principal" : "" }); }
   function field(text, props, attrs) { var i = el("input", props); for (var a in attrs || {}) i.setAttribute(a, attrs[a]); return { input: i, box: el("label", {}, [el("span", { textContent: text }), i]) }; }
   function check(text, value, change) { var i = el("input", { type: "checkbox", checked: value }); if (change) i.onchange = function () { change(i.checked); }; return { input: i, box: el("label", { className: "marca" }, [i, el("span", { textContent: text })]) }; }
-  function mapSelect(value, change) {
-    var s = el("select", {}, Object.keys(MAPS).map(function (k) { return el("option", { value: k, textContent: MAPS[k], selected: k === value }); }));
+  // Lista de escolha: options = [[valor, texto], ...].
+  function pick(text, options, value, change) {
+    var s = el("select", {}, options.map(function (o) { return el("option", { value: String(o[0]), textContent: o[1], selected: String(o[0]) === String(value) }); }));
     if (change) s.onchange = function () { change(s.value); };
-    return { input: s, box: el("label", {}, [el("span", { textContent: "Mapa" }), s]) };
+    return { input: s, box: el("label", {}, [el("span", { textContent: text }), s]) };
   }
+  function mapSelect(value, change) { return pick("Mapa", Object.keys(MAPS).map(function (k) { return [k, MAPS[k]]; }), value, change); }
+  function bots(n) { return n === 0 ? "Só os jogadores" : n === 1 ? "1 adversário" : n + " adversários"; }
   function tag(p) { return el("span", {}, [p.gamertag, p.admin ? el("b", { className: "selo", textContent: "ADMIN" }) : null, p.dono ? el("b", { className: "selo", textContent: "DONO" }) : null]); }
   function warn(text) { var a = $("online-aviso"); a.textContent = text || ""; a.hidden = !text; if (text) $("online").scrollTop = 0; }
   function busy(on) { Array.prototype.forEach.call($("online-corpo").querySelectorAll("button"), function (b) { if (on) { b.dataset.antes = b.disabled ? "1" : ""; b.disabled = true; } else if (b.dataset.antes !== undefined) { b.disabled = b.dataset.antes === "1"; delete b.dataset.antes; } }); }
@@ -141,13 +145,16 @@
 
   function rooms() {
     var list = el("ul"), m = mapSelect(read("rally.salaMapa") || "neve"), pub = check("Aparecer na lista de salas", true);
+    var create = function (kind) { return function () {
+      write("rally.salaMapa", m.input.value);
+      run("criar_sala", { mapa: m.input.value, publica: pub.input.checked, carro: player.carro, visual: player.visual, modo: kind }, joined);
+    }; };
     var code = field("Código da sala", { type: "text", maxLength: 5 }, { autocomplete: "off", autocapitalize: "characters", autocorrect: "off", spellcheck: "false" });
     put("SALAS", [el("div", { className: "linha" }, [el("p", {}, ["Conta: ", tag(me)]), button("CONTA E SENHA", function () { show("conta"); })]),
       el("h3", { textContent: "Salas abertas" }), list,
-      el("h3", { textContent: "Criar sala" }), el("div", { className: "linha" }, [m.box, pub.box, button("CRIAR SALA", function () {
-        write("rally.salaMapa", m.input.value);
-        run("criar_sala", { mapa: m.input.value, publica: pub.input.checked, carro: player.carro, visual: player.visual }, joined);
-      }, true)]),
+      el("h3", { textContent: "Criar sala" }), el("div", { className: "linha" }, [m.box, pub.box]),
+      el("div", { className: "linha" }, [button("CORRIDA", create("corrida"), true), button("MAPA ABERTO", create("livre"), true)]),
+      el("small", { textContent: "Corrida tem voltas e chegada. No mapa aberto todos dirigem juntos para onde quiserem, sem corrida." }),
       el("h3", { textContent: "Entrar com código" }), form([el("div", { className: "linha" }, [code.box, el("button", { type: "submit", textContent: "ENTRAR NA SALA" })])], function () { if (code.input.value.trim()) join(code.input.value); })]);
     list.appendChild(el("li", {}, [el("span", { textContent: "Procurando salas" })]));
     refreshRooms(list);
@@ -164,7 +171,7 @@
         if (r.erro) list.appendChild(el("li", {}, [el("span", { textContent: r.erro })]));
         else if (!r.salas.length) list.appendChild(el("li", {}, [el("span", { textContent: "Nenhuma sala aberta agora. Crie a sua e passe o código para os amigos." })]));
         else r.salas.forEach(function (s) {
-          list.appendChild(el("li", {}, [el("div", {}, [el("span", {}, ["Sala de " + s.dono, s.admin ? el("b", { className: "selo", textContent: "ADMIN" }) : null]), el("small", { textContent: (MAPS[s.mapa] || s.mapa) + ", " + s.jogadores + " de 4" + (s.correndo ? ", correndo agora" : "") + (s.publica ? "" : ", fechada") })]),
+          list.appendChild(el("li", {}, [el("div", {}, [el("span", {}, ["Sala de " + s.dono, s.admin ? el("b", { className: "selo", textContent: "ADMIN" }) : null]), el("small", { textContent: (MAPS[s.mapa] || s.mapa) + (s.modo === "livre" ? ", mapa aberto, " : ", corrida, ") + s.jogadores + " de 4" + (s.npcs ? " e " + bots(s.npcs) : "") + (s.correndo ? ", dirigindo agora" : "") + (s.publica ? "" : ", fechada") })]),
             el("button", { type: "button", textContent: "ENTRAR", disabled: s.jogadores >= 4, onclick: function () { join(s.codigo); } })]));
         });
       }
@@ -188,19 +195,27 @@
 
   function lobby() {
     if (!room) { show("salas"); return; }
-    var now = JSON.stringify([room.codigo, room.mapa, room.contato, room.publica, room.correndo, room.manda, room.jogadores]);
+    var now = JSON.stringify([room.codigo, room.mapa, room.contato, room.publica, room.modo, room.voltas, room.npcs, room.nivel, room.correndo, room.manda, room.jogadores]);
     if (now === drawn) return;
     drawn = now;
     var order = function (a, v) { return function () { run("mandar", { codigo: room.codigo, acao: a, valor: v === undefined ? null : v }, function (r) { if (r.codigo) { update(r); } else if (r.ok) leftRoom(""); }); }; };
     var gone = room.jogadores.filter(function (p) { return !p.pronto; }).length, people = room.jogadores.length;
     var list = el("ul", {}, room.jogadores.map(function (p) {
       var mine = p.lugar === room.lugar;
-      return el("li", {}, [el("div", {}, [tag(p), el("small", { textContent: (mine ? "Você, " : "") + (CARS[p.carro] || p.carro) + (p.pronto ? "" : ", correndo") })]), room.manda && !mine ? button("RETIRAR", order("expulsar", p.gamertag)) : null]);
+      return el("li", {}, [el("div", {}, [tag(p), el("small", { textContent: (mine ? "Você, " : "") + (CARS[p.carro] || p.carro) + (p.pronto ? "" : ", dirigindo") })]), room.manda && !mine ? button("RETIRAR", order("expulsar", p.gamertag)) : null]);
     }));
-    var controls = room.manda ? [el("div", { className: "linha" }, [mapSelect(room.mapa, function (v) { order("mapa", v)(); }).box, check("Carros batem uns nos outros", room.contato, function (v) { order("contato", v ? "1" : "0")(); }).box, check("Aparecer na lista de salas", room.publica, function (v) { order("publica", v ? "1" : "0")(); }).box])]
-      : [el("p", { textContent: "Mapa: " + MAPS[room.mapa] + ". " + (room.contato ? "Os carros batem uns nos outros." : "Os carros não se tocam.") })];
-    var state = gone ? "A corrida ainda não terminou para todos." : people < 2 ? "Falta mais alguém. Passe o código para um amigo." : room.manda ? "" : "Esperando o dono da sala começar.";
-    var start = button("COMEÇAR CORRIDA", order("correr"), true); start.disabled = people < 2 || gone > 0;
+    var free = room.modo === "livre", most = Math.min(6, MOST - people), rivals = Math.min(room.npcs || 0, most), counts = [];
+    for (var n = 0; n <= most; n++) counts.push([n, bots(n)]);
+    var set = function (a) { return function (v) { order(a, typeof v === "boolean" ? v ? "1" : "0" : v)(); }; };
+    var controls = room.manda ? [el("h3", { textContent: "Como vai ser" }),
+      el("div", { className: "linha" }, [mapSelect(room.mapa, set("mapa")).box, pick("Modo", [["corrida", "Corrida"], ["livre", "Mapa aberto"]], room.modo, set("modo")).box, pick("Computador", counts, rivals, set("npcs")).box,
+        rivals ? pick("Dificuldade", LEVELS.map(function (t, i) { return [i, t]; }), room.nivel, set("nivel")).box : null,
+        free ? null : pick("Voltas", LAPS.map(function (l) { return [l, l === 0 ? "As do mapa" : l === 1 ? "1 volta" : l + " voltas"]; }), room.voltas, set("voltas")).box]),
+      el("div", { className: "linha" }, [check("Carros batem uns nos outros", room.contato, set("contato")).box, check("Aparecer na lista de salas", room.publica, set("publica")).box])]
+      : [el("p", { textContent: MAPS[room.mapa] + ", " + (free ? "mapa aberto" : "corrida" + (room.voltas ? " de " + room.voltas + (room.voltas > 1 ? " voltas" : " volta") : "")) + ". " + (rivals ? bots(rivals) + " do computador. " : "Só os jogadores. ") + (room.contato ? "Os carros batem uns nos outros." : "Os carros não se tocam.") })];
+    if (room.manda && gone) controls.forEach(function (c) { Array.prototype.forEach.call(c.querySelectorAll("select"), function (x) { x.disabled = true; }); });
+    var state = gone ? "Ainda tem gente dirigindo. Quando todos voltarem para a sala, dá para começar outra." : people < 2 ? "Falta mais alguém. Passe o código para um amigo." : room.manda ? "" : "Esperando o dono da sala começar.";
+    var start = button(free ? "ENTRAR NO MAPA" : "COMEÇAR CORRIDA", order("correr"), true); start.disabled = people < 2 || gone > 0;
     put("SALA", [el("p", {}, ["Código para os amigos entrarem:"]), el("div", { className: "codigo", textContent: room.codigo }), state ? el("p", { textContent: state }) : null,
       el("div", { className: "linha" }, [room.manda ? start : null, button("SAIR DA SALA", function () { clearTimeout(pollTimer); call("sair_sala"); leftRoom(""); }), room.manda ? button("FECHAR SALA", order("fechar")) : null]), list].concat(controls));
   }
@@ -277,11 +292,14 @@
     r.participantes.forEach(function (p) { if (p.lugar !== r.lugar) race.others[p.lugar] = { ready: false, pc: null, ch: null, tries: 0, since: 0, queue: [] }; });
     // Som e tela cheia continuam liberados pelo toque anterior; aqui só escondemos o painel.
     if (page) { page = ""; $("online").hidden = true; if (document.activeElement) document.activeElement.blur(); $("unity-canvas").focus(); }
-    game("OnlineStart", r.mapa + ";" + r.lugar + ";" + (r.contato ? 1 : 0) + "\n" + r.participantes.map(function (p) { return [p.lugar, p.gamertag, p.carro, p.visual].join(";"); }).join("\n"));
+    var people = r.participantes.length;
+    game("OnlineStart", [r.mapa, r.lugar, r.contato ? 1 : 0, r.modo || "corrida", r.voltas || 0, Math.min(r.npcs || 0, MOST - people), r.nivel === undefined ? 1 : r.nivel, seed(r.codigo + r.corrida)].join(";") + "\n" + r.participantes.map(function (p) { return [p.lugar, p.gamertag, p.carro, p.visual].join(";"); }).join("\n"));
     race.timer = setInterval(step, 1000);
     poll(6000);
     step();
   }
+  // Número igual em todos os aparelhos: com ele cada um sorteia os mesmos adversários.
+  function seed(text) { var h = 7; for (var i = 0; i < text.length; i++) h = (h * 31 + text.charCodeAt(i)) % 2147483647; return h; }
   function step() {
     if (!race) return;
     var now = Date.now(), slots = Object.keys(race.others).map(Number);
@@ -305,7 +323,7 @@
     if (m.t === "p") game("OnlineState", m.de + ":" + m.d);
     else if (m.t === "pronto") { o.ready = true; if (race.went) say({ t: "go" }); else allReady(); }
     else if (m.t === "go") { if (race.loaded) go(); else race.early = true; }
-    else if (m.t === "chegou") game("OnlineFinish", m.de + ";" + (m.v | 0));
+    else if (m.t === "chegou") { var who = m.s === undefined ? m.de : m.s | 0; if (who === m.de || who > 3 && who < 12) game("OnlineFinish", who + ";" + (m.v | 0)); }
     else if (m.t === "saiu") { drop(m.de); }
     else if (m.para === race.me) signal(m, o);
   }
@@ -331,7 +349,7 @@
     pc.ondatachannel = function (e) { wire(slot, o, e.channel); };
     return pc;
   }
-  function wire(slot, o, ch) { o.ch = ch; ch.onmessage = function (e) { if (typeof e.data === "string" && e.data.length < 400 && race && race.others[slot] === o) game("OnlineState", slot + ":" + e.data); }; }
+  function wire(slot, o, ch) { o.ch = ch; ch.onmessage = function (e) { if (typeof e.data === "string" && e.data.length < 1500 && race && race.others[slot] === o) game("OnlineState", slot + ":" + e.data); }; }
   function signal(m, o) {
     var pc, slot = m.de, failed = function (e) { console.warn("Rally Car online: ligação direta falhou (" + e.message + ")"); };
     if (m.t === "quero") {
@@ -390,7 +408,7 @@
       if (p[0] === "carro") car(p.slice(1).join(";"));
       if (!race) return;
       if (p[0] === "pronto") { race.loaded = true; race.readyAt = Date.now(); if (race.early) go(); step(); }
-      else if (p[0] === "chegou") { var m = { t: "chegou", v: +p[1] }; say(m); [1500, 4000].forEach(function (t) { setTimeout(function () { say({ t: "chegou", v: +p[1] }); }, t); }); }
+      else if (p[0] === "chegou") { var tell = function () { var m = { t: "chegou", v: +p[1] }; if (p.length > 2) m.s = +p[2]; say(m); }; tell(); setTimeout(tell, 1500); setTimeout(tell, 4000); }
       else if (p[0] === "saiu") { say({ t: "saiu" }); endRace(); poll(0); }
     },
     estado: function (text) {

@@ -7,7 +7,7 @@ namespace RallyCar
     public enum RaceState { Loading, Menu, Countdown, Racing, Paused, Finished }
 
     /// <summary>
-    /// Comanda o jogo: carrega o mapa, coloca os 4 carros no grid, conta a largada, marca checkpoints,
+    /// Comanda o jogo: carrega o mapa, coloca os carros no grid (até 8), conta a largada, marca checkpoints,
     /// posições, cronômetro, recordes, drift e moedas. Também cuida do passeio livre e da corrida entre jogadores (Online).
     /// </summary>
     public class RaceManager : MonoBehaviour
@@ -27,7 +27,9 @@ namespace RallyCar
         public Material LineMaterial;
 
         public RaceState State { get; private set; }
-        /// <summary>0 é o jogador; 1 a 3 são os adversários.</summary>
+        /// <summary>Jogador e adversários, no máximo: o grid tem este tanto de lugares.</summary>
+        public const int MaxCars = 8;
+        /// <summary>0 é o jogador; depois vêm os outros jogadores da sala e os pilotos do computador. Só cresce quando uma corrida pede mais carros.</summary>
         public CarController[] Cars { get; private set; }
         public RaceProgress[] Progress { get; private set; }
         public CarController Player { get { return Cars[0]; } }
@@ -42,8 +44,8 @@ namespace RallyCar
         /// <summary>Passeio livre: sem voltas nem posição; os adversários seguem treinando no circuito.</summary>
         public bool Free { get; private set; }
         public MapInfo Map { get { return MapInfo.All[loaded]; } }
-        public int Laps { get { return Versus ? Map.Laps : Profile.LapsOn(Map); } }
-        /// <summary>Corrida entre jogadores: sem adversários do computador e sem congelar na pausa.</summary>
+        public int Laps { get { return Versus ? Net.Laps > 0 ? Net.Laps : Map.Laps : Profile.LapsOn(Map); } }
+        /// <summary>Corrida entre jogadores: com ou sem pilotos do computador, e sem congelar na pausa.</summary>
         public Online Net { get; private set; }
         public bool Versus { get { return Net != null && Net.Active; } }
         /// <summary>Todos os carros prontos, esperando os outros aparelhos carregarem.</summary>
@@ -62,12 +64,13 @@ namespace RallyCar
 
         static readonly float[] LevelSkill = { 0.80f, 0.93f, 1.07f }, LevelBand = { 0.0010f, 0.0006f, 0.0003f };
 
-        readonly Nature[] natures = new Nature[4];
+        readonly Nature[] natures = new Nature[MaxCars];
         /// <summary>Lugar de cada carro no grid, sorteado a cada corrida.</summary>
-        readonly int[] rows = { 3, 0, 1, 2 };
-        readonly AiDriver[] drivers = new AiDriver[4];
-        readonly CarEffects[] effects = new CarEffects[4];
-        readonly CarAudio[] audios = new CarAudio[4];
+        readonly int[] rows = new int[MaxCars];
+        readonly string[] names = new string[MaxCars];
+        readonly AiDriver[] drivers = new AiDriver[MaxCars];
+        readonly CarEffects[] effects = new CarEffects[MaxCars];
+        readonly CarAudio[] audios = new CarAudio[MaxCars];
         CarAudio.Bank bank;
         AudioSource voice;
         RacingGuide guide;
@@ -87,9 +90,26 @@ namespace RallyCar
             bank = new CarAudio.Bank();
             voice = gameObject.AddComponent<AudioSource>();
             voice.playOnAwake = false;
-            Cars = new CarController[4];
-            Progress = new RaceProgress[4];
-            for (int i = 0; i < 4; i++)
+            Cars = new CarController[0];
+            Progress = new RaceProgress[MaxCars];
+            Net = gameObject.AddComponent<Online>();
+            Net.Setup(this);
+            Quality.Setup(effects);
+            Fleet(1);
+            Cars[0].Impact += PlayerHit;
+            Dress(0, Profile.Car, Profile.Look(Profile.Car), Profile.Parts(Profile.Car));
+            guide = gameObject.AddComponent<RacingGuide>();
+            guide.Setup(LineMaterial);
+            Snowfall.Setup(CameraRig.transform);
+            CameraRig.Setup(Cars[0], World);
+            CameraRig.SetView(PlayerPrefs.GetInt(ViewKey, 0));
+            StartCoroutine(Enter(Profile.Map));
+        }
+
+        /// <summary>Garante "count" carros. Cada um só é criado quando uma corrida precisa dele: no celular, memória parada faz falta.</summary>
+        void Fleet(int count)
+        {
+            for (int i = Cars.Length; i < count; i++)
             {
                 CarController car = Instantiate(CarPrefab);
                 car.name = i == 0 ? "Carro do jogador" : "Adversario " + i;
@@ -98,22 +118,20 @@ namespace RallyCar
                 effects[i].Setup(World, i == 0);
                 audios[i] = car.GetComponent<CarAudio>();
                 audios[i].Setup(bank, i == 0);
-                Cars[i] = car;
+                CarController[] more = Cars;
+                Array.Resize(ref more, i + 1);
+                more[i] = car;
+                Cars = more;
+                if (World.Track != null)
+                {
+                    car.Setup(World.Track);
+                    effects[i].SetMap(Map);
+                }
+                Quality.Dress(effects[i]);
                 World.Anchors.Add(car.transform);
                 // Parado e invisível até o cenário existir.
                 car.gameObject.SetActive(false);
             }
-            Net = gameObject.AddComponent<Online>();
-            Net.Setup(this);
-            Cars[0].Impact += PlayerHit;
-            Dress(0, Profile.Car, Profile.Look(Profile.Car), Profile.Parts(Profile.Car));
-            guide = gameObject.AddComponent<RacingGuide>();
-            guide.Setup(LineMaterial);
-            Snowfall.Setup(CameraRig.transform);
-            CameraRig.Setup(Cars[0], World);
-            CameraRig.SetView(PlayerPrefs.GetInt(ViewKey, 0));
-            Quality.Setup(effects);
-            StartCoroutine(Enter(Profile.Map));
         }
 
         /// <param name="parts">Peças montadas; null para o carro de fábrica.</param>
@@ -152,7 +170,7 @@ namespace RallyCar
             Atmosphere.Apply(info);
             Snowfall.gameObject.SetActive(info.Snowfall);
             ReadRecords();
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < Cars.Length; i++)
             {
                 Cars[i].Setup(World.Track);
                 effects[i].SetMap(info);
@@ -212,18 +230,29 @@ namespace RallyCar
 
         public void PlayCoin() { voice.PlayOneShot(bank.Coin, 0.5f); }
 
-        /// <summary>Sorteia carro, visual, jeito de dirigir e lugar no grid; os carros têm força parecida com a do jogador.</summary>
-        IEnumerator PickRivals()
+        // ------------------------------------------------------------ adversários
+        static readonly string[] BotNames = { "CAIO", "LARA", "TECO", "NINA", "BRUNO", "IARA", "DANTE", "MALU", "RICO", "ZECA", "JADE", "OTTO", "LINA", "TITO", "DORA", "GAEL" };
+        /// <summary>Sorteio da corrida. Na sala, a semente vem com a largada: todos os aparelhos montam os mesmos adversários.</summary>
+        System.Random dice = new System.Random();
+
+        /// <summary>Quantos carros correm agora, contando o do jogador.</summary>
+        public int Racers { get; private set; }
+        /// <summary>O carro está nesta corrida (quem saiu da sala não conta).</summary>
+        public bool Running(int i) { return i < Cars.Length && Cars[i].gameObject.activeSelf; }
+        public bool IsBot(int i) { return i > 0 && (!Versus || Net.IsBot(i)); }
+        public string NameOf(int i) { return i == 0 ? Versus ? Net.Tag : "VOCÊ" : IsBot(i) ? names[i] : Net.Name(i); }
+
+        /// <summary>Sorteia carro, visual, jeito de dirigir e lugar no grid; os carros têm força parecida com a de quem joga.</summary>
+        /// <param name="from">Primeiro lugar de Cars que é do computador; antes dele estão as pessoas.</param>
+        /// <param name="middle">Carro de referência: os adversários vêm de carros próximos dele em preço e desempenho.</param>
+        IEnumerator PickRivals(int from, int count, int middle, float stage, int hard)
         {
-            // Ordem de preço também é ordem de desempenho: sorteia 3 entre os 5 carros mais próximos do jogador.
-            int first = Mathf.Clamp(Profile.Car - 2, 0, CarSpec.All.Length - 5);
-            int[] pool = Shuffle(5);
-            float[] base3 = { 0.94f, 1.0f, 1.05f };
-            int[] force = Shuffle(3);
-            float stage = Profile.Parts(Profile.Car).Stage;
-            for (int i = 1; i < 4; i++)
+            // Ordem de preço também é ordem de desempenho: com mais adversários, a faixa de carros se abre.
+            int range = Mathf.Clamp(count + 2, 5, CarSpec.All.Length), first = Mathf.Clamp(middle - range / 2, 0, CarSpec.All.Length - range);
+            int[] pool = Shuffle(range), force = Shuffle(count), called = Shuffle(BotNames.Length);
+            for (int k = 0; k < count; k++)
             {
-                int car = first + pool[i];
+                int i = from + k, car = first + pool[k % range];
                 CarLook look = CarLook.For(CarSpec.All[car]);
                 look.Step(0, Any(0, CarLook.Paints.Length));
                 look.Step(1, Any(0, CarLook.Finishes.Length));
@@ -232,31 +261,31 @@ namespace RallyCar
                 look.Step(5, Any(0, CarLook.Decals.Length));
                 look.DecalColor = (look.Paint + Any(1, CarLook.Paints.Length)) % CarLook.Paints.Length;
                 look.Number = Any(2, 100);
+                names[i] = BotNames[called[k]];
                 // Peças no nível das do jogador: preparar o carro ajuda, mas a corrida continua disputada.
                 Dress(i, car, look, CarParts.Random(stage * 0.9f, new System.Random(Any(1, 1000000))));
-                int hard = (int)Profile.Level;
+                float strength = count > 1 ? Mathf.Lerp(0.94f, 1.05f, force[k] / (count - 1f)) : 1f;
                 natures[i] = new Nature
                 {
-                    Skill = (base3[force[i - 1]] + UnityEngine.Random.Range(-0.035f, 0.035f)) * LevelSkill[hard],
-                    Lane = UnityEngine.Random.Range(-2.2f, 2.2f),
-                    Mood = UnityEngine.Random.Range(0.02f, 0.09f),
-                    Wander = UnityEngine.Random.Range(0.4f, 2f),
-                    Mistakes = UnityEngine.Random.Range(0.5f, 1.5f) * (2.6f - 0.8f * hard),
-                    Reaction = UnityEngine.Random.Range(0f, 0.65f - 0.15f * hard),
+                    Skill = (strength + Roll(-0.035f, 0.035f)) * LevelSkill[hard],
+                    Lane = Roll(-2.2f, 2.2f),
+                    Mood = Roll(0.02f, 0.09f),
+                    Wander = Roll(0.4f, 2f),
+                    Mistakes = Roll(0.5f, 1.5f) * (2.6f - 0.8f * hard),
+                    Reaction = Roll(0f, 0.65f - 0.15f * hard),
                     Seed = Any(1, 1000000)
                 };
                 // Um carro por quadro, atrás da tela de carregamento.
-                Loading = i / 4f;
+                Loading = (k + 1f) / (count + 1f);
                 yield return null;
             }
-            int[] grid = Shuffle(4);
-            for (int i = 0; i < 4; i++) rows[i] = grid[i];
         }
 
-        static int Any(int from, int below) { return UnityEngine.Random.Range(from, below); }
+        int Any(int from, int below) { return dice.Next(from, below); }
+        float Roll(float from, float to) { return from + (to - from) * (float)dice.NextDouble(); }
 
         /// <summary>Números de 0 a count - 1 em ordem sorteada.</summary>
-        static int[] Shuffle(int count)
+        int[] Shuffle(int count)
         {
             int[] a = new int[count];
             for (int i = 0; i < count; i++) a[i] = i;
@@ -269,23 +298,19 @@ namespace RallyCar
             return a;
         }
 
-        /// <summary>Carros da sala, cada um com o visual do seu dono.</summary>
-        void PickPlayers()
+        /// <summary>Lugares no grid. Na sala, o sorteio segue a ordem dos lugares dela, que é igual em todos os aparelhos.</summary>
+        void PickGrid()
         {
-            for (int i = 1; i < 4; i++)
-            {
-                rows[i] = 3;
-                if (!Net.Present(i)) continue;
-                Dress(i, Net.Car(i), Net.Look(i), null);
-                rows[i] = Net.Row(i);
-            }
-            rows[0] = Net.Slot;
+            int[] order = new int[Racers], grid = Shuffle(Racers);
+            for (int i = 0; i < Racers; i++) order[i] = i;
+            if (Versus) Array.Sort(order, (a, b) => Net.Row(a).CompareTo(Net.Row(b)));
+            for (int k = 0; k < Racers; k++) rows[order[k]] = grid[k];
         }
 
-        /// <summary>Grid 2x2, na ordem sorteada ou na ordem da sala.</summary>
+        /// <summary>Grid de dois em dois, na ordem sorteada.</summary>
         void PlaceOnGrid()
         {
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < Cars.Length; i++)
             {
                 int row = rows[i];
                 Progress[i] = new RaceProgress(World.Track, Free ? int.MaxValue : Laps);
@@ -316,9 +341,10 @@ namespace RallyCar
             guide.Show(null, 0);
             Waiting = false;
             Free = false;
-            rows[0] = 3;
+            rows[0] = 0;
+            Racers = 1;
             // No menu só aparece o carro do jogador: nada tampa a câmera e o aparelho descansa.
-            for (int i = 0; i < 4; i++) Cars[i].gameObject.SetActive(i == 0);
+            for (int i = 0; i < Cars.Length; i++) Cars[i].gameObject.SetActive(i == 0);
             State = RaceState.Menu;
             ShowCar(Profile.Car);
             Time.timeScale = 1f;
@@ -346,22 +372,32 @@ namespace RallyCar
             Quality.EndRace();
             guide.Show(null, 0);
             yield return null;
-            Free = free && !Versus;
+            Free = free;
             ReadRecords();
             Shown = Profile.Car;
             Dress(0, Shown, Profile.Look(Shown), Profile.Parts(Shown));
             contact = Versus ? Net.Contact : Profile.Contact;
             ghost = 0f;
             Physics.IgnoreLayerCollision(PlayerLayer, RivalLayer, !contact);
-            if (Versus) PickPlayers();
-            else
+            int people = Versus ? Net.People : 1, rivals = Mathf.Min(Versus ? Net.Bots : Profile.Rivals, MaxCars - people), middle = Shown;
+            Racers = people + rivals;
+            for (int i = Cars.Length; i < Racers; i++) { Fleet(i + 1); yield return null; }
+            dice = Versus ? new System.Random(Net.Seed) : new System.Random();
+            if (Versus)
             {
-                IEnumerator pick = PickRivals();
-                while (pick.MoveNext()) yield return null;
+                // Carros da sala, cada um com o visual do seu dono.
+                middle = Net.Middle;
+                for (int i = 1; i < people; i++) { Dress(i, Net.Car(i), Net.Look(i), null); yield return null; }
             }
+            IEnumerator pick = PickRivals(people, rivals, middle, Versus ? 0.35f : Profile.Parts(Shown).Stage, Versus ? Net.Level : (int)Profile.Level);
+            while (pick.MoveNext()) yield return null;
+            PickGrid();
             // Só depois de vestidos: um carro ligado sem ficha não tem física.
-            for (int i = 0; i < 4; i++) Cars[i].gameObject.SetActive(!Versus || Net.Present(i));
-            for (int i = 1; i < 4; i++) drivers[i] = Versus ? null : new AiDriver(World.Track, natures[i]);
+            for (int i = 0; i < Cars.Length; i++)
+            {
+                Cars[i].gameObject.SetActive(i < Racers && (!Versus || Net.Present(i)));
+                drivers[i] = i < Racers && IsBot(i) ? new AiDriver(World.Track, natures[i]) : null;
+            }
             drivers[0] = null;
             Waiting = Versus;
             PlaceOnGrid();
@@ -376,7 +412,7 @@ namespace RallyCar
                 CameraRig.enabled = false;
                 for (int k = 0; k < 7; k++)
                 {
-                    if (k < 2) for (int i = 0; i < 4; i++) if (Cars[i].gameObject.activeSelf) effects[i].Warm();
+                    if (k < 2) for (int i = 0; i < Cars.Length; i++) if (Running(i)) effects[i].Warm();
                     float d = k < 2 ? RaceProgress.GridOffset - 24f : World.Track.Length * (k - 1) / 6f;
                     RoadPath.Sample s = World.Track.At(d);
                     World.Eye.transform.SetPositionAndRotation(s.Position + Vector3.up * 2.4f, Quaternion.LookRotation(s.Forward));
@@ -399,17 +435,17 @@ namespace RallyCar
             if (Versus) Net.Loaded();
         }
 
-        /// <summary>Corrida da sala: carrega o mapa dela, mesmo que o jogador não o tenha comprado.</summary>
+        /// <summary>Corrida ou passeio da sala: carrega o mapa dela, mesmo que o jogador não o tenha comprado.</summary>
         public void StartOnline()
         {
             if (State == RaceState.Loading) { StartCoroutine(StartWhenReady()); return; }
-            LoadMap(Net.Map, true, false);
+            LoadMap(Net.Map, true, Net.FreeRoam);
         }
 
         IEnumerator StartWhenReady()
         {
             while (State == RaceState.Loading) yield return null;
-            if (Versus) LoadMap(Net.Map, true, false);
+            if (Versus) LoadMap(Net.Map, true, Net.FreeRoam);
         }
 
         /// <summary>Todos os aparelhos carregaram.</summary>
@@ -422,6 +458,17 @@ namespace RallyCar
             if (ResultsChanged != null) ResultsChanged();
         }
 
+        /// <summary>Voltou a responder depois de um tempo sem sinal.</summary>
+        public void RemoteBack(int i, string who)
+        {
+            if (i >= Cars.Length || State == RaceState.Loading || State == RaceState.Menu) return;
+            Cars[i].gameObject.SetActive(true);
+            Cars[i].Engaged = Phase != RaceState.Countdown;
+            effects[i].OnPlaced();
+            Say(who + " VOLTOU");
+            if (ResultsChanged != null) ResultsChanged();
+        }
+
         public void RemoteFinished()
         {
             // A chegada pode ter sido quase junta: o tempo de cada um decide.
@@ -429,15 +476,36 @@ namespace RallyCar
             if (ResultsChanged != null) ResultsChanged();
         }
 
+        /// <summary>Metros percorridos: os outros jogadores contam a própria corrida; os do computador são contados aqui.</summary>
+        float Gone(int i) { return Versus && i > 0 && !Net.IsBot(i) ? Net.Total(i) : Progress[i].Total; }
+
+        /// <summary>Tempo de chegada, ou 0 enquanto ainda corre.</summary>
+        public float FinishOf(int i) { return Versus && i > 0 ? Net.FinishTime(i) : Progress[i].Finished ? Progress[i].FinishTime : 0f; }
+
+        /// <summary>Ordem da corrida agora: quem chegou, pelo tempo; depois os outros, pela distância. Quem saiu fica no fim.</summary>
+        public int[] Standing()
+        {
+            int[] order = new int[Racers];
+            float[] key = new float[Racers];
+            for (int i = 0; i < Racers; i++)
+            {
+                float t = FinishOf(i);
+                order[i] = i;
+                key[i] = t > 0f ? t : Running(i) ? 1e6f - Gone(i) : 1e8f;
+            }
+            Array.Sort(key, order);
+            return order;
+        }
+
         int OnlinePlace()
         {
             int place = 1;
             float mine = Progress[0].Finished ? Progress[0].FinishTime : 0f;
-            for (int i = 1; i < 4; i++)
+            for (int i = 1; i < Racers; i++)
             {
                 if (!Net.Present(i)) continue;
                 float other = Net.FinishTime(i);
-                bool ahead = mine > 0f ? other > 0f && other < mine : other > 0f || Net.Total(i) > Progress[0].Total;
+                bool ahead = mine > 0f ? other > 0f && other < mine : other > 0f || Gone(i) > Progress[0].Total;
                 if (ahead) place++;
             }
             return place;
@@ -563,22 +631,30 @@ namespace RallyCar
             }
             // Online com o menu aberto o carro freia, mas o tempo continua.
             else Cars[0].Input = State == RaceState.Paused ? new DriveInput { Brake = Player.ForwardSpeed > 1f ? 0.6f : 0f } : PlayerInput.Drive;
-            for (int i = 1; i < 4; i++)
+            if (Versus)
             {
-                if (!Versus) Drive(i, dt);
-                else if (Net.Present(i)) Net.Guide(i, Cars[i], dt);
+                // O relógio da corrida não para para quem trocou de aba.
+                float asleep = Net.Step();
+                if (asleep > 0f && phase == RaceState.Racing) for (int i = 0; i < Racers; i++) Progress[i].Wait(asleep);
             }
-            if (Versus) Net.Send(Player, Progress[0].Total);
+            for (int i = 1; i < Racers; i++)
+            {
+                if (!Running(i)) continue;
+                if (Versus && Net.Steered(i)) Net.Guide(i, Cars[i], dt); else Drive(i, dt);
+            }
+            if (Versus) Net.Send(Cars, Progress);
             if (phase == RaceState.Countdown) return;
 
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < Racers; i++)
             {
-                if (Versus && i > 0) break; // cada aparelho conta a própria corrida
+                // Cada aparelho conta a própria corrida e a dos carros do computador.
+                if (!Running(i) || Versus && i > 0 && !Net.IsBot(i)) continue;
                 RaceProgress p = Progress[i];
                 int lap = p.Lap, checkpoint = p.NextCheckpoint;
                 float forward = Vector3.Dot(Cars[i].Body.linearVelocity, World.Track.At(Cars[i].RoadDistance).Forward);
                 bool passed = p.Step(dt, Cars[i].RoadDistance, Cars[i].RoadLateral, forward);
                 if (passed && i == 0) PlayerPassed(p, lap, checkpoint);
+                else if (passed && p.Finished && State == RaceState.Finished && ResultsChanged != null && !Versus) ResultsChanged();
             }
             if (!Free) UpdatePosition();
             if (Phase == RaceState.Racing) CountDrift(dt);
@@ -603,8 +679,8 @@ namespace RallyCar
             ghost -= dt;
             // Só volta a bater quando não há ninguém encostado.
             if (ghost > 0f) return;
-            for (int i = 1; i < 4; i++)
-                if (Cars[i].gameObject.activeSelf && (Cars[i].Body.position - Player.Body.position).sqrMagnitude < 30f) { ghost = 0.2f; return; }
+            for (int i = 1; i < Cars.Length; i++)
+                if (Running(i) && (Cars[i].Body.position - Player.Body.position).sqrMagnitude < 30f) { ghost = 0.2f; return; }
             Physics.IgnoreLayerCollision(PlayerLayer, RivalLayer, !contact);
         }
 
@@ -632,9 +708,9 @@ namespace RallyCar
             if (Phase == RaceState.Countdown) { c.Input = new DriveInput { Throttle = 0.35f }; return; }
             // Carro mais próximo à frente, para desviar.
             float gap = 99f, side = 0f, length = World.Track.Length;
-            for (int k = 0; k < 4; k++)
+            for (int k = 0; k < Racers; k++)
             {
-                if (k == i || !Cars[k].gameObject.activeSelf) continue;
+                if (k == i || !Running(k)) continue;
                 float d = Mathf.Repeat(Cars[k].RoadDistance - c.RoadDistance, length);
                 if (d > 0.5f && d < gap && Mathf.Abs(Cars[k].RoadLateral) < 9f) { gap = d; side = Cars[k].RoadLateral; }
             }
@@ -648,8 +724,8 @@ namespace RallyCar
         /// <summary>Não recoloca um carro em cima de outro.</summary>
         bool Clear(int i, float distance)
         {
-            for (int k = 0; k < 4; k++)
-                if (k != i && Cars[k].gameObject.activeSelf && Mathf.Abs(Mathf.DeltaAngle(Cars[k].RoadDistance / World.Track.Length * 360f, distance / World.Track.Length * 360f)) / 360f * World.Track.Length < 7f) return false;
+            for (int k = 0; k < Racers; k++)
+                if (k != i && Running(k) && Mathf.Abs(Mathf.DeltaAngle(Cars[k].RoadDistance / World.Track.Length * 360f, distance / World.Track.Length * 360f)) / 360f * World.Track.Length < 7f) return false;
             return true;
         }
 
@@ -658,7 +734,7 @@ namespace RallyCar
             if (i == 0 && respawnCooldown > 0f) return;
             if (i == 0 && Free) { RespawnFree(); return; }
             float d = Progress[i].RespawnDistance();
-            for (int tries = 0; tries < 4 && !Clear(i, d); tries++) d -= 8f;
+            for (int tries = 0; tries < MaxCars && !Clear(i, d); tries++) d -= 8f;
             World.Require(World.Track.At(d).Position, 22f);
             Cars[i].Place(d, i == 0 ? 0f : natures[i].Lane);
             effects[i].OnPlaced();
@@ -727,7 +803,7 @@ namespace RallyCar
                 PlayerPrefs.SetFloat(BestRaceKey + Suffix + Profile.LapSuffix(Map, Laps), BestRace);
             }
             UpdatePosition();
-            Earned = Profile.Reward(Position, Map, Versus ? Difficulty.Medium : Profile.Level, NewRecord, Laps);
+            Earned = Profile.Reward(Position, Map, Versus ? Net.Bots > 0 ? (Difficulty)Net.Level : Difficulty.Medium : Profile.Level, NewRecord, Laps, Versus ? Mathf.Max(3, Racers - 1) : Racers - 1);
             Profile.Earn(Earned);
             State = RaceState.Finished;
             NeedsHelp = false;
@@ -744,7 +820,7 @@ namespace RallyCar
             if (Versus) { Position = OnlinePlace(); return; }
             RaceProgress me = Progress[0];
             int place = 1;
-            for (int i = 1; i < 4; i++)
+            for (int i = 1; i < Racers; i++)
             {
                 RaceProgress p = Progress[i];
                 bool ahead = p.Finished && me.Finished ? p.FinishTime < me.FinishTime : p.Finished ? true : me.Finished ? false : p.Total > me.Total;
