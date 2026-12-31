@@ -1,6 +1,6 @@
 # Rally Car
 
-Rally em 3D para um jogador ou até 4 pela internet, feito na **Unity 6 com URP**, para jogar no navegador do celular (deitado) e do computador. São 8 carros, 4 mapas e corridas contra 3 rivais, com câmbio automático ou manual, acelerador regulável e freio de mão para drift. Moedas, carros e recordes ficam salvos no próprio aparelho ou, com o modo online ligado, na conta do jogador.
+Rally em 3D para um jogador ou até 4 pela internet, feito na **Unity 6 com URP**, para jogar no navegador do celular (deitado) e do computador. São 8 carros, 8 mapas e corridas de até 8 carros (ou passeio sem corrida), com câmbio automático ou manual, acelerador regulável e freio de mão para drift. Moedas, carros e recordes ficam salvos no próprio aparelho ou, com o modo online ligado, na conta do jogador.
 
 Tudo é gerado por código: pistas, cidade, vegetação, carros, texturas, céu e sons. O único arquivo externo é a fonte Saira Condensed (licença livre OFL, em `Assets/RallyCar/Fontes`).
 
@@ -98,26 +98,31 @@ Todos os carros e marcas são inventados. Você começa com o Kiska R, o Vale Br
 | Serra Alta | Cascalho, grampos e subidas | 800 |
 | Sertão | Terra, poeira, lama e saltos | 1500 |
 | Mundo Aberto | Cidade, asfalto e estradas do campo | 2500 |
+| Costa Azul | Praia, mar, coqueiros, farol e barcos | 3200 |
+| Bosque Dourado | Outono, lago, celeiros e ponte coberta | 4000 |
+| Cânion Rubro | Paredões, arcos de pedra e cactos | 5000 |
+| Cidade Neon | Noite, asfalto molhado, prédios e letreiros | 7000 |
 
 - **Garagem:** troque de carro com as setas ou deslizando o dedo. Pintura, rodas, aerofólio, adesivos, número, faróis e suspensão são grátis.
 - **Peças:** motor (até troca por 6 cilindros ou V8), turbo, escapamento, câmbio, pneus, freios, suspensão e peso, pagos com moedas e guardados por carro. Mudam força, peso, trocas de marcha e aderência; motor e escapamento mudam o ronco. Dá para ver e ouvir antes de comprar. Regras e preços em `Scripts/Nucleo/CarParts.cs`.
 - **Fogo no escapamento:** sai ao tirar o pé, na troca de marcha e no corte de giro; quanto melhor o escapamento, mais fogo (`Backfire.cs`).
-- **Voltas:** 1, 2, 3, 5 ou 10, na tela de mapas. O prêmio acompanha o número de voltas e cada número tem o seu recorde. Nas salas online vale o número do mapa.
+- **Voltas:** 1, 2, 3, 5 ou 10, na tela de mapas. O prêmio acompanha o número de voltas e cada número tem o seu recorde.
+- **Adversários:** de 0 a 7, na tela de mapas.
 - **Traçado ideal:** setas no chão, verdes para acelerar, amarelas para aliviar e vermelhas para frear, conforme a velocidade do carro. Completo, só nas freadas ou desligado (`RacingLine.cs`).
-- **Voltar à pista:** o carro volta andando e atravessa os rivais por dois segundos. Capotado ou preso, volta sozinho.
+- **Voltar à pista:** o carro volta andando e atravessa os rivais por dois segundos. Capotado, preso ou dentro da água, volta sozinho.
 - **Passeio livre:** anda por qualquer mapa seu, sem tempo nem posição, com os outros pilotos rodando por lá.
 - **Rivais:** dificuldade fácil, média ou difícil, e a batida com eles pode ser desligada na tela de mapas.
 - **Opções:** volume geral e do motor, câmbio, qualidade, tela cheia, medidor de desempenho e o editor dos controles da tela (mover, tamanho, opacidade, salvar e restaurar).
 
 ## Rivais, drift e música
 
-- **Rivais**: a cada corrida o jogo sorteia 3 carros de força e peças parecidas com as do seu, pintura, número, lugar no grid, linha na pista, ritmo, reação na largada e erros (`Nature` em `AiDriver.cs`, sorteio em `RaceManager.PickRivals`).
+- **Rivais**: a cada corrida o jogo sorteia carros de força e peças parecidas com as do seu, pintura, número, lugar no grid, linha na pista, ritmo, reação na largada e erros (`Nature` em `AiDriver.cs`, sorteio em `RaceManager.PickRivals`).
 - **Drift**: conta acima de 38 km/h, com o carro de lado a partir de 15 graus. Velocidade, ângulo e duração aumentam os pontos (até x5). Um drift de 200 pontos ou mais vira moedas, 1 a cada 25 pontos. Bater ou voltar para a pista perde o que ainda não foi guardado (`DriftScore.cs`).
 - **Música**: 4 faixas originais, compostas por `Ferramentas/musica.py`. Músicas de filmes têm dono e não podem ir para um site público sem licença. Para usar outra faixa que você possa publicar, ponha o MP3 em `Assets/WebGLTemplates/RallyCar/musica/` e o nome dela na lista `tracks` de `audio.js`.
 
 ## Modo online
 
-Contas com gamertag e senha, progresso guardado no banco e salas de 2 a 4 jogadores. O banco é o [Supabase](https://supabase.com), que tem plano gratuito.
+Contas com gamertag e senha, progresso guardado no banco e salas de 2 a 4 jogadores. Quem cria a sala escolhe o mapa, **corrida** ou **mapa aberto** (sem tempo nem posição), as voltas e quantos carros do computador entram, até 8 carros no total; com zero, só os jogadores correm. Quem chega com a sala já dirigindo espera nela até o fim. O banco é o [Supabase](https://supabase.com), que tem plano gratuito.
 
 1. Crie um projeto no Supabase, abra **SQL Editor**, cole `Servidor/banco.sql` inteiro e toque em **Run**.
 2. Em **Project Settings > API Keys**, copie a chave **publishable** (ou **anon**). O endereço do projeto é `https://<id>.supabase.co`.
@@ -166,6 +171,7 @@ A qualidade é escolhida pelo tipo de aparelho e pode ser trocada no menu. No mo
 |---|---|
 | Ficha e física de cada carro, preços | `Scripts/Nucleo/CarSpec.cs` |
 | Mapas, superfícies, clima e preços | `Scripts/Nucleo/MapInfo.cs` |
+| Enfeites dos mapas (público, placas, casas, letreiros) | `Scripts/Nucleo/Props.cs` |
 | Prêmios em moedas | `Scripts/Jogo/Profile.cs`, função `Reward` |
 | Aderência, freios, direção, drift | `Scripts/Jogo/CarController.cs` |
 | Marchas e torque | `Scripts/Nucleo/Drivetrain.cs` |
