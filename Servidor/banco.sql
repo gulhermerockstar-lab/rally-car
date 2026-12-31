@@ -226,7 +226,7 @@ create or replace function public.rally_sair(p_token text) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare c interno.contas := interno.quem(p_token, true);
 begin
-  if c.id is not null then perform interno.largar(c.id); end if;
+  if c.id is not null then perform interno.fila(); perform interno.largar(c.id); end if;
   delete from interno.sessoes where resumo = extensions.digest(coalesce(p_token, ''), 'sha256');
   return '{"ok":true}';
 end $$;
@@ -242,11 +242,15 @@ begin
 end $$;
 
 -- ------------------------------------------------------------ salas
+-- Mudanças de sala entram em fila (uma por vez, cerca de 1 ms cada): duas pessoas agindo juntas nunca se travam.
+create or replace function interno.fila() returns void language sql volatile set search_path = '' as $$ select pg_advisory_xact_lock(7301) $$;
+
 create or replace function public.rally_salas(p_token text) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare c interno.contas := interno.quem(p_token); s text;
 begin
   if c.id is null then return interno.erro('sessao'); end if;
+  perform interno.fila();
   for s in select distinct codigo from interno.sala_jogadores where visto < now() - interval '25 seconds' limit 20 loop perform interno.arrumar(s); end loop;
   -- O administrador também vê as salas fechadas ao público.
   return jsonb_build_object('salas', coalesce((select jsonb_agg(x) from (
@@ -260,6 +264,7 @@ language plpgsql security definer set search_path = '' as $$
 declare c interno.contas := interno.quem(p_token); cod text; letras text := 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; b bytea;
 begin
   if c.id is null then return interno.erro('sessao'); end if;
+  perform interno.fila();
   if not interno.mapa_ok(p_mapa) or not interno.carro_ok(p_carro, p_visual) then return interno.erro('Carro ou mapa inválido.'); end if;
   perform interno.largar(c.id);
   loop
@@ -278,6 +283,7 @@ language plpgsql security definer set search_path = '' as $$
 declare c interno.contas := interno.quem(p_token); s interno.salas; vaga smallint; cod text := upper(trim(coalesce(p_codigo, '')));
 begin
   if c.id is null then return interno.erro('sessao'); end if;
+  perform interno.fila();
   if not interno.carro_ok(p_carro, p_visual) then return interno.erro('Carro inválido.'); end if;
   if exists (select 1 from interno.sala_jogadores where conta = c.id and codigo = cod) then
     update interno.sala_jogadores set carro = p_carro, visual = p_visual, visto = now(), pronto = true where conta = c.id;
@@ -301,6 +307,7 @@ language plpgsql security definer set search_path = '' as $$
 declare c interno.contas := interno.quem(p_token); cod text;
 begin
   if c.id is null then return interno.erro('sessao'); end if;
+  perform interno.fila();
   update interno.sala_jogadores j set visto = now(), pronto = coalesce(p_terminada, 0) >= (select s.corrida from interno.salas s where s.codigo = j.codigo),
     carro = case when interno.carro_ok(p_carro, p_visual) then p_carro else carro end,
     visual = case when interno.carro_ok(p_carro, p_visual) then p_visual else visual end
@@ -315,6 +322,7 @@ language plpgsql security definer set search_path = '' as $$
 declare c interno.contas := interno.quem(p_token);
 begin
   if c.id is null then return interno.erro('sessao'); end if;
+  perform interno.fila();
   perform interno.largar(c.id);
   return '{"ok":true}';
 end $$;
@@ -325,6 +333,7 @@ language plpgsql security definer set search_path = '' as $$
 declare c interno.contas := interno.quem(p_token); s interno.salas; alvo uuid; gente integer; soltos integer;
 begin
   if c.id is null then return interno.erro('sessao'); end if;
+  perform interno.fila();
   select * into s from interno.salas where codigo = upper(coalesce(p_codigo, '')) for update;
   if s.codigo is null then return interno.erro('Não achei essa sala.'); end if;
   if s.dono <> c.id and not c.admin then return interno.erro('Só o dono da sala pode fazer isso.'); end if;
