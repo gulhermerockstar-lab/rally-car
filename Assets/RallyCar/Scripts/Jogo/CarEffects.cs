@@ -67,7 +67,7 @@ namespace RallyCar
             foreach (Renderer r in cones) r.sharedMaterial = cone;
             HeadLight.gameObject.SetActive(false);
             spray = MakeSpray(player ? 420 : 130);
-            fire = MakeFire(player ? 90 : 36);
+            fire = MakeFire(player ? 160 : 60);
             sound = GetComponent<CarAudio>();
             backfire = new Backfire(GetInstanceID());
             tracks = new GameObject("Rastros").AddComponent<TireTracks>();
@@ -216,7 +216,7 @@ namespace RallyCar
             ParticleSystem.ColorOverLifetimeModule color = p.colorOverLifetime;
             color.enabled = true;
             Gradient g = new Gradient();
-            g.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(new Color(1f, 0.55f, 0.35f), 1f) },
+            g.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(new Color(0.45f, 1f, 0f), 1f) },
                 new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(0.8f, 0.4f), new GradientAlphaKey(0f, 1f) });
             color.color = g;
             ParticleSystemRenderer r = o.GetComponent<ParticleSystemRenderer>();
@@ -228,24 +228,28 @@ namespace RallyCar
             return p;
         }
 
-        static readonly Color Core = new Color(0.55f, 0.65f, 1f, 1f), Flame = new Color(1f, 0.45f, 0.09f, 1f), Tip = new Color(1f, 0.20f, 0.03f, 1f), Smoke = new Color(0.16f, 0.16f, 0.17f, 1f);
+        // R = calor, G = quanto cobre o fundo, B = azul (RallyFogo.shader).
+        static readonly Color Core = new Color(1f, 1f, 0.8f, 1f), Flame = new Color(0.6f, 1f, 0f, 1f), Glow = new Color(0.3f, 0f, 0f, 1f), Smoke = new Color(0.16f, 0.16f, 0.17f, 1f);
 
         /// <summary>Labareda em cada ponteira: miolo azulado, língua laranja, clarão em volta, faíscas e um pouco de fumaça.</summary>
         void Burst(float strength)
         {
             Vector3 way = transform.TransformDirection(exit), drift = car.Body.linearVelocity;
-            int tongue = Mathf.RoundToInt(Mathf.Lerp(3f, 7f, strength) * Mathf.Lerp(0.6f, 1f, amount));
+            int tongue = Mathf.RoundToInt(Mathf.Lerp(5f, 11f, strength) * Mathf.Lerp(0.6f, 1f, amount));
+            float reach = 0.25f + 0.75f * strength;
             for (int k = 0; k < pipes.Length; k++)
             {
                 Vector3 from = transform.TransformPoint(pipes[k]);
-                Flare(from + way * 0.18f, drift, 0.55f + 0.75f * strength, Flame, 0.20f, 0.12f);
-                Flare(from + way * 0.04f, drift + way * 1.5f, 0.10f + 0.08f * strength, Core, 1f, 0.10f);
-                for (int i = 0; i < tongue; i++)
+                Flare(from + way * 0.2f, drift, 0.5f + 0.6f * strength, Glow, 0.10f, 0.12f);
+                // Da ponta para o cano: o miolo quente fica por cima.
+                for (int i = tongue - 1; i >= 0; i--)
                 {
                     float t = (i + 0.5f) / tongue;
-                    Vector3 side = Random.insideUnitSphere * (0.05f * t);
-                    Flare(from + way * (0.06f + t * 0.42f * strength) + side, drift + way * (2f + 5f * t * strength) + side * 12f, Mathf.Lerp(0.20f, 0.09f, t) * (0.7f + 0.6f * strength), Color.Lerp(Flame, Tip, t), 0.85f, Random.Range(0.08f, 0.17f));
+                    Vector3 side = Random.insideUnitSphere * (0.07f * t);
+                    float size = (0.27f * Mathf.Pow(1f - t, 0.6f) + 0.13f) * (0.7f + 0.6f * strength);
+                    Flare(from + way * (0.03f + t * reach * 0.7f) + side, drift + way * (1f + 5f * t * strength) + side * 10f, size, new Color(1f - 0.7f * t, 1f, 0f), 0.95f - 0.3f * t, Random.Range(0.08f, 0.17f));
                 }
+                Flare(from + way * 0.03f, drift + way * 1.5f, 0.13f, Core, 0.8f, 0.10f);
                 for (int i = 0; i < 2 && player; i++) Flare(from, drift * 0.8f + way * Random.Range(4f, 9f) + Random.insideUnitSphere * 2f, 0.03f, Flame, 1f, Random.Range(0.15f, 0.35f));
                 Puff(from + way * 0.3f, drift * 0.6f + way * 1.5f + Vector3.up * 0.8f, 0.28f + 0.2f * strength, Smoke, 0.22f, 0.7f);
             }
