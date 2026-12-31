@@ -58,7 +58,8 @@ namespace RallyCar
 
         void LateUpdate()
         {
-            if (height <= 0 || Scenery == null || Scenery.LakeRenderer == null || Source == null) return;
+            if (height <= 0 || Scenery == null || Source == null) return;
+            if (Scenery.LakeRenderer == null) { Off(); return; } // o mar usa só o reflexo do céu
             GeometryUtility.CalculateFrustumPlanes(Source, planes);
             Bounds b = Scenery.LakeRenderer.bounds;
             Vector3 eye = Source.transform.position;

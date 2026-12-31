@@ -674,7 +674,7 @@ namespace RallyCar
             stuck = pushing && speed < 6f ? stuck + dt : Mathf.Max(0f, stuck - dt * 2f);
             lost = !Free && Mathf.Abs(Player.RoadLateral) > 14f ? lost + dt : 0f;
             NeedsHelp = overturned > 0.4f || stuck > 1.8f || lost > 1.5f || WrongWay;
-            if (overturned > 1.5f || stuck > 4f) Respawn(0);
+            if (overturned > 1.5f || stuck > 4f || Sunk(0)) Respawn(0);
             if (ghost <= 0f) return;
             ghost -= dt;
             // Só volta a bater quando não há ninguém encostado.
@@ -718,7 +718,14 @@ namespace RallyCar
             float lead = i == 0 || Versus ? 0f : Progress[i].Total - Progress[0].Total;
             float pace = Free ? 1f : Mathf.Clamp(1f - lead * LevelBand[(int)Profile.Level], 0.90f, 1.05f);
             c.Input = drivers[i].Step(dt, c.Body.position, c.Body.rotation * Vector3.forward, c.Body.linearVelocity, c.RoadDistance, c.RoadLateral, gap, side, pace, c.Spec.Grip);
-            if (drivers[i].WantsRespawn && Clear(i, Progress[i].RespawnDistance())) Respawn(i);
+            if ((drivers[i].WantsRespawn || Sunk(i)) && Clear(i, Progress[i].RespawnDistance())) Respawn(i);
+        }
+
+        /// <summary>Caiu no mar ou no lago.</summary>
+        bool Sunk(int i)
+        {
+            Vector3 p = Cars[i].Body.position;
+            return p.y < World.Track.WaterLevel(p.x, p.z) - 0.35f;
         }
 
         /// <summary>Não recoloca um carro em cima de outro.</summary>

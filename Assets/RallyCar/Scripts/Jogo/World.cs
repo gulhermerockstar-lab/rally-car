@@ -26,7 +26,7 @@ namespace RallyCar
         public Material Mountains;
         public Material Props;
         public Material City;
-        public Texture2D Branch, Leaves;
+        public Texture2D Branch, Leaves, Grass;
         public PhysicsMaterial Ground;
 
         public MapInfo Map { get; private set; }
@@ -88,8 +88,8 @@ namespace RallyCar
         readonly Plane[] planes = new Plane[6];
         Place[] places = new Place[0];
         Batch[] near = new Batch[0], middle = new Batch[0], shadow = new Batch[0];
-        Batch card;
-        Material ground, alternate, treeMaterial, cardMaterial;
+        Batch[] cards = new Batch[0];
+        Material ground, alternate, treeMaterial, shrubMaterial, grassMaterial, cardMaterial;
         Transform root;
         int next;
 
@@ -116,7 +116,7 @@ namespace RallyCar
             Shader.SetGlobalFloat(SombraMista, low ? 0f : 1f);
             if (detail == treeDetail || Map == null) { treeDetail = detail; return; }
             treeDetail = detail;
-            for (int i = 0; i < near.Length; i++) Vegetation.Tree(Map.Trees, i, treeDetail, Map.Leaf).Fill(near[i].Mesh);
+            for (int i = 0; i < near.Length; i++) Vegetation.Model(Map, i, treeDetail).Fill(near[i].Mesh);
         }
 
         // ------------------------------------------------------------ carregamento
@@ -137,16 +137,18 @@ namespace RallyCar
             root.SetParent(transform, false);
             Paint();
             UploadShade();
+            UploadLamps();
 
             Piece mountains = Fixed("Montanhas", Tiles.Mountains(), Copy(Mountains, m => { m.SetColor("_TopoCor", map.Mountain); m.SetFloat("_NeveTopo", map.MountainCover); }), false);
             mountains.Fixed = true;
             if (map.Lake)
             {
-                Piece lake = Fixed("Lago", Tiles.Lake(), Lake, true);
+                Piece lake = Fixed("Lago", Tiles.Lake(), map.Water ? Water(new Color(0.05f, 0.09f, 0.07f), new Color(0.24f, 0.22f, 0.13f), 0.4f) : Lake, !map.Water);
                 LakeRenderer = lake.Renderer;
                 lake.Holder.layer = WaterLayer;
                 lake.Fixed = true; // o reflexo cuida da visibilidade dele
             }
+            if (map.Sea) Fixed("Mar", Tiles.Sea(), Water(new Color(0.012f, 0.085f, 0.16f), new Color(0.10f, 0.46f, 0.48f), 1f), false).Fixed = true;
             MeshBuilder streets = Tiles.Streets();
             if (streets != null) Fixed("Ruas", streets, ground, true);
             yield return Report(progress, 0.42f);
@@ -174,7 +176,21 @@ namespace RallyCar
             {
                 MeshBuilder signs = Signs.Roadside(Track, d, Mathf.Min(d + 100f, Track.Length));
                 if (signs.Vertices.Count > 0) Fixed("Placas", signs, Props, false).Range = 300f;
+                MeshBuilder rails = new MeshBuilder();
+                RallyCar.Props.Roadside(Tiles, d, Mathf.Min(d + 100f, Track.Length), rails, solids);
+                if (rails.Vertices.Count > 0) Fixed("Cercas e fios", rails, City, false).Range = 330f;
             }
+            foreach (WorldTiles.Tile t in Tiles.Tiles)
+            {
+                MeshBuilder props = RallyCar.Props.Build(Tiles, t);
+                foreach (RallyCar.Props.Item item in t.Items) RallyCar.Props.Solids(item, solids);
+                if (props == null) continue;
+                Piece p = Fixed("Enfeites", props, City, false);
+                p.Range = map.Night > 0f ? 900f : map.Sea ? 620f : 430f;
+                p.Renderer.shadowCastingMode = ShadowCastingMode.On;
+                if (t.X == Tiles.Columns - 1) yield return Report(progress, 0.62f);
+            }
+            if (Application.isPlaying) Barriers();
             yield return Report(progress, 0.65f);
 
             MakeTrees();
@@ -188,6 +204,28 @@ namespace RallyCar
             yield return Report(progress, 1f);
         }
 
+        readonly List<RallyCar.Props.Solid> solids = new List<RallyCar.Props.Solid>();
+
+        /// <summary>Caixas dos objetos em que o carro bate.</summary>
+        void Barriers()
+        {
+            foreach (RallyCar.Props.Solid s in solids)
+            {
+                GameObject o = new GameObject("Obstaculo");
+                o.transform.SetParent(root, false);
+                o.transform.SetPositionAndRotation(s.Center, Quaternion.Euler(0f, s.Yaw * Mathf.Rad2Deg, 0f));
+                BoxCollider c = o.AddComponent<BoxCollider>();
+                c.size = s.Size;
+                c.sharedMaterial = Ground;
+            }
+            solids.Clear();
+        }
+
+        Material Water(Color deep, Color shallow, float waves)
+        {
+            return Copy(Lake, m => { m.SetFloat("_Agua", waves); m.SetColor("_Fundo", deep.gamma); m.SetColor("_Raso", shallow.gamma); });
+        }
+
         static object Report(System.Action<float> progress, float value) { if (progress != null) progress(value); return null; }
 
         /// <summary>Cópias dos materiais com as cores do mapa.</summary>
@@ -197,9 +235,11 @@ namespace RallyCar
             alternate = Map.AltA.a > 0f ? Copy(Snow, m => Floor(m, Map.AltA, Map.AltB, false)) : ground;
             treeMaterial = Copy(Trees, m =>
             {
-                m.SetTexture("_BaseMap", Map.Trees == TreeKind.Round || Map.Trees == TreeKind.Dry ? Leaves : Branch);
+                m.SetTexture("_BaseMap", TreeCards.Broad(Map.Trees) ? Leaves : Branch);
                 m.SetFloat("_Folha", Map.Leaf.a > 0f ? 1f : 0f);
             });
+            shrubMaterial = Copy(Trees, m => { m.SetTexture("_BaseMap", Leaves); m.SetFloat("_Folha", 1f); });
+            grassMaterial = Copy(Trees, m => { m.SetTexture("_BaseMap", Grass); m.SetFloat("_Folha", 1f); m.SetFloat("_Translucido", 0.8f); });
             cardMaterial = Cards;
         }
 
@@ -211,6 +251,10 @@ namespace RallyCar
             m.SetColor("_BatidaB", b);
             m.SetColor("_PlacaA", Map.PatchA);
             m.SetColor("_PlacaB", Map.PatchB);
+            m.SetColor("_SoltaC", Map.BlendA);
+            m.SetColor("_SoltaD", Map.BlendB);
+            m.SetFloat("_Camadas", Map.Strata);
+            m.SetFloat("_Molhado", Map.Wet);
             m.SetFloat("_Neve", Map.Snow);
             m.SetFloat("_Asfalto", asphalt ? 1f : 0f);
         }
@@ -233,6 +277,21 @@ namespace RallyCar
             created.Add(t);
             Shader.SetGlobalTexture(SombraMapa, t);
             Shader.SetGlobalVector(SombraArea, new Vector4(Map.Center.x - Map.HalfX, Map.Center.y - Map.HalfZ, 0.5f / Map.HalfX, 0.5f / Map.HalfZ));
+        }
+
+        static readonly int LuzMapa = Shader.PropertyToID("_LuzMapa"), Noite = Shader.PropertyToID("_Noite");
+
+        /// <summary>Luz dos postes e letreiros no chão, só nos mapas noturnos.</summary>
+        void UploadLamps()
+        {
+            Shader.SetGlobalVector(Noite, new Vector4(Map.Night, Track.HasCity ? Track.CityLevel : 0f, 0f, 0f));
+            if (Map.Night <= 0f) return;
+            Texture2D t = new Texture2D(Tiles.GlowWidth, Tiles.GlowHeight, TextureFormat.RGBA32, false, true);
+            t.wrapMode = TextureWrapMode.Clamp;
+            t.LoadRawTextureData(Tiles.BakeLamps());
+            t.Apply(false, true);
+            created.Add(t);
+            Shader.SetGlobalTexture(LuzMapa, t);
         }
 
         Mesh Keep(Mesh m) { created.Add(m); return m; }
@@ -336,18 +395,21 @@ namespace RallyCar
                 o.City.Renderer.shadowCastingMode = ShadowCastingMode.On;
             }
             MeshBuilder cards = Tiles.Cards(tile);
-            if (cards == null) return o;
-            o.Cards = Take("Arvores ao longe", cardMaterial);
-            o.Cards.Near = Keep(cards.ToMesh("Arvores ao longe"));
-            o.Cards.Card = true;
-            Show(o.Cards, false);
+            if (cards != null)
+            {
+                o.Cards = Take("Arvores ao longe", cardMaterial);
+                o.Cards.Near = Keep(cards.ToMesh("Arvores ao longe"));
+                o.Cards.Card = true;
+                Show(o.Cards, false);
+            }
+            if (tile.Trees.Count == 0) return o;
             o.Trees = new Matrix4x4[tile.Trees.Count];
             o.Spheres = new Vector4[tile.Trees.Count];
             for (int i = 0; i < o.Trees.Length; i++)
             {
                 WorldTiles.Tree t = tile.Trees[i];
                 o.Trees[i] = Matrix4x4.TRS(t.Position, Quaternion.Euler(0f, t.Yaw * Mathf.Rad2Deg, 0f), t.Scale);
-                float h = Vegetation.HeightOf(Map.Trees) * t.Scale.y * 0.5f;
+                float h = (t.Variant < Vegetation.Variants ? Vegetation.HeightOf(Map.Trees) : 1.4f) * t.Scale.y * 0.5f;
                 o.Spheres[i] = new Vector4(t.Position.x, t.Position.y + h, t.Position.z, h + 1f);
             }
             return o;
@@ -398,7 +460,7 @@ namespace RallyCar
         {
             foreach (WorldTiles.Tree t in o.Data.Trees)
             {
-                if (!t.NearRoad && !Streaming) continue;
+                if (!t.NearRoad && !Streaming || t.Variant >= Vegetation.Variants) continue;
                 if (o.Trunks == null)
                 {
                     o.Trunks = new GameObject("Troncos");
@@ -502,53 +564,67 @@ namespace RallyCar
         void MakeTrees()
         {
             rockMaterial = Copy(Rocks, m => { m.SetColor("_TopoCor", Map.RockTop); m.SetFloat("_NeveTopo", Map.RockCover); });
-            near = new Batch[Vegetation.Variants];
-            middle = new Batch[Vegetation.Variants];
-            shadow = new Batch[Vegetation.Variants];
-            for (int i = 0; i < Vegetation.Variants; i++)
+            int kinds = Vegetation.Variants + Vegetation.Shrubs + Vegetation.Tufts;
+            near = new Batch[kinds];
+            middle = new Batch[kinds];
+            shadow = new Batch[kinds];
+            cards = new Batch[Vegetation.Variants];
+            for (int i = 0; i < kinds; i++)
             {
-                near[i] = new Batch { Mesh = Keep(Vegetation.Tree(Map.Trees, i, treeDetail, Map.Leaf).ToMesh("Arvore")) };
-                middle[i] = new Batch { Mesh = Keep(Vegetation.Tree(Map.Trees, i, 0, Map.Leaf).ToMesh("Arvore simples")) };
+                near[i] = new Batch { Mesh = Keep(Vegetation.Model(Map, i, treeDetail).ToMesh("Arvore")) };
+                middle[i] = new Batch { Mesh = Keep(Vegetation.Model(Map, i, 0).ToMesh("Arvore simples")) };
                 shadow[i] = new Batch { Mesh = middle[i].Mesh };
+                if (i >= cards.Length) continue;
+                MeshBuilder one = new MeshBuilder();
+                Vegetation.Card(one, Map.Trees, i, Vector3.zero, 0f, Vector3.one);
+                cards[i] = new Batch { Mesh = Keep(one.ToMesh("Cartao")) };
             }
-            MeshBuilder one = new MeshBuilder();
-            Vegetation.Card(one, Map.Trees, Vector3.zero, 0f, Vector3.one);
-            card = new Batch { Mesh = Keep(one.ToMesh("Cartao")) };
         }
 
         void DrawTrees(Vector3 eye)
         {
             GeometryUtility.CalculateFrustumPlanes(Eye, planes);
-            card.Count = 0;
+            for (int i = 0; i < cards.Length; i++) cards[i].Count = 0;
             for (int i = 0; i < near.Length; i++) near[i].Count = middle[i].Count = shadow[i].Count = 0;
             float range = treeFar + 40f;
             Vector3 sun = SkyModel.SunDirection;
             for (int k = 0; k < places.Length; k++)
             {
                 Place o = places[k];
-                if (o.Cards == null) continue;
-                bool far = Flat(o.Box, eye) > range * range, off = !far || !o.Cards.Active;
-                if (o.Cards.Renderer.forceRenderingOff != off) o.Cards.Renderer.forceRenderingOff = off;
+                if (o.Trees == null) continue;
+                bool far = Flat(o.Box, eye) > range * range;
+                if (o.Cards != null)
+                {
+                    bool off = !far || !o.Cards.Active;
+                    if (o.Cards.Renderer.forceRenderingOff != off) o.Cards.Renderer.forceRenderingOff = off;
+                }
                 if (far) continue;
                 for (int i = 0; i < o.Trees.Length; i++)
                 {
                     Vector4 s = o.Spheres[i];
                     float dx = s.x - eye.x, dz = s.z - eye.z, d = Mathf.Sqrt(dx * dx + dz * dz);
                     int variant = o.Data.Trees[i].Variant;
+                    if (variant >= cards.Length)
+                    {
+                        // Moita: some aos poucos de vista, com metade da distância das árvores.
+                        if (d < treeFar * 0.75f && !Outside(s)) (d < treeNear * 0.6f ? near[variant] : middle[variant]).Add(ref o.Trees[i]);
+                        continue;
+                    }
                     // Quem está fora da tela mas do lado do sol ainda pode fazer sombra no que aparece.
                     if (d < treeShadow && (d < treeShadow * 0.6f || dx * sun.x + dz * sun.z > 0f)) shadow[variant].Add(ref o.Trees[i]);
                     if (Outside(s)) continue;
-                    (d < treeNear ? near[variant] : d < treeFar ? middle[variant] : card).Add(ref o.Trees[i]);
+                    (d < treeNear ? near[variant] : d < treeFar ? middle[variant] : cards[variant]).Add(ref o.Trees[i]);
                 }
             }
             Bounds all = new Bounds(eye, Vector3.one * 900f);
             for (int i = 0; i < near.Length; i++)
             {
-                Draw(near[i], treeMaterial, ShadowCastingMode.Off, all);
-                Draw(middle[i], treeMaterial, ShadowCastingMode.Off, all);
+                Material m = i < cards.Length ? treeMaterial : i < cards.Length + Vegetation.Shrubs ? shrubMaterial : grassMaterial;
+                Draw(near[i], m, ShadowCastingMode.Off, all);
+                Draw(middle[i], m, ShadowCastingMode.Off, all);
                 Draw(shadow[i], treeMaterial, ShadowCastingMode.ShadowsOnly, all);
             }
-            Draw(card, cardMaterial, ShadowCastingMode.Off, all);
+            for (int i = 0; i < cards.Length; i++) Draw(cards[i], cardMaterial, ShadowCastingMode.Off, all);
         }
 
         bool Outside(Vector4 s)
@@ -579,7 +655,8 @@ namespace RallyCar
             pool.Clear();
             spare.Clear();
             places = new Place[0];
-            near = middle = shadow = new Batch[0];
+            near = middle = shadow = cards = new Batch[0];
+            solids.Clear();
             LakeRenderer = null;
             next = 0;
             if (root != null) { root.gameObject.SetActive(false); Kill(root.gameObject); }

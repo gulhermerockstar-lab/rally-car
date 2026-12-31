@@ -6,6 +6,8 @@ Shader "RallyCar/Lago"
         [NoScaleOffset] _GeloMapa ("Gelo: normal XY, trinca B, rugosidade A", 2D) = "grey" {}
         [NoScaleOffset] _NeveMapa ("Neve", 2D) = "grey" {}
         _Fundo ("Cor funda", Color) = (0.02, 0.07, 0.09, 1)
+        _Raso ("Cor da agua rasa", Color) = (0.1, 0.4, 0.4, 1)
+        _Agua ("0 = gelo; acima disso, agua com ondas deste tamanho", Range(0, 1)) = 0
     }
     SubShader
     {
@@ -13,7 +15,8 @@ Shader "RallyCar/Lago"
         HLSLINCLUDE
         #include "RallyComum.hlsl"
         CBUFFER_START(UnityPerMaterial)
-            half4 _Fundo;
+            half4 _Fundo, _Raso;
+            half _Agua;
         CBUFFER_END
         TEXTURE2D(_GeloMapa); SAMPLER(sampler_GeloMapa);
         TEXTURE2D(_NeveMapa); SAMPLER(sampler_NeveMapa);
@@ -54,6 +57,41 @@ Shader "RallyCar/Lago"
             {
                 float2 p = i.positionWS.xz;
                 half3 V = normalize(_WorldSpaceCameraPos - i.positionWS);
+                if (_Agua > 0.0)
+                {
+                    // Água: duas camadas de ondas que se cruzam, fundo claro no raso e espuma que vai e volta na margem.
+                    float t = _Time.y, longe = length(_WorldSpaceCameraPos - i.positionWS);
+                    half2 o1 = SAMPLE_TEXTURE2D(_NeveMapa, sampler_NeveMapa, p * 0.045 + float2(0.020, 0.013) * t).xy - 0.5, o2 = SAMPLE_TEXTURE2D(_NeveMapa, sampler_NeveMapa, p.yx * 0.017 - float2(0.007, 0.011) * t).xy - 0.5;
+                    half2 o3 = SAMPLE_TEXTURE2D(_NeveMapa, sampler_NeveMapa, p * 0.17 + float2(-0.031, 0.022) * t).xy - 0.5;
+                    half forca = _Agua * lerp(0.55, 0.16, saturate(longe / 420.0));
+                    half2 onda = (o1 * 1.1 + o2 * 1.2 + o3 * 0.6) * forca;
+                    half3 n = normalize(half3(onda.x, 1.0, onda.y));
+                    half raso = i.cor.r;
+                    half4 bolha = SAMPLE_TEXTURE2D(_NeveMapa, sampler_NeveMapa, p * 0.11 + onda * 0.4);
+                    half vaivem = sin(raso * 34.0 - t * 1.1 + bolha.b * 5.0);
+                    half espuma = saturate((raso - 0.66) * 2.6) * smoothstep(0.35, 0.95, vaivem * 0.5 + 0.5) * smoothstep(0.35, 0.62, bolha.b) + smoothstep(0.93, 1.0, raso + (bolha.b - 0.5) * 0.12);
+                    half3 funda = lerp(_Fundo.rgb, _Raso.rgb, raso * raso);
+                    funda = lerp(funda, half3(0.80, 0.86, 0.88), saturate(espuma) * _Agua);
+                    InputData da = MontarInput(i.positionWS, n, V, i.positionCS);
+                    Light astro;
+                    half3 mar = Iluminar(da, MontarSuperficie(funda, 0.0, 0.1, 1.0), 1.0, astro);
+                    half vista = 0.03 + 0.97 * pow(1.0 - saturate(dot(n, V)), 5.0);
+                    half3 volta = reflect(-V, n);
+                    volta.y = abs(volta.y);
+                    half3 ceu;
+                #if defined(RALLY_REFLEXO)
+                    float2 tela = da.normalizedScreenSpaceUV + onda * 0.18;
+                    tela.x = 1.0 - tela.x;
+                    ceu = SAMPLE_TEXTURE2D(_ReflexoLago, sampler_ReflexoLago, tela).rgb;
+                #else
+                    ceu = GlossyEnvironmentReflection(volta, 0.12, 1.0);
+                #endif
+                    mar = lerp(mar, ceu, vista * 0.9 * (1.0 - saturate(espuma) * 0.7));
+                    // Caminho de sol na água.
+                    half3 h = normalize(V + astro.direction);
+                    mar += astro.color * pow(saturate(dot(n, h)), 260.0) * 1.4 * (1.0 - saturate(espuma));
+                    return half4(AplicarNevoa(mar, i.positionWS), 1.0);
+                }
                 half4 a = SAMPLE_TEXTURE2D(_GeloMapa, sampler_GeloMapa, p * 0.055);
                 // Trincas mais fundas deslocam com o olhar (paralaxe), dando espessura ao gelo.
                 half4 b = SAMPLE_TEXTURE2D(_GeloMapa, sampler_GeloMapa, (p - V.xz / max(V.y, 0.15) * 0.35) * 0.031 + 0.4);

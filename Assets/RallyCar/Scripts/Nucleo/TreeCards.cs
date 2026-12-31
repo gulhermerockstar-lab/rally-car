@@ -3,29 +3,41 @@ using UnityEngine;
 namespace RallyCar
 {
     /// <summary>
-    /// "Fotografa" as árvores 3D para usar como cartões ao longe: um atlas com uma coluna por espécie.
+    /// "Fotografa" as árvores 3D para usar como cartões ao longe: um atlas com um quadro por espécie, quatro por linha.
     /// É um desenhador de triângulos por software, então roda até sem placa de vídeo.
     /// </summary>
     public static class TreeCards
     {
-        public const int Width = 1024, Height = 512;
+        public const int Width = 1024, Height = 1024, Tall = 512;
 
         public static Color[] Atlas(Color[] branch, int branchSize, Color[] leaves, int leavesSize)
         {
             Color[] atlas = new Color[Width * Height];
-            Shoot(atlas, TreeKind.SnowPine, MapInfo.All[0].Leaf, branch, branchSize);
-            Shoot(atlas, TreeKind.GreenPine, MapInfo.All[1].Leaf, branch, branchSize);
-            Shoot(atlas, TreeKind.Dry, MapInfo.All[2].Leaf, leaves, leavesSize);
-            Shoot(atlas, TreeKind.Round, MapInfo.All[3].Leaf, leaves, leavesSize);
+            for (int k = 0; k <= (int)TreeKind.Maple; k++)
+            {
+                TreeKind kind = (TreeKind)k;
+                bool broad = Broad(kind);
+                foreach (MapInfo map in MapInfo.All)
+                {
+                    if (map.Trees != kind) continue;
+                    Shoot(atlas, kind, map.Leaf, broad ? leaves : branch, broad ? leavesSize : branchSize);
+                    break;
+                }
+            }
             return atlas;
         }
+
+        /// <summary>Espécies que usam a textura de folhas; as outras usam a de ramo.</summary>
+        public static bool Broad(TreeKind kind) { return kind == TreeKind.Dry || kind == TreeKind.Round || kind == TreeKind.Maple; }
 
         static void Shoot(Color[] atlas, TreeKind kind, Color leaf, Color[] map, int size)
         {
             const int super = 2;
-            int w = Width / 4 * super, h = Height * super, column = (int)kind * Width / 4;
+            int w = Width / 4 * super, h = Tall * super, column = (int)kind % 4 * Width / 4, line = (int)kind / 4 * Tall;
             float height = Vegetation.HeightOf(kind), radius = Vegetation.RadiusOf(kind);
             MeshBuilder tree = Vegetation.Tree(kind, 1, 2, leaf);
+            Color tone = Color.white;
+            if (kind == TreeKind.Maple) tone = Vegetation.MapleTone(1); // a foto sai neutra; cada cartão recebe a sua cor
             Color[] color = new Color[w * h];
             float[] depth = new float[w * h];
             for (int i = 0; i < depth.Length; i++) depth[i] = float.MaxValue;
@@ -51,6 +63,7 @@ namespace RallyCar
                         if (s.a < 0.4f) continue;
                         depth[y * w + x] = z;
                         Color vc = tree.Colors[ia];
+                        vc = new Color(vc.r / tone.r, vc.g / tone.g, vc.b / tone.b, vc.a);
                         float ao = tree.Colors[ia].a * u + tree.Colors[ib].a * v + tree.Colors[ic].a * k;
                         Vector3 n = tree.Normals[ia] * u + tree.Normals[ib] * v + tree.Normals[ic] * k;
                         float shade = (0.55f + 0.45f * ao) * (0.80f + 0.25f * Mathf.Max(0f, Vector3.Dot(n.normalized, light)));
@@ -68,7 +81,7 @@ namespace RallyCar
             int solid = 0;
             for (int i = 0; i < color.Length; i++) if (color[i].a > 0f) { mean = mean + color[i]; solid++; }
             mean = mean * (1f / Mathf.Max(1, solid));
-            for (int y = 0; y < Height; y++)
+            for (int y = 0; y < Tall; y++)
                 for (int x = 0; x < w / super; x++)
                 {
                     Color sum = new Color(0f, 0f, 0f, 0f);
@@ -80,7 +93,7 @@ namespace RallyCar
                     float a = sum.a / (super * super);
                     Color c = a > 0f ? sum * (1f / sum.a) : mean;
                     c.a = a;
-                    atlas[y * Width + column + x] = c;
+                    atlas[(line + y) * Width + column + x] = c;
                 }
         }
 

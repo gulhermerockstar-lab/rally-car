@@ -330,6 +330,7 @@ namespace RallyCar
             {
                 case Surface.Ice: soft = 0.15f; break;
                 case Surface.DeepSnow: soft = 1.7f; break;
+                case Surface.Sand: soft = 1.5f; dense = 0.8f; break;
                 case Surface.Dirt: soft = 1.25f; dense = 0.85f; life = 1.7f; break;   // poeira fina demora a baixar
                 case Surface.Gravel: soft = 0.85f; dense = 0.7f; life = 1.3f; break;
                 case Surface.Mud: soft = 1.5f; color = mud; dense = 1.25f; life = 0.8f; clods = true; break;

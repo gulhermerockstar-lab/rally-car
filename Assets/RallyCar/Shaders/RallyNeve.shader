@@ -10,6 +10,10 @@ Shader "RallyCar/Neve"
         _Relevo ("Forca do relevo", Range(0, 2)) = 1
         _SoltaA ("Chao solto, fundo", Color) = (0.906, 0.930, 0.963, 1)
         _SoltaB ("Chao solto, topo", Color) = (0.978, 0.982, 0.989, 1)
+        _SoltaC ("Segundo chao, fundo", Color) = (0.6, 0.5, 0.4, 1)
+        _SoltaD ("Segundo chao, topo", Color) = (0.7, 0.6, 0.5, 1)
+        _Camadas ("Camadas nas encostas", Range(0, 1)) = 0
+        _Molhado ("Asfalto molhado", Range(0, 1)) = 0
         _BatidaA ("Pista, sulco", Color) = (0.765, 0.797, 0.839, 1)
         _BatidaB ("Pista, topo", Color) = (0.925, 0.940, 0.958, 1)
         _PlacaA ("Gelo ou lama, fundo", Color) = (0.397, 0.496, 0.557, 1)
@@ -23,8 +27,8 @@ Shader "RallyCar/Neve"
         HLSLINCLUDE
         #include "RallyComum.hlsl"
         CBUFFER_START(UnityPerMaterial)
-            half4 _CorInterna, _SoltaA, _SoltaB, _BatidaA, _BatidaB, _PlacaA, _PlacaB;
-            half _Relevo, _Neve, _Asfalto;
+            half4 _CorInterna, _SoltaA, _SoltaB, _SoltaC, _SoltaD, _BatidaA, _BatidaB, _PlacaA, _PlacaB;
+            half _Relevo, _Neve, _Asfalto, _Camadas, _Molhado;
         CBUFFER_END
         TEXTURE2D(_NeveMapa); SAMPLER(sampler_NeveMapa);
         TEXTURE2D(_GeloMapa); SAMPLER(sampler_GeloMapa);
@@ -105,6 +109,13 @@ Shader "RallyCar/Neve"
 
                 half altura = fino.b * 0.45 + medio.b * 0.35 + grande.b * 0.2;
                 half3 corSolta = lerp(_SoltaA.rgb, _SoltaB.rgb, saturate(altura + (grande.b - 0.5) * 0.9 * (1.0 - _Neve)));
+                // Segundo chão do mapa: areia, rocha ou folhas caídas. A borda segue o relevo.
+                half outro = saturate((1.0 - i.cor.a - 0.5 + (fino.b - 0.5) * 0.7 + (grande.b - 0.5) * 0.5) * 3.5 + 0.5) * step(0.004, 1.0 - i.cor.a);
+                half3 corOutra = lerp(_SoltaC.rgb, _SoltaD.rgb, saturate(altura + (medio.b - 0.5) * 0.9));
+                // Paredão: camadas horizontais de rocha, um pouco tortas.
+                half faixa = sin(i.positionWS.y * 1.55 + (grande.b - 0.5) * 5.0) * 0.5 + sin(i.positionWS.y * 3.9 + 1.0 + (medio.b - 0.5) * 3.0) * 0.3;
+                corOutra *= 1.0 + _Camadas * faixa * 0.55;
+                corSolta = lerp(corSolta, corOutra, outro);
                 half trilha = lerp(saturate(sulco.b * 1.25 + (grao.b - 0.5) * 0.5), grao.b, _Asfalto);
                 half3 corBatida = lerp(_BatidaA.rgb, _BatidaB.rgb, trilha);
                 half3 corPlaca = lerp(_PlacaA.rgb, _PlacaB.rgb, lerp(medio.b, saturate(vidro.b * 0.9 + 0.12), _Neve));
@@ -119,6 +130,11 @@ Shader "RallyCar/Neve"
                 // Rugosidade: neve fosca, estrada semi-polida, gelo espelhado, lama molhada, terra seca sem brilho.
                 half liso = lerp(lerp(0.22, 0.30 + 0.28 * (1.0 - sulco.b), batida), 1.0 - vidro.a * 0.55, mascara);
                 liso = lerp(lerp(lerp(0.08, 0.14 + 0.16 * _Asfalto, batida), 0.62 + 0.2 * (1.0 - medio.b), mascara), liso, _Neve);
+                // Asfalto molhado: poças lisas nas baixadas e brilho no resto.
+                half poca2 = _Molhado * _Asfalto * batida * smoothstep(0.42, 0.62, grande.b * 0.7 + medio.b * 0.3 + roda * 0.05);
+                liso = lerp(liso, lerp(0.55, 0.94, poca2), _Molhado * _Asfalto * batida);
+                albedo *= 1.0 - 0.35 * _Molhado * _Asfalto * batida;
+                N = normalize(lerp(N, normalize(i.normalWS), poca2 * 0.92));
                 ao *= lerp(0.78 + 0.22 * altura, 1.0, mascara) * lerp(1.0, 0.70 + 0.60 * miudo, terra);
 
                 // Faixas pintadas, com borda suavizada pelo tamanho do ponto na tela.
@@ -132,6 +148,16 @@ Shader "RallyCar/Neve"
                 SurfaceData sup = MontarSuperficie(albedo, 0.0, liso, ao);
                 Light sol;
                 half3 cor = Iluminar(dados, sup, SombraPronta(p), sol);
+
+                if (_Molhado * _Asfalto > 0.0 && _Noite.x > 0.0)
+                {
+                    // Reflexo comprido das luzes na pista: procura no mapa de luz na direção do olhar.
+                    half3 r = reflect(-V, N);
+                    float2 passo = normalize(r.xz + 0.0001) * 7.0;
+                    half3 brilhos = LuzPronta(p + passo) * 0.5 + LuzPronta(p + passo * 2.1) * 0.35 + LuzPronta(p + passo * 3.4) * 0.25;
+                    half rasante = pow(1.0 - saturate(dot(N, V)), 3.0);
+                    cor += brilhos * batida * _Molhado * (0.03 + 0.55 * rasante) * (0.45 + 0.75 * poca2) * (0.75 + 0.5 * grao.b);
+                }
 
             #if !defined(RALLY_LEVE)
                 // Espalhamento interno: a luz contorna o relevo, atravessa cristas contra o sol e azula a sombra.

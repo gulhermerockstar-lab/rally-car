@@ -32,36 +32,45 @@ namespace RallyCar
             FogNearSun = map.FogSun;
             FogDensity = map.FogDensity;
             bounce = Mathf.Lerp(0.45f, 1f, map.Snow); // terra e grama devolvem menos luz que a neve
+            sun = map.SunTint;
+            sky = map.SkyTint;
+            stars = map.Stars;
             Shader.SetGlobalFloat(ChaoBrilho, map.Snow);
             Apply();
         }
 
-        float bounce = 1f;
+        float bounce = 1f, stars;
+        Color sun = Color.white, sky = Color.white;
+        static readonly int CeuTinta = Shader.PropertyToID("_CeuTinta");
 
         public void Apply()
         {
             Shader.SetGlobalVector(NevoaCor, new Vector4(Fog.r, Fog.g, Fog.b, FogDensity));
             Shader.SetGlobalVector(NevoaSolCor, new Vector4(FogNearSun.r, FogNearSun.g, FogNearSun.b, 1f));
             Shader.SetGlobalVector(NevoaSolDir, SkyModel.SunDirection);
+            Shader.SetGlobalVector(CeuTinta, new Vector4(sky.r, sky.g, sky.b, stars));
 
             if (Sun != null)
             {
                 Sun.transform.rotation = Quaternion.LookRotation(-SkyModel.SunDirection);
-                Sun.color = SkyModel.SunColor.gamma;
-                Sun.intensity = SkyModel.SunIntensity;
+                // Cor até 1 e o resto na intensidade.
+                Color light = SkyModel.SunColor * sun;
+                float power = Mathf.Max(light.r, Mathf.Max(light.g, light.b));
+                Sun.color = (light * (1f / power)).gamma;
+                Sun.intensity = SkyModel.SunIntensity * power;
                 RenderSettings.sun = Sun;
             }
             RenderSettings.skybox = Sky;
             RenderSettings.fog = false; // a neblina é feita nos shaders do jogo
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = SkyModel.Ambient(Vector3.up).gamma;
-            RenderSettings.ambientGroundColor = (SkyModel.Ambient(Vector3.down) * bounce).gamma;
+            RenderSettings.ambientSkyColor = (SkyModel.Ambient(Vector3.up) * sky).gamma;
+            RenderSettings.ambientGroundColor = (SkyModel.Ambient(Vector3.down) * sky * bounce).gamma;
             Vector3 side = new Vector3(SkyModel.SunDirection.x, 0f, SkyModel.SunDirection.z).normalized;
             Color horizon = (SkyModel.Ambient(side) + SkyModel.Ambient(-side)) * 0.5f;
-            RenderSettings.ambientEquatorColor = horizon.gamma;
+            RenderSettings.ambientEquatorColor = (horizon * sky).gamma;
             RenderSettings.defaultReflectionMode = DefaultReflectionMode.Custom;
             RenderSettings.customReflectionTexture = Reflection;
-            RenderSettings.reflectionIntensity = 1f;
+            RenderSettings.reflectionIntensity = Mathf.Clamp((sky.r + sky.g + sky.b) / 3f, 0.1f, 1f);
         }
     }
 }

@@ -9,6 +9,9 @@ half4 _NevoaCor;       // rgb = cor longe do sol, a = densidade
 half4 _NevoaSolCor;    // rgb = cor na direção do sol
 float4 _NevoaSolDir;   // xyz = direção para o sol
 
+half4 _CeuTinta;       // rgb = cor que multiplica o céu, a = estrelas (hora do dia, Atmosphere.cs)
+float4 _Noite;         // x = 0 de dia e 1 à noite, y = altura do chão da cidade
+
 half3 AplicarNevoa(half3 cor, float3 positionWS)
 {
     float3 v = positionWS - _WorldSpaceCameraPos;
@@ -39,6 +42,14 @@ half SombraPronta(float2 xz)
 {
     float2 uv = (xz - _SombraArea.xy) * _SombraArea.zw;
     return SAMPLE_TEXTURE2D(_SombraMapa, sampler_LinearClamp, uv).r;
+}
+
+// Luz de postes e letreiros, calculada no carregamento (World.cs). Só vale nos mapas noturnos, perto do chão.
+TEXTURE2D(_LuzMapa);
+half3 LuzPronta(float2 xz)
+{
+    half3 c = SAMPLE_TEXTURE2D_LOD(_LuzMapa, sampler_LinearClamp, (xz - _SombraArea.xy) * _SombraArea.zw, 0).rgb;
+    return c * c * 3.2;
 }
 
 InputData MontarInput(float3 positionWS, half3 normalWS, half3 viewWS, float4 positionCS)
@@ -91,6 +102,8 @@ half3 Iluminar(InputData d, SurfaceData s, half pronta, out Light sol)
     uint luzes = GetAdditionalLightsCount();
     for (uint k = 0u; k < luzes; k++) cor += LightingPhysicallyBased(b, GetAdditionalLight(k, d.positionWS), d.normalWS, d.viewDirectionWS);
 #endif
+    if (_Noite.x > 0.0)
+        cor += b.diffuse * LuzPronta(d.positionWS.xz + d.normalWS.xz * 1.5) * (ao.indirectAmbientOcclusion * (0.35 + 0.65 * saturate(d.normalWS.y)) * saturate((_Noite.y + 11.0 - d.positionWS.y) * 0.12)) * _Noite.x;
     return cor;
 }
 #endif

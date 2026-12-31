@@ -64,7 +64,7 @@ Shader "RallyCar/Predio"
                 half3 V = normalize(_WorldSpaceCameraPos - i.positionWS), N = normalize(i.normalWS);
                 half3 albedo = CorVertice(i.cor.rgb);
                 float2 celula = floor(i.uv), f = i.uv - celula, w = fwidth(i.uv) + 0.001;
-                half parede = step(-0.5, i.uv.x), terreo = step(i.uv.y, 1.0);
+                half proprio = step(i.uv.x, -1.5), parede = step(-0.5, i.uv.x), terreo = step(i.uv.y, 1.0);
                 // Longe as janelas viram uma média: nada de cintilar.
                 half perto = saturate(1.6 - max(w.x, w.y) * 2.2);
                 half vao = lerp(Caixa(f, float2(0.5, 0.52), float2(0.31, 0.27), w), Caixa(f, float2(0.5, 0.40), float2(0.44, 0.36), w), terreo);
@@ -96,7 +96,10 @@ Shader "RallyCar/Predio"
                 half fresnel = 0.06 + 0.94 * pow(1.0 - saturate(dot(N, V)), 5.0);
                 cor += GlossyEnvironmentReflection(reflect(-V, N), 0.08, i.cor.a) * fresnel * vidro * lerp(1.0, 0.35 + 0.65 * recuo, perto);
                 // Algumas luzes já acesas no fim da tarde.
-                cor += half3(1.0, 0.62, 0.28) * vidro * step(0.80 - 0.35 * terreo, sorte) * lerp(0.55, (0.35 + 0.65 * saturate(0.6 - dentro.y * 0.5)) * recuo * (1.0 - 0.5 * cortina), perto);
+                // À noite, bem mais delas, e algumas com cor de televisão ou de letreiro.
+                half3 lampada = lerp(half3(1.0, 0.62, 0.28), sorte2 < 0.2 ? half3(0.35, 0.65, 1.0) : sorte2 > 0.92 ? half3(1.0, 0.25, 0.65) : half3(1.0, 0.70, 0.40), _Noite.x * 0.9);
+                cor += lampada * (1.0 + _Noite.x * 0.35) * vidro * step(0.80 - 0.35 * terreo - 0.30 * _Noite.x, lerp(sorte, Aleatorio(celula + 23.0), _Noite.x)) * lerp(0.55, (0.35 + 0.65 * saturate(0.6 - dentro.y * 0.5)) * recuo * (1.0 - 0.5 * cortina), perto);
+                cor += albedo * i.uv.y * proprio;
                 return half4(AplicarNevoa(cor, i.positionWS), 1.0);
             }
             ENDHLSL

@@ -19,7 +19,7 @@ namespace RallyCar
             float up = Mathf.Max(d.y, 0f);
             float toSun = Mathf.Max(Vector3.Dot(d, SunDirection), 0f);
             Vector3 flat = new Vector3(d.x, 0f, d.z).normalized, sunFlat = new Vector3(SunDirection.x, 0f, SunDirection.z).normalized;
-            float azimuth = Vector3.Dot(flat, sunFlat) * 0.5f + 0.5f;
+            float azimuth = Mathf.Clamp01(Vector3.Dot(flat, sunFlat) * 0.5f + 0.5f); // o arredondamento passava de zero e a potência virava "não é número"
 
             Color zenith = new Color(0.085f, 0.17f, 0.36f), middle = new Color(0.30f, 0.42f, 0.60f), cold = new Color(0.50f, 0.52f, 0.66f), warm = new Color(1.15f, 0.66f, 0.36f);
             Color horizon = Color.Lerp(cold, warm, azimuth * azimuth * azimuth);

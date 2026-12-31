@@ -2,7 +2,13 @@ using UnityEngine;
 
 namespace RallyCar
 {
-    public enum TreeKind { SnowPine, GreenPine, Dry, Round }
+    /// <summary>A ordem é a coluna de cada espécie na foto das árvores (TreeCards).</summary>
+    public enum TreeKind { SnowPine, GreenPine, Dry, Round, Palm, Cactus, Maple }
+    /// <summary>Onde aparece o segundo tipo de chão: na praia, nas encostas ou em manchas.</summary>
+    public enum Blend { None, Shore, Slope, Patches, Town }
+    /// <summary>Que objetos enfeitam o mapa (Props.cs).</summary>
+    public enum Theme { Snow, Mountain, Dry, Town, Coast, Canyon, Autumn, Neon }
+    public enum Rail { None, Steel, Wood, Concrete }
 
     /// <summary>Estrada extra do mundo aberto, que liga pontos fora do circuito.</summary>
     public class RoadPlan
@@ -37,9 +43,22 @@ namespace RallyCar
         public int RoadSmooth = 20;
         public float Berm = 0.72f;
         public bool Lake;
+        public Vector2 LakeCenter = V(352f, 214f), LakeRadius = V(62f, 66f);
+        /// <summary>Lago de água, em vez de gelo.</summary>
+        public bool Water;
+        /// <summary>Mar a oeste da linha x = CoastLine.</summary>
+        public bool Sea;
+        public float CoastLine;
+        /// <summary>Altura dos platôs de pedra; 0 = sem eles.</summary>
+        public float Mesa;
+        /// <summary>Distância da pista em que o relevo natural volta a valer, e altura das montanhas do horizonte.</summary>
+        public float Verge = 62f, Peaks = 1f;
         /// <summary>Área da cidade (x mínimo, z mínimo) e número de quarteirões por lado; 0 = sem cidade.</summary>
         public Vector2 CityMin;
         public int CityBlocks;
+        public float CityTall = 1f;
+        /// <summary>Casas espalhadas pelo campo.</summary>
+        public int Houses;
         public const float Street = 96f, StreetHalf = 8f;
 
         // Pisos.
@@ -52,6 +71,14 @@ namespace RallyCar
         // Vegetação e pedras.
         public TreeKind Trees = TreeKind.SnowPine;
         public float TreeDensity = 1f, RockChance = 0.17f;
+        /// <summary>Moitas perto da estrada; 0 = nenhuma.</summary>
+        public float Shrubs;
+        /// <summary>Capim alto na beira da estrada, de 0 a 1, e a cor dele.</summary>
+        public float Grass;
+        public Color GrassLeaf = C(0.40f, 0.46f, 0.20f);
+        public Color ShrubLeaf = C(0.30f, 0.36f, 0.16f);
+        public Theme Theme = Theme.Snow;
+        public Rail Rail = Rail.None;
 
         // Aparência (cores em sRGB).
         public Color LooseA = C(0.906f, 0.93f, 0.963f), LooseB = C(0.978f, 0.982f, 0.989f);
@@ -59,12 +86,22 @@ namespace RallyCar
         public Color AltA, AltB;
         public Color PatchA = C(0.397f, 0.496f, 0.557f), PatchB = C(0.767f, 0.832f, 0.872f);
         public Color Leaf = new Color(0f, 0f, 0f, 0f), RockTop = C(0.945f, 0.958f, 0.977f), Mountain = C(0.945f, 0.958f, 0.977f);
+        /// <summary>Segundo chão: areia, rocha ou folhas caídas.</summary>
+        public Blend Blend = Blend.None;
+        public Color BlendA = C(0.6f, 0.5f, 0.4f), BlendB = C(0.7f, 0.6f, 0.5f);
+        /// <summary>Camadas coloridas nas encostas, como em um cânion.</summary>
+        public float Strata;
+        /// <summary>Cor que multiplica as pedras e as montanhas.</summary>
+        public Color Stone = Color.white;
         /// <summary>Quanto o piso brilha por dentro e solta cristais: 1 na neve, 0 na terra.</summary>
         public float Snow = 1f, RockCover = 1f, MountainCover = 1f;
         public Color Dust = new Color(0.95f, 0.97f, 1f, 1f);
         public Color Fog = new Color(0.42f, 0.47f, 0.60f), FogSun = new Color(1.05f, 0.68f, 0.42f);
         public float FogDensity = 0.00125f;
         public bool Snowfall = true;
+        /// <summary>Hora do dia: cores que multiplicam o sol e o céu, estrelas e luzes acesas (0 a 1).</summary>
+        public Color SunTint = Color.white, SkyTint = Color.white;
+        public float Stars, Night, Wet;
 
         public float HalfX { get { return TilesX * WorldTiles.TileSize * 0.5f; } }
         public float HalfZ { get { return TilesZ * WorldTiles.TileSize * 0.5f; } }
@@ -102,6 +139,7 @@ namespace RallyCar
                 Trees = TreeKind.GreenPine, TreeDensity = 1.25f, RockChance = 0.30f,
                 LooseA = C(0.30f, 0.35f, 0.20f), LooseB = C(0.47f, 0.49f, 0.29f), RoadA = C(0.40f, 0.37f, 0.34f), RoadB = C(0.63f, 0.59f, 0.54f),
                 PatchA = C(0.20f, 0.17f, 0.14f), PatchB = C(0.34f, 0.28f, 0.22f), Leaf = new Color(0.22f, 0.31f, 0.16f, 1f), RockTop = C(0.42f, 0.45f, 0.28f),
+                Theme = Theme.Mountain, Grass = 0.8f, GrassLeaf = C(0.42f, 0.46f, 0.24f), Shrubs = 0.8f, ShrubLeaf = C(0.26f, 0.34f, 0.15f), Blend = Blend.Slope, BlendA = C(0.33f, 0.31f, 0.28f), BlendB = C(0.47f, 0.45f, 0.40f),
                 Snow = 0f, RockCover = 0.55f, MountainCover = 0.85f, Dust = new Color(0.66f, 0.60f, 0.52f, 1f),
                 Fog = new Color(0.36f, 0.43f, 0.55f), FogDensity = 0.00105f, Snowfall = false
             },
@@ -120,6 +158,7 @@ namespace RallyCar
                 Trees = TreeKind.Dry, TreeDensity = 0.55f, RockChance = 0.16f,
                 LooseA = C(0.52f, 0.40f, 0.24f), LooseB = C(0.68f, 0.56f, 0.35f), RoadA = C(0.52f, 0.31f, 0.18f), RoadB = C(0.74f, 0.49f, 0.30f),
                 PatchA = C(0.23f, 0.14f, 0.09f), PatchB = C(0.38f, 0.24f, 0.15f), Leaf = new Color(0.40f, 0.37f, 0.17f, 1f), RockTop = C(0.60f, 0.45f, 0.30f), Mountain = C(0.55f, 0.42f, 0.32f),
+                Theme = Theme.Dry, Grass = 0.75f, GrassLeaf = C(0.66f, 0.54f, 0.30f), Shrubs = 0.9f, ShrubLeaf = C(0.44f, 0.40f, 0.20f), Blend = Blend.Patches, BlendA = C(0.43f, 0.38f, 0.20f), BlendB = C(0.58f, 0.52f, 0.30f),
                 Snow = 0f, RockCover = 0.4f, MountainCover = 0.5f, Dust = new Color(0.78f, 0.56f, 0.38f, 1f),
                 Fog = new Color(0.56f, 0.46f, 0.42f), FogSun = new Color(1.10f, 0.70f, 0.42f), FogDensity = 0.0016f, Snowfall = false
             },
@@ -145,8 +184,91 @@ namespace RallyCar
                 LooseA = C(0.33f, 0.41f, 0.19f), LooseB = C(0.52f, 0.55f, 0.27f), RoadA = C(0.215f, 0.22f, 0.235f), RoadB = C(0.33f, 0.335f, 0.35f),
                 AltA = C(0.47f, 0.35f, 0.23f), AltB = C(0.66f, 0.52f, 0.36f),
                 PatchA = C(0.22f, 0.16f, 0.11f), PatchB = C(0.34f, 0.25f, 0.17f), Leaf = new Color(0.27f, 0.37f, 0.14f, 1f), RockTop = C(0.45f, 0.48f, 0.28f),
+                Theme = Theme.Town, Grass = 1f, GrassLeaf = C(0.46f, 0.52f, 0.22f), Houses = 16, Shrubs = 0.6f, ShrubLeaf = C(0.29f, 0.39f, 0.16f), Blend = Blend.Town, BlendA = C(0.40f, 0.39f, 0.37f), BlendB = C(0.55f, 0.54f, 0.52f),
                 Snow = 0f, RockCover = 0.5f, MountainCover = 0.7f, Dust = new Color(0.72f, 0.60f, 0.46f, 1f),
                 Fog = new Color(0.45f, 0.49f, 0.60f), FogDensity = 0.00115f, Snowfall = false
+            },
+            new MapInfo
+            {
+                Key = "litoral", Name = "COSTA AZUL", Summary = "Asfalto na beira da praia e coqueiros", Price = 3200, Laps = 2, Reward = 1.9f,
+                Center = V(60f, -20f), Hills = 24f, HillsScale = 300f, Bumps = 4f, Edge = 26f, RoadSmooth = 40, Berm = 0.10f, Offset = 311f,
+                Sea = true, CoastLine = -262f, Peaks = 0.55f, Houses = 12,
+                Controls = new[]
+                {
+                    V(-190, -330), V(-172, -190), V(-196, -40), V(-168, 110), V(-196, 260), V(-150, 390), V(-20, 430), V(70, 340), V(30, 220), V(100, 110),
+                    V(230, 130), V(310, 250), V(420, 320), V(530, 240), V(490, 100), V(540, -50), V(470, -190), V(330, -170), V(210, -70), V(90, -100),
+                    V(90, -240), V(220, -330), V(200, -460), V(60, -500), V(-90, -470)
+                },
+                JumpAt = new[] { 420f, 2184f, 3400f }, JumpHeight = new[] { 0.9f, 1.1f, 1.0f },
+                Road = Surface.Asphalt, Ground = Surface.Grass, Patch = Surface.Sand, PatchFrom = 2f, PatchTo = 3f,
+                Trees = TreeKind.Palm, TreeDensity = 1.15f, RockChance = 0.12f, Shrubs = 1f, ShrubLeaf = C(0.24f, 0.40f, 0.15f), Theme = Theme.Coast, Grass = 1f, GrassLeaf = C(0.48f, 0.55f, 0.24f), Rail = Rail.Steel,
+                LooseA = C(0.31f, 0.39f, 0.19f), LooseB = C(0.50f, 0.54f, 0.28f), RoadA = C(0.225f, 0.23f, 0.245f), RoadB = C(0.35f, 0.355f, 0.37f),
+                Blend = Blend.Shore, BlendA = C(0.80f, 0.70f, 0.52f), BlendB = C(0.93f, 0.86f, 0.70f),
+                PatchA = C(0.55f, 0.46f, 0.33f), PatchB = C(0.76f, 0.67f, 0.50f), Leaf = new Color(0.24f, 0.42f, 0.13f, 1f), RockTop = C(0.55f, 0.55f, 0.38f), Mountain = C(0.33f, 0.43f, 0.27f),
+                Snow = 0f, RockCover = 0.35f, MountainCover = 0.9f, Dust = new Color(0.90f, 0.82f, 0.68f, 1f),
+                Fog = new Color(0.50f, 0.64f, 0.80f), FogSun = new Color(1.10f, 0.82f, 0.58f), FogDensity = 0.00085f, Snowfall = false,
+                SunTint = new Color(1.05f, 1.22f, 1.42f), SkyTint = new Color(0.80f, 1.02f, 1.28f)
+            },
+            new MapInfo
+            {
+                Key = "outono", Name = "BOSQUE DOURADO", Summary = "Folhas caídas, lago e ponte coberta", Price = 4000, Laps = 2, Reward = 2f,
+                Center = V(40f, -30f), Hills = 26f, HillsScale = 240f, Bumps = 5f, Edge = 24f, RoadSmooth = 36, Berm = 0.32f, Offset = 407f,
+                Lake = true, Water = true, LakeCenter = V(170f, 20f), LakeRadius = V(96f, 78f), Houses = 14,
+                Controls = new[]
+                {
+                    V(-190, -410), V(-310, -360), V(-340, -230), V(-240, -130), V(-250, 10), V(-370, 100), V(-390, 240), V(-280, 340), V(-140, 300), V(-70, 170),
+                    V(50, 160), V(110, 270), V(230, 350), V(370, 310), V(420, 180), V(345, 60), V(390, -70), V(470, -190), V(400, -330), V(260, -370),
+                    V(150, -290), V(50, -190), V(-60, -220), V(-110, -330)
+                },
+                JumpAt = new[] { 900f, 1600f, 2560f }, JumpHeight = new[] { 1.1f, 1.4f, 1.3f },
+                Road = Surface.Dirt, Ground = Surface.Grass, Patch = Surface.Mud, PatchFrom = 0.38f, PatchTo = 0.58f,
+                Trees = TreeKind.Maple, TreeDensity = 1.2f, RockChance = 0.18f, Shrubs = 1f, ShrubLeaf = C(0.62f, 0.36f, 0.10f), Theme = Theme.Autumn, Grass = 1f, GrassLeaf = C(0.66f, 0.50f, 0.20f), Rail = Rail.Wood,
+                LooseA = C(0.38f, 0.36f, 0.15f), LooseB = C(0.56f, 0.49f, 0.22f), RoadA = C(0.42f, 0.31f, 0.21f), RoadB = C(0.57f, 0.44f, 0.31f),
+                Blend = Blend.Patches, BlendA = C(0.52f, 0.23f, 0.08f), BlendB = C(0.80f, 0.49f, 0.14f),
+                PatchA = C(0.20f, 0.14f, 0.10f), PatchB = C(0.34f, 0.24f, 0.16f), Leaf = new Color(0.90f, 0.90f, 0.90f, 1f), RockTop = C(0.50f, 0.36f, 0.16f), Mountain = C(0.56f, 0.34f, 0.15f),
+                Snow = 0f, RockCover = 0.6f, MountainCover = 0.85f, Peaks = 0.75f, Dust = new Color(0.68f, 0.55f, 0.42f, 1f),
+                Fog = new Color(0.60f, 0.53f, 0.50f), FogSun = new Color(1.25f, 0.82f, 0.46f), FogDensity = 0.0017f, Snowfall = false,
+                SunTint = new Color(1.06f, 1.10f, 1.02f), SkyTint = new Color(1.05f, 1f, 0.94f)
+            },
+            new MapInfo
+            {
+                Key = "canion", Name = "CÂNION RUBRO", Summary = "Paredões vermelhos, arcos e cactos", Price = 5000, Laps = 2, Reward = 2.2f,
+                Center = V(40f, -10f), Hills = 20f, HillsScale = 260f, Bumps = 4f, Edge = 10f, RoadSmooth = 34, Berm = 0.40f, Offset = 523f, Mesa = 19f, Verge = 36f,
+                Controls = new[]
+                {
+                    V(-60, -420), V(-200, -370), V(-265, -230), V(-180, -110), V(-235, 20), V(-335, 130), V(-300, 280), V(-160, 340), V(-55, 250), V(30, 330),
+                    V(160, 400), V(300, 360), V(335, 230), V(235, 140), V(255, 20), V(385, -20), V(425, -150), V(335, -255), V(195, -210), V(85, -120),
+                    V(-25, -190), V(40, -300), V(50, -400)
+                },
+                JumpAt = new[] { 570f, 958f, 1366f, 2516f }, JumpHeight = new[] { 1.5f, 1.3f, 1.8f, 1.5f },
+                Road = Surface.Gravel, Ground = Surface.Dirt, Patch = Surface.Dirt, PatchFrom = 2f, PatchTo = 3f,
+                Trees = TreeKind.Cactus, TreeDensity = 0.42f, RockChance = 0.34f, Shrubs = 0.8f, ShrubLeaf = C(0.47f, 0.43f, 0.24f), Theme = Theme.Canyon, Grass = 0.35f, GrassLeaf = C(0.70f, 0.52f, 0.30f),
+                LooseA = C(0.60f, 0.33f, 0.19f), LooseB = C(0.80f, 0.52f, 0.33f), RoadA = C(0.58f, 0.36f, 0.25f), RoadB = C(0.74f, 0.51f, 0.37f),
+                Blend = Blend.Slope, BlendA = C(0.50f, 0.21f, 0.12f), BlendB = C(0.78f, 0.42f, 0.25f), Strata = 1f, Stone = new Color(1.75f, 1.0f, 0.68f, 1f),
+                PatchA = C(0.55f, 0.30f, 0.17f), PatchB = C(0.76f, 0.47f, 0.28f), Leaf = new Color(0.30f, 0.42f, 0.20f, 1f), RockTop = C(0.74f, 0.43f, 0.27f), Mountain = C(0.62f, 0.33f, 0.21f),
+                Snow = 0f, RockCover = 0.4f, MountainCover = 0.5f, Peaks = 0.7f, Dust = new Color(0.84f, 0.56f, 0.38f, 1f),
+                Fog = new Color(0.66f, 0.45f, 0.40f), FogSun = new Color(1.30f, 0.72f, 0.38f), FogDensity = 0.00125f, Snowfall = false,
+                SunTint = new Color(1.10f, 1.05f, 0.92f), SkyTint = new Color(0.95f, 0.98f, 1.10f)
+            },
+            new MapInfo
+            {
+                Key = "neon", Name = "CIDADE NEON", Summary = "Noite, asfalto molhado e letreiros", Price = 7000, Laps = 1, Reward = 2.5f,
+                Center = V(70f, 20f), TilesX = 9, TilesZ = 9, Hills = 5f, HillsScale = 300f, Bumps = 1.5f, Edge = 16f, RoadSmooth = 40, Berm = 0.08f, Offset = 631f,
+                StartOffset = 60f, Checkpoints = 8, CityMin = V(-384f, -384f), CityBlocks = 8, CityTall = 2.3f,
+                Controls = new[]
+                {
+                    V(-288, -288), V(-288, 0), V(-96, 0), V(-96, 192), V(-288, 192), V(-288, 500), V(60, 560), V(288, 400), V(288, 96), V(96, 96),
+                    V(96, -96), V(288, -96), V(560, -96), V(560, -480), V(96, -520), V(96, -288)
+                },
+                Radii = new[] { 26f, 26f, 26f, 26f, 26f, 100f, 100f, 90f, 28f, 26f, 26f, 28f, 90f, 100f, 80f, 28f },
+                JumpAt = new[] { 1420f, 3500f }, JumpHeight = new[] { 0.8f, 0.9f },
+                Road = Surface.Asphalt, Ground = Surface.Grass, Patch = Surface.Asphalt, PatchFrom = 2f, PatchTo = 3f,
+                Trees = TreeKind.Round, TreeDensity = 0.7f, RockChance = 0.05f, Shrubs = 0.7f, ShrubLeaf = C(0.22f, 0.32f, 0.18f), Theme = Theme.Neon, Grass = 0.7f, GrassLeaf = C(0.30f, 0.38f, 0.22f), Blend = Blend.Town, BlendA = C(0.30f, 0.30f, 0.33f), BlendB = C(0.42f, 0.42f, 0.45f), Rail = Rail.Concrete,
+                LooseA = C(0.24f, 0.29f, 0.19f), LooseB = C(0.36f, 0.40f, 0.26f), RoadA = C(0.150f, 0.155f, 0.175f), RoadB = C(0.25f, 0.255f, 0.28f),
+                PatchA = C(0.15f, 0.15f, 0.17f), PatchB = C(0.25f, 0.25f, 0.28f), Leaf = new Color(0.27f, 0.37f, 0.14f, 1f), RockTop = C(0.40f, 0.42f, 0.35f), Mountain = C(0.30f, 0.33f, 0.40f),
+                Snow = 0f, RockCover = 0.5f, MountainCover = 0.6f, Peaks = 0.5f, Dust = new Color(0.55f, 0.57f, 0.66f, 1f),
+                Fog = new Color(0.050f, 0.050f, 0.115f), FogSun = new Color(0.22f, 0.08f, 0.24f), FogDensity = 0.0016f, Snowfall = false,
+                SunTint = new Color(0.085f, 0.15f, 0.36f), SkyTint = new Color(0.10f, 0.075f, 0.22f), Stars = 1f, Night = 1f, Wet = 1f
             }
         };
     }

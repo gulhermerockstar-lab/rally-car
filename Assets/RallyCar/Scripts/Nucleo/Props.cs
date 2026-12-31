@@ -1,0 +1,1051 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace RallyCar
+{
+    /// <summary>
+    /// Objetos que dão vida aos mapas: público, tendas, arquibancadas, cartazes, guard-rails, cercas, postes, barcos, arcos de pedra, letreiros...
+    /// O sorteio é fixo por mapa, então todos os aparelhos veem o mesmo cenário. As cores vão nos vértices e tudo usa o material da cidade.
+    /// UV.x = -2 marca o que tem luz própria, e UV.y a força dela.
+    /// </summary>
+    public static class Props
+    {
+        public enum Kind
+        {
+            Crowd, Stand, Tent, Van, Board, Flag, Bales, Tyres, Rolls, Logs, Barn, Pumpkins, Parasol, Kiosk, Lighthouse, Boat, Jetty,
+            Windmill, WaterTower, RockArch, Hoodoo, Bridge, NeonArch, Lamp, Containers, ParkedCar, Bench, Hologram, SnowFence, Cone
+        }
+
+        public struct Item { public Kind Kind; public Vector3 Position; public float Yaw, Size; public int Variant; }
+        public struct Solid { public Vector3 Center, Size; public float Yaw; }
+        public struct Lamp { public Vector3 Position; public Color Color; public float Radius, Power; }
+
+        static readonly Vector2 Plain = new Vector2(-1f, -1f);
+        public static Vector2 Glow(float power) { return new Vector2(-2f, power); }
+
+        static Color C(float r, float g, float b) { return new Color(r, g, b, 1f); }
+        static Vector3 V(float x, float y, float z) { return new Vector3(x, y, z); }
+        static float H(int a, int b) { return Noise.Hash(a, b); }
+
+        static readonly Color White = C(0.86f, 0.86f, 0.84f), Black = C(0.05f, 0.05f, 0.055f), Steel = C(0.52f, 0.54f, 0.57f), Dark = C(0.17f, 0.18f, 0.20f), Wood = C(0.36f, 0.24f, 0.15f), Plank = C(0.50f, 0.36f, 0.23f),
+                              Red = C(0.70f, 0.07f, 0.05f), Blue = C(0.07f, 0.22f, 0.55f), Yellow = C(0.88f, 0.62f, 0.06f), Green = C(0.12f, 0.36f, 0.17f), Straw = C(0.76f, 0.60f, 0.28f), Concrete = C(0.60f, 0.59f, 0.57f);
+        static readonly Color[] Paints = { Red, Blue, Yellow, White, Green, C(0.85f, 0.35f, 0.05f), C(0.10f, 0.42f, 0.46f), C(0.42f, 0.14f, 0.40f) };
+        public static readonly Color[] Neon = { C(1f, 0.10f, 0.55f), C(0.08f, 0.80f, 1f), C(1f, 0.62f, 0.10f), C(0.25f, 1f, 0.45f), C(0.60f, 0.25f, 1f), C(1f, 0.16f, 0.12f) };
+        static readonly string[] Brands = { "RALLY CAR", "NITRO MAX", "TURBO X", "DRIFT KING", "PISTA LIVRE", "VELOZ", "MOTOR 77", "GRIP" };
+        static readonly string[] Signs = { "HOTEL", "BAR", "TURBO", "CAFE", "NITRO", "SUSHI", "DISCO", "CINE", "RAMEN", "ARCADE", "JAZZ", "24H" };
+
+        // ------------------------------------------------------------ onde fica cada coisa
+        /// <summary>Espalha os objetos nos ladrilhos. Chamado antes de plantar árvores, para reservar o lugar.</summary>
+        public static void Plan(WorldTiles w)
+        {
+            TrackLayout t = w.Track;
+            MapInfo map = w.Map;
+            bool town = map.CityBlocks > 0;
+            // Largada: arquibancada, tendas, carros de apoio e bandeiras.
+            if (!town)
+            {
+                Beside(w, Kind.Stand, 16f, 1f, 17.5f, 0, 9f);
+                Beside(w, Kind.Stand, -8f, 1f, 17.5f, 1, 9f);
+                for (int k = 0; k < 5; k++) Beside(w, k % 2 == 0 ? Kind.Tent : Kind.Van, -14f + k * 9f, -1f, 17f, k, 4f);
+                for (int k = 0; k < 9; k++) if (k != 4) Beside(w, Kind.Flag, -36f + k * 9f, k % 2 == 0 ? 1f : -1f, 11.2f, k, 0.6f);
+            }
+            // Público nos saltos e do lado de fora das curvas fechadas.
+            foreach (float jump in map.JumpAt)
+                for (int side = -1; side <= 1; side += 2)
+                    for (int k = 0; k < 2; k++) Beside(w, Kind.Crowd, jump + 6f + k * 9f, side, 14f, (int)jump + k * 3 + side, 3.6f);
+            float next = 60f;
+            for (float d = 40f; d < t.Length - 40f; d += 4f)
+            {
+                float bend = Mathf.Abs(t.At(d).Curvature);
+                if (d < next || bend < 1f / 48f || bend < Mathf.Abs(t.At(d - 4f).Curvature) || bend < Mathf.Abs(t.At(d + 4f).Curvature)) continue;
+                next = d + 90f;
+                int seed = (int)d;
+                float outside = -Mathf.Sign(t.At(d).Curvature);
+                Beside(w, Kind.Crowd, d + 6f, outside, 14.5f, seed, 3.6f);
+                if (H(seed, 401) > 0.45f) Beside(w, Kind.Crowd, d - 4f, outside, 14.5f, seed + 1, 3.6f);
+                // Proteção na parte de dentro, bem fora do traçado.
+                if (map.Rail != Rail.None || map.Theme == Theme.Canyon)
+                    Beside(w, map.Theme == Theme.Neon || map.Theme == Theme.Coast ? Kind.Tyres : Kind.Bales, d, -outside, 9.2f, seed, 1.2f);
+            }
+            int n = 0;
+            for (float d = 130f; d < t.Length - 60f; d += 170f + 60f * H(n, 402), n++) Beside(w, Kind.Board, d, H(n, 403) < 0.5f ? -1f : 1f, 13.6f, n, 3.4f);
+
+            switch (map.Theme)
+            {
+                case Theme.Snow:
+                    Scatter(w, Kind.SnowFence, 26, 13f, 17f, 3f);
+                    Scatter(w, Kind.Logs, 14, 15f, 30f, 3.2f);
+                    break;
+                case Theme.Mountain:
+                    Scatter(w, Kind.Logs, 22, 14f, 34f, 3.2f);
+                    Scatter(w, Kind.WaterTower, 2, 40f, 70f, 5f);
+                    break;
+                case Theme.Dry:
+                    Scatter(w, Kind.Windmill, 6, 24f, 60f, 4f);
+                    Scatter(w, Kind.WaterTower, 3, 28f, 60f, 5f);
+                    Scatter(w, Kind.Bales, 16, 14f, 40f, 2.4f);
+                    break;
+                case Theme.Town:
+                    Scatter(w, Kind.Rolls, 34, 18f, 70f, 2.4f);
+                    Scatter(w, Kind.Barn, 5, 32f, 70f, 9f);
+                    Scatter(w, Kind.Windmill, 4, 30f, 70f, 4f);
+                    Scatter(w, Kind.Lamp, 0, 11f, 11f, 1f);
+                    break;
+                case Theme.Coast: Coast(w); break;
+                case Theme.Autumn:
+                    Scatter(w, Kind.Rolls, 26, 18f, 60f, 2.4f);
+                    Scatter(w, Kind.Pumpkins, 22, 13f, 26f, 3f);
+                    Scatter(w, Kind.Logs, 24, 13.5f, 30f, 3.2f);
+                    Scatter(w, Kind.Barn, 5, 30f, 60f, 9f);
+                    Scatter(w, Kind.Windmill, 3, 30f, 60f, 4f);
+                    Straight(w, Kind.Bridge, 2, 46f, 7);
+                    break;
+                case Theme.Canyon:
+                    Straight(w, Kind.RockArch, 3, 24f, 3);
+                    Scatter(w, Kind.Hoodoo, 34, 17f, 62f, 3.6f);
+                    Scatter(w, Kind.Windmill, 5, 20f, 44f, 4f);
+                    Scatter(w, Kind.WaterTower, 4, 20f, 44f, 5f);
+                    Scatter(w, Kind.Van, 8, 15f, 26f, 4f);
+                    break;
+                case Theme.Neon:
+                    Straight(w, Kind.NeonArch, 9, 20f, 1);
+                    Scatter(w, Kind.Containers, 26, 20f, 60f, 8f);
+                    break;
+            }
+            // Postes de luz fora da cidade.
+            if (map.Theme == Theme.Neon || map.Theme == Theme.Coast)
+                for (float d = 0f; d < t.Length; d += 38f)
+                {
+                    RoadPath.Sample s = t.At(d);
+                    if (map.Theme == Theme.Coast && t.Coast(s.Position.x, s.Position.z) > 150f) continue;
+                    Beside(w, Kind.Lamp, d, (int)(d / 38f) % 2 == 0 ? 1f : -1f, 10.6f, 0, 0.3f);
+                }
+            if (town) Streets(w);
+        }
+
+        static void Coast(WorldTiles w)
+        {
+            TrackLayout t = w.Track;
+            MapInfo map = w.Map;
+            float low = map.Center.y - map.HalfZ + 60f, high = map.Center.y + map.HalfZ - 60f;
+            int n = 0;
+            for (float z = low; z < high; z += 11f + 7f * H(n, 410), n++)
+            {
+                float line = map.CoastLine - t.Coast(map.CoastLine, z);
+                if (H(n, 411) < 0.72f) Put(w, Kind.Parasol, V(line + 13f + 16f * H(n, 412), 0f, z), H(n, 413) * 6.28f, n, 1f, 2.6f, 11f);
+                if (n % 5 == 2 && !Put(w, Kind.Kiosk, V(line + 34f, 0f, z), -Mathf.PI * 0.5f, n, 1f, 4f, 13.5f)) Put(w, Kind.Kiosk, V(line + 22f, 0f, z), -Mathf.PI * 0.5f, n, 1f, 4f, 13.5f);
+                if (n % 3 == 0)
+                {
+                    Item boat = new Item { Kind = Kind.Boat, Position = V(line - 35f - 230f * H(n, 414), t.SeaLevel - 0.35f, z), Yaw = H(n, 415) * 6.28f, Size = 0.9f + 0.7f * H(n, 416), Variant = n };
+                    Keep(w, boat);
+                }
+                if (n % 16 == 8) Keep(w, new Item { Kind = Kind.Jetty, Position = V(line - 12f, t.SeaLevel + 1.1f, z), Yaw = -Mathf.PI * 0.5f, Size = 1f, Variant = n });
+            }
+            // Farol numa pedra dentro da água, visto de quase toda a orla.
+            float at = map.Center.y + 60f, edge = map.CoastLine - t.Coast(map.CoastLine, at);
+            Keep(w, new Item { Kind = Kind.Lighthouse, Position = V(edge - 62f, t.SeaLevel - 1f, at), Yaw = 0.6f, Size = 1f });
+        }
+
+        /// <summary>Carros estacionados e bancos nas ruas por onde a corrida não passa.</summary>
+        static void Streets(WorldTiles w)
+        {
+            MapInfo map = w.Map;
+            TrackLayout t = w.Track;
+            const float half = MapInfo.Street * 0.5f - MapInfo.StreetHalf;
+            for (int bz = 0; bz < map.CityBlocks; bz++)
+                for (int bx = 0; bx < map.CityBlocks; bx++)
+                    for (int side = 0; side < 4; side++)
+                    {
+                        float a = side * Mathf.PI * 0.5f;
+                        Vector3 center = V(map.CityMin.x + (bx + 0.5f) * MapInfo.Street, t.CityLevel, map.CityMin.y + (bz + 0.5f) * MapInfo.Street), outward = V(Mathf.Sin(a), 0f, Mathf.Cos(a)), along = V(outward.z, 0f, -outward.x);
+                        for (int k = 0; k < 9; k++)
+                        {
+                            int seed = bx * 97 + bz * 1543 + side * 31 + k * 7;
+                            float u = -26f + k * 6.5f;
+                            Vector3 p = center + outward * (half + 1.35f) + along * u;
+                            float d, l, y;
+                            t.Project(p.x, p.z, out d, out l, out y);
+                            if (Mathf.Abs(l) > 11.5f && w.ExtraDistance(p.x, p.z) > 11.5f)
+                            {
+                                if (H(seed, 420) < 0.34f) Keep(w, new Item { Kind = Kind.ParkedCar, Position = p + V(0f, WorldTiles.StreetDrop, 0f), Yaw = a + Mathf.PI * 0.5f, Size = 1f, Variant = seed });
+                            }
+                            else if (k % 4 == 2 && H(seed, 421) < 0.6f) Keep(w, new Item { Kind = Kind.Crowd, Position = p - outward * 4.6f + V(0f, TrackLayout.Curb, 0f), Yaw = a, Size = 1f, Variant = seed });
+                            if (k == 4) Keep(w, new Item { Kind = Kind.Bench, Position = p - outward * 3.4f + V(0f, TrackLayout.Curb, 0f), Yaw = a, Size = 1f, Variant = seed });
+                        }
+                    }
+            if (map.Night <= 0f) return;
+            // Holograma na praça do parque.
+            for (int bz = 0; bz < map.CityBlocks; bz++)
+                if (WorldTiles.IsPark(3, bz)) Keep(w, new Item { Kind = Kind.Hologram, Position = V(map.CityMin.x + 3.5f * MapInfo.Street, t.CityLevel + 2.4f, map.CityMin.y + (bz + 0.5f) * MapInfo.Street), Size = 1f });
+        }
+
+        static void Keep(WorldTiles w, Item o) { w.Tiles[w.TileIndex(o.Position.x, o.Position.z)].Items.Add(o); }
+
+        /// <summary>Ao lado da pista, de frente para ela.</summary>
+        static bool Beside(WorldTiles w, Kind kind, float distance, float side, float away, int variant, float radius)
+        {
+            RoadPath.Sample s = w.Track.At(distance);
+            Vector3 p = s.Position + s.Right * (side * away), look = s.Right * -side;
+            float yaw = Mathf.Atan2(look.x, look.z);
+            if (kind == Kind.Board) { look = (look * 0.55f - s.Forward).normalized; yaw = Mathf.Atan2(look.x, look.z); }
+            return Put(w, kind, p, yaw, variant, 1f, radius, Mathf.Min(away - radius * 0.5f, away - 0.6f));
+        }
+
+        /// <param name="road">Distância mínima até o meio da pista.</param>
+        static bool Put(WorldTiles w, Kind kind, Vector3 p, float yaw, int variant, float size, float radius, float road)
+        {
+            TrackLayout t = w.Track;
+            float d, l, h;
+            if (!w.Inside(p.x, p.z, 20f + radius) || t.CityDistance(p.x, p.z) < radius + 5f || t.Coast(p.x, p.z) < radius * 0.5f || t.Map.Lake && t.LakeDistance(p.x, p.z) < 1.15f) return false;
+            t.Project(p.x, p.z, out d, out l, out h);
+            if (Mathf.Abs(l) < road || w.ExtraDistance(p.x, p.z) < radius + 9f || w.NearHouse(p.x, p.z) || !w.Free(p.x, p.z, radius)) return false;
+            float low = w.GroundHeight(p.x, p.z), high = low;
+            for (int k = 0; k < 4; k++)
+            {
+                float g = w.GroundHeight(p.x + (k % 2 * 2 - 1) * radius * 0.6f, p.z + (k / 2 * 2 - 1) * radius * 0.6f);
+                low = Mathf.Min(low, g); high = Mathf.Max(high, g);
+            }
+            if (high - low > 0.6f + radius * 0.35f) return false;
+            p.y = kind == Kind.Hoodoo ? low : (low + high) * 0.5f;
+            w.Take(p.x, p.z, radius);
+            Keep(w, new Item { Kind = kind, Position = p, Yaw = yaw, Size = size, Variant = variant });
+            return true;
+        }
+
+        static void Scatter(WorldTiles w, Kind kind, int count, float near, float far, float radius)
+        {
+            for (int k = 0, done = 0; k < count * 4 && done < count; k++)
+            {
+                int seed = k + (int)kind * 1009;
+                RoadPath.Sample s = w.Track.At((k * 0.6180340f % 1f) * w.Track.Length);
+                float side = H(seed, 430) < 0.5f ? -1f : 1f;
+                Vector3 p = s.Position + s.Right * (side * Mathf.Lerp(near, far, H(seed, 431)));
+                if (Put(w, kind, p, Mathf.Atan2(-s.Right.x * side, -s.Right.z * side) + (H(seed, 432) - 0.5f) * 0.9f, seed, 0.85f + 0.4f * H(seed, 433), radius, near - 1f)) done++;
+            }
+        }
+
+        /// <summary>Peças que passam por cima da pista: só em retas, longe da largada, dos saltos e uma da outra.</summary>
+        static void Straight(WorldTiles w, Kind kind, int count, float length, int salt)
+        {
+            TrackLayout t = w.Track;
+            float gap = t.Length / count;
+            for (int k = 0; k < count; k++)
+            {
+                float best = -1f, calm = 1f / 160f;
+                for (float d = gap * (k + 0.15f); d < gap * (k + 0.85f); d += 6f)
+                {
+                    float bend = 0f;
+                    for (float u = -length * 0.5f - 8f; u <= length * 0.5f + 8f; u += 5f) bend = Mathf.Max(bend, Mathf.Abs(t.At(d + u).Curvature));
+                    bool busy = d < 70f || d > t.Length - 70f || t.Map.Lake && t.LakeDistance(t.At(d).Position.x, t.At(d).Position.z) < 1.3f;
+                    foreach (float j in t.Map.JumpAt) busy |= Mathf.Abs(d - j) < length * 0.5f + 45f;
+                    foreach (float c in t.Checkpoints) busy |= Mathf.Abs(d - c) < length * 0.5f + 12f;
+                    if (busy || bend > calm) continue;
+                    calm = bend; best = d;
+                }
+                if (best < 0f) continue;
+                RoadPath.Sample s = t.At(best);
+                Keep(w, new Item { Kind = kind, Position = s.Position, Yaw = Mathf.Atan2(s.Forward.x, s.Forward.z), Size = 1f, Variant = k + salt });
+                for (float u = -length * 0.5f; u <= length * 0.5f; u += 6f)
+                    for (int side = -1; side <= 1; side += 2) { Vector3 p = t.At(best + u).Position + t.At(best + u).Right * (side * 12f); w.Take(p.x, p.z, 4f); }
+            }
+        }
+
+        // ------------------------------------------------------------ malhas
+        static readonly Dictionary<int, MeshBuilder> models = new Dictionary<int, MeshBuilder>();
+
+        /// <summary>Tudo que enfeita um ladrilho, em uma malha; nulo quando não há nada.</summary>
+        public static MeshBuilder Build(WorldTiles w, WorldTiles.Tile tile)
+        {
+            MeshBuilder m = new MeshBuilder();
+            foreach (Item o in tile.Items)
+            {
+                int key = (int)o.Kind * 100 + Looks(o.Kind, o.Variant) + (w.Map.Night > 0f ? 50 : 0);
+                MeshBuilder model;
+                if (!models.TryGetValue(key, out model)) models[key] = model = Model(o.Kind, Looks(o.Kind, o.Variant), w.Map.Night > 0f).Smoothed(32f);
+                m.Append(model, o.Position, o.Yaw, Vector3.one * o.Size, 1f);
+            }
+            if (w.Map.Night > 0f)
+                foreach (WorldTiles.Building b in tile.Buildings) if (!b.House) TowerLights(m, b);
+            return m.Vertices.Count == 0 ? null : m;
+        }
+
+        /// <summary>Quantas aparências diferentes cada objeto tem.</summary>
+        static int Looks(Kind kind, int variant)
+        {
+            int n = kind == Kind.Crowd ? 6 : kind == Kind.Board ? Brands.Length : kind == Kind.Tent || kind == Kind.Flag || kind == Kind.Parasol || kind == Kind.Boat || kind == Kind.ParkedCar || kind == Kind.Containers ? 6 : kind == Kind.Hoodoo ? 4 : kind == Kind.Van || kind == Kind.Stand || kind == Kind.NeonArch ? 3 : kind == Kind.Kiosk ? 2 : 1;
+            return (variant % n + n) % n;
+        }
+
+        /// <summary>Partes em que o carro bate.</summary>
+        public static void Solids(Item o, List<Solid> list)
+        {
+            switch (o.Kind)
+            {
+                case Kind.Crowd: Add(list, o, V(0f, 0.55f, 1.5f), V(8f, 1.1f, 0.3f)); break;
+                case Kind.Stand: Add(list, o, V(0f, 1.6f, 0f), V(13f, 3.2f, 6f)); break;
+                case Kind.Tent: Add(list, o, V(0f, 0.5f, -0.4f), V(2.4f, 1f, 1f)); break;
+                case Kind.Van: Add(list, o, V(0f, 1.2f, 0f), V(5f, 2.4f, 2f)); break;
+                case Kind.Board: Add(list, o, V(0f, 1f, 0f), V(6f, 2f, 0.3f)); break;
+                case Kind.Bales: Add(list, o, V(0f, 0.5f, 0f), V(3.2f, 1f, 0.8f)); break;
+                case Kind.Tyres: Add(list, o, V(0f, 0.5f, 0f), V(3.3f, 1f, 0.7f)); break;
+                case Kind.Rolls: Add(list, o, V(0f, 0.7f, 0f), V(1.5f, 1.4f, 1.4f)); break;
+                case Kind.Logs: Add(list, o, V(0f, 0.5f, 0f), V(4.4f, 1f, 1.4f)); break;
+                case Kind.Barn: Add(list, o, V(0f, 3f, 0f), V(9f, 6f, 13f)); break;
+                case Kind.Kiosk: Add(list, o, V(0f, 1.3f, 0f), V(4.2f, 2.6f, 3.2f)); break;
+                case Kind.Lighthouse: Add(list, o, V(0f, 4f, 0f), V(6f, 10f, 6f)); break;
+                case Kind.Windmill: Add(list, o, V(0f, 3f, 0f), V(1.2f, 6f, 1.2f)); break;
+                case Kind.WaterTower: Add(list, o, V(0f, 3f, 0f), V(3.4f, 6f, 3.4f)); break;
+                case Kind.Hoodoo: Add(list, o, V(0f, 3f, 0f), V(2.6f, 6f, 2.6f)); break;
+                case Kind.RockArch: Add(list, o, V(-13f, 4f, 0f), V(6.6f, 10f, 9f)); Add(list, o, V(13f, 4f, 0f), V(6.6f, 10f, 9f)); break;
+                case Kind.Bridge: Add(list, o, V(-8.7f, 2f, 0f), V(0.5f, 5f, 30f)); Add(list, o, V(8.7f, 2f, 0f), V(0.5f, 5f, 30f)); break;
+                case Kind.NeonArch: for (int k = -2; k <= 2; k++) for (int s = -1; s <= 1; s += 2) Add(list, o, V(s * 9.4f, 1f, k * 5f), V(0.5f, 3f, 0.5f)); break;
+                case Kind.Lamp: Add(list, o, V(0f, 1.5f, 0f), V(0.25f, 3f, 0.25f)); break;
+                case Kind.Containers: Add(list, o, V(0f, 2.6f, 0f), V(12.2f, 5.2f, 5f)); break;
+                case Kind.ParkedCar: Add(list, o, V(0f, 0.7f, 0f), V(1.8f, 1.4f, 4.3f)); break;
+            }
+        }
+
+        static void Add(List<Solid> list, Item o, Vector3 center, Vector3 size)
+        {
+            float s = Mathf.Sin(o.Yaw), c = Mathf.Cos(o.Yaw);
+            center = center * o.Size;
+            list.Add(new Solid { Center = o.Position + V(center.x * c + center.z * s, center.y, -center.x * s + center.z * c), Size = size * o.Size, Yaw = o.Yaw });
+        }
+
+        static MeshBuilder Model(Kind kind, int look, bool night)
+        {
+            MeshBuilder m = new MeshBuilder();
+            m.Uv = Plain;
+            Color paint = Paints[look % Paints.Length];
+            switch (kind)
+            {
+                case Kind.Crowd: Crowd(m, look); break;
+                case Kind.Stand: Stand(m, look); break;
+                case Kind.Tent: Tent(m, paint, look); break;
+                case Kind.Van: Van(m, look == 0 ? White : paint, paint); break;
+                case Kind.Board: Board(m, look, night); break;
+                case Kind.Flag: Flag(m, paint); break;
+                case Kind.Bales:
+                    for (int k = 0; k < 5; k++) m.Box(V((k < 3 ? k - 1f : k - 3.5f) * 1.08f, k < 3 ? 0.25f : 0.74f, 0.03f * k), V(1.02f, 0.48f, 0.55f), k % 2 == 0 ? Straw : C(0.70f, 0.53f, 0.24f));
+                    for (int k = 0; k < 5; k++) for (int j = -1; j <= 1; j += 2) m.Box(V((k < 3 ? k - 1f : k - 3.5f) * 1.08f + j * 0.28f, k < 3 ? 0.25f : 0.74f, 0.03f * k), V(0.03f, 0.50f, 0.57f), C(0.35f, 0.24f, 0.12f));
+                    break;
+                case Kind.Tyres:
+                    for (int k = 0; k < 5; k++)
+                        for (int y = 0; y < 3; y++) m.Cylinder(V((k - 2) * 0.66f, y * 0.3f + 0.01f, 0f), V((k - 2) * 0.66f, y * 0.3f + 0.28f, 0f), 0.32f, 0.32f, 10, (k + y) % 2 == 0 ? Black : k % 2 == 0 ? Red : White, Black);
+                    break;
+                case Kind.Rolls:
+                    m.Cylinder(V(-0.65f, 0.7f, 0f), V(0.65f, 0.7f, 0f), 0.72f, 0.72f, 16, Straw, C(0.62f, 0.47f, 0.22f));
+                    for (int k = -1; k <= 1; k++) m.Cylinder(V(k * 0.4f - 0.02f, 0.7f, 0f), V(k * 0.4f + 0.02f, 0.7f, 0f), 0.73f, 0.73f, 16, C(0.52f, 0.38f, 0.18f), Straw);
+                    break;
+                case Kind.Logs:
+                    for (int row = 0; row < 3; row++)
+                        for (int k = 0; k < 4 - row; k++) { float r = 0.19f + 0.03f * H(row, k); m.Cylinder(V(-2.1f + 0.2f * H(k, row), 0.2f + row * 0.35f, (k - (3 - row) * 0.5f) * 0.42f), V(2.1f - 0.2f * H(k, row + 9), 0.2f + row * 0.35f, (k - (3 - row) * 0.5f) * 0.42f), r, r, 8, Wood, C(0.72f, 0.56f, 0.36f)); }
+                    break;
+                case Kind.Barn: Barn(m); break;
+                case Kind.Pumpkins:
+                    for (int k = 0; k < 11; k++)
+                    {
+                        float r = 0.2f + 0.2f * H(k, 1);
+                        Vector3 p = V((H(k, 2) - 0.5f) * 4.6f, r * 0.72f, (H(k, 3) - 0.5f) * 3f);
+                        m.Ellipsoid(p, V(r, r * 0.78f, r), 9, 5, 1.1f, C(0.88f, 0.38f + 0.12f * H(k, 4), 0.05f));
+                        m.Cylinder(p + V(0f, r * 0.7f, 0f), p + V(0.03f, r * 1.1f, 0f), 0.03f, 0.02f, 4, Green, Green);
+                    }
+                    m.Box(V(0f, 0.35f, 1.9f), V(3.4f, 0.7f, 0.9f), Plank);
+                    break;
+                case Kind.Parasol: Parasol(m, paint); break;
+                case Kind.Kiosk: Kiosk(m, look == 0 ? C(0.10f, 0.46f, 0.52f) : C(0.86f, 0.40f, 0.12f), night); break;
+                case Kind.Lighthouse: Lighthouse(m); break;
+                case Kind.Boat: Boat(m, paint, look); break;
+                case Kind.Jetty:
+                    for (int k = 0; k < 30; k++) m.Box(V(0f, 0f, -8f + k * 1.0f), V(2.2f, 0.12f, 0.88f), k % 3 == 0 ? Plank : C(0.56f, 0.44f, 0.31f));
+                    for (int k = 0; k < 8; k++) for (int s = -1; s <= 1; s += 2) m.Cylinder(V(s * 1.05f, -5f, -7f + k * 4f), V(s * 1.05f, 0.7f, -7f + k * 4f), 0.11f, 0.11f, 6, Wood, Wood);
+                    break;
+                case Kind.Windmill: Windmill(m); break;
+                case Kind.WaterTower: WaterTower(m); break;
+                case Kind.RockArch: RockArch(m); break;
+                case Kind.Hoodoo: Hoodoo(m, look); break;
+                case Kind.Bridge: Bridge(m); break;
+                case Kind.NeonArch: NeonArch(m, look); break;
+                case Kind.Lamp:
+                    // De frente para a pista: o braço avança sobre ela.
+                    m.Cylinder(V(0f, -0.4f, 0f), V(0f, 7f, 0f), 0.10f, 0.06f, 6, Dark, Dark);
+                    m.Cylinder(V(0f, 7f, 0f), V(0f, 7.35f, 2.2f), 0.05f, 0.04f, 5, Dark, Dark);
+                    m.Uv = Glow(night ? 2.6f : 0.05f);
+                    m.Box(V(0f, 7.3f, 2.4f), V(0.3f, 0.09f, 0.8f), C(1f, 0.92f, 0.78f));
+                    m.Uv = Plain;
+                    break;
+                case Kind.Containers:
+                    for (int k = 0; k < 4; k++)
+                    {
+                        Color c = Paints[(look + k * 3) % Paints.Length];
+                        Vector3 p = V(k == 3 ? 0.7f : 0f, k < 2 ? 1.3f : 3.9f, k % 2 == 0 ? -1.27f : 1.27f);
+                        c = C(c.r * 0.62f, c.g * 0.62f, c.b * 0.62f);
+                        m.Box(p, V(12f, 2.56f, 2.42f), c);
+                        for (int r = 0; r < 20; r++) for (int s = -1; s <= 1; s += 2) m.Box(p + V(-5.7f + r * 0.6f, 0f, s * 1.22f), V(0.28f, 2.3f, 0.07f), C(c.r * 0.8f, c.g * 0.8f, c.b * 0.8f));
+                    }
+                    break;
+                case Kind.ParkedCar: ParkedCar(m, look == 3 ? Dark : paint, night); break;
+                case Kind.Bench:
+                    m.Box(V(0f, 0.45f, 0f), V(1.7f, 0.07f, 0.45f), Plank); m.Box(V(0f, 0.75f, -0.24f), V(1.7f, 0.42f, 0.06f), Plank);
+                    for (int s = -1; s <= 1; s += 2) m.Box(V(s * 0.65f, 0.22f, 0f), V(0.07f, 0.44f, 0.42f), Dark);
+                    m.Box(V(1.9f, 0.45f, 0f), V(0.5f, 0.9f, 0.5f), C(0.13f, 0.28f, 0.20f));
+                    break;
+                case Kind.Hologram:
+                    for (int k = 0; k < 7; k++)
+                    {
+                        float r = 6f * Mathf.Sin((k + 0.7f) / 7.6f * Mathf.PI), y = 2f + k * 1.9f;
+                        m.Uv = Glow(1.5f);
+                        for (int s = 0; s < 32; s++) { float a = s * Mathf.PI / 16f, b = a + Mathf.PI / 16f; m.Box((V(Mathf.Sin(a) * r, y, Mathf.Cos(a) * r) + V(Mathf.Sin(b) * r, y, Mathf.Cos(b) * r)) * 0.5f, V(r * 0.2f, 0.12f, 0.12f), V(Mathf.Cos(a + 0.098f), 0f, -Mathf.Sin(a + 0.098f)), Vector3.up, V(Mathf.Sin(a + 0.098f), 0f, Mathf.Cos(a + 0.098f)), Neon[k % 2 == 0 ? 1 : 4]); }
+                        m.Uv = Plain;
+                    }
+                    break;
+                case Kind.SnowFence:
+                    for (int k = 0; k < 4; k++) m.Cylinder(V(-3f + k * 2f, -0.3f, 0f), V(-3f + k * 2f, 1.35f, 0f), 0.04f, 0.04f, 5, Wood, Wood);
+                    for (int k = 0; k < 5; k++) m.Box(V(0f, 0.28f + k * 0.23f, 0.05f), V(6.2f, 0.10f, 0.025f), C(0.92f, 0.36f, 0.05f));
+                    for (int k = 0; k < 13; k++) m.Box(V(-3f + k * 0.5f, 0.74f, 0.055f), V(0.05f, 1.02f, 0.02f), C(0.84f, 0.31f, 0.05f));
+                    break;
+                case Kind.Cone: m.Cylinder(Vector3.zero, V(0f, 0.7f, 0f), 0.2f, 0.03f, 8, C(0.95f, 0.33f, 0.04f), White); break;
+            }
+            return m;
+        }
+
+        // ------------------------------------------------------------ gente
+        static void Person(MeshBuilder m, Vector3 p, float yaw, int seed, bool seated)
+        {
+            float s = Mathf.Sin(yaw), c = Mathf.Cos(yaw), tall = 0.92f + 0.16f * H(seed, 1);
+            Vector3 x = V(c, 0f, -s), z = V(s, 0f, c), y = Vector3.up * tall;
+            Color coat = Paints[(int)(H(seed, 2) * 7.99f)], pants = H(seed, 3) < 0.5f ? C(0.10f, 0.13f, 0.22f) : C(0.20f, 0.18f, 0.16f);
+            float tone = H(seed, 4);
+            Color skin = Color.Lerp(C(0.80f, 0.58f, 0.45f), C(0.30f, 0.18f, 0.12f), tone), hair = H(seed, 5) < 0.3f ? coat : C(0.12f, 0.08f, 0.06f);
+            float hip = seated ? 0.45f : 0.86f;
+            if (seated) { m.Box(p + y * 0.45f + z * 0.22f, V(0.34f, 0.16f, 0.46f), x, Vector3.up, z, pants); m.Box(p + y * 0.2f + z * 0.42f, V(0.32f, 0.44f, 0.14f), x, Vector3.up, z, pants); }
+            else for (int k = -1; k <= 1; k += 2) m.Box(p + y * 0.42f + x * (k * 0.10f), V(0.15f, 0.88f * tall, 0.18f), x, Vector3.up, z, pants);
+            Vector3 a = p + y * hip, b = p + y * (hip + 0.58f);
+            m.Hexahedron(a - x * 0.17f - z * 0.11f, a + x * 0.17f - z * 0.11f, a + x * 0.17f + z * 0.11f, a - x * 0.17f + z * 0.11f, b - x * 0.22f - z * 0.10f, b + x * 0.22f - z * 0.10f, b + x * 0.22f + z * 0.11f, b - x * 0.22f + z * 0.11f, coat);
+            m.Ellipsoid(b + Vector3.up * 0.17f, V(0.105f, 0.14f, 0.12f), 6, 4, 1f, skin);
+            m.Ellipsoid(b + Vector3.up * 0.215f - z * 0.015f, V(0.115f, 0.11f, 0.125f), 6, 3, 1f, hair);
+            for (int k = -1; k <= 1; k += 2)
+            {
+                bool cheer = H(seed, 6 + k) < 0.4f;
+                Vector3 from = b + x * (k * 0.24f) - Vector3.up * 0.06f, to = cheer ? from + x * (k * 0.16f) + Vector3.up * 0.55f + z * 0.1f : from + x * (k * 0.05f) - Vector3.up * 0.5f + z * 0.14f;
+                m.Cylinder(from, to, 0.055f, 0.045f, 4, coat, skin);
+                if (cheer && H(seed, 9) < 0.35f)
+                {
+                    // Bandeirinha.
+                    m.Cylinder(to, to + Vector3.up * 0.7f, 0.012f, 0.012f, 3, White, White);
+                    Vector3 f = to + Vector3.up * 0.68f;
+                    m.Quad(f, f + x * 0.5f, f + x * 0.5f - Vector3.up * 0.32f, f - Vector3.up * 0.32f, coat);
+                    m.Quad(f - Vector3.up * 0.32f, f + x * 0.5f - Vector3.up * 0.32f, f + x * 0.5f, f, coat);
+                }
+            }
+        }
+
+        static void Crowd(MeshBuilder m, int look)
+        {
+            // Grade com faixas de propaganda na frente do público.
+            for (int k = 0; k <= 4; k++) m.Cylinder(V(-4f + k * 2f, -0.4f, 1.5f), V(-4f + k * 2f, 1.08f, 1.5f), 0.03f, 0.03f, 4, Steel, Steel);
+            m.Box(V(0f, 1.05f, 1.5f), V(8f, 0.05f, 0.05f), Steel);
+            Color cloth = Paints[look % Paints.Length];
+            m.Box(V(0f, 0.58f, 1.5f), V(7.9f, 0.74f, 0.04f), cloth);
+            StrokeText.Write(m, Brands[look % Brands.Length], V(0f, 0.58f, 1.53f), Vector3.left, Vector3.up, 0.045f, cloth.r > 0.7f ? Dark : White);
+            for (int k = 0; k < 11; k++) Person(m, V(-3.6f + k * 0.72f + 0.3f * H(k, look), -0.05f, 0.75f - 1.3f * H(k, look + 20)), (H(k, look + 40) - 0.5f) * 0.9f, k + look * 50, false);
+        }
+
+        static void Stand(MeshBuilder m, int look)
+        {
+            const float width = 13f;
+            for (int row = 0; row < 5; row++)
+            {
+                float y = 0.5f + row * 0.55f, z = 2.2f - row * 1.0f;
+                m.Box(V(0f, y, z), V(width, 0.10f, 0.95f), C(0.45f, 0.47f, 0.50f));
+                m.Box(V(0f, y - 0.25f, z + 0.46f), V(width, 0.42f, 0.04f), row % 2 == 0 ? Blue : C(0.06f, 0.18f, 0.46f));
+                for (int k = 0; k < 16; k++) if (H(k + row * 31, look + 60) < 0.72f) Person(m, V(-6f + k * 0.8f, y + 0.02f, z - 0.12f), (H(k, row) - 0.5f) * 0.5f, k + row * 17 + look * 200, true);
+            }
+            // Cobertura.
+            for (int k = 0; k < 4; k++) { float x = -width * 0.5f + 0.2f + k * (width - 0.4f) / 3f; m.Cylinder(V(x, -0.5f, -2.9f), V(x, 5.4f, -2.9f), 0.08f, 0.08f, 6, Steel, Steel); m.Cylinder(V(x, 5.3f, -2.9f), V(x, 5.9f, 1.8f), 0.05f, 0.05f, 4, Steel, Steel); }
+            Color[] stripes = { Paints[look], White };
+            for (int k = 0; k < 13; k++)
+            {
+                float x = -width * 0.5f + k;
+                m.Quad(V(x, 5.45f, -3.2f), V(x, 6.1f, 2.6f), V(x + 1f, 6.1f, 2.6f), V(x + 1f, 5.45f, -3.2f), stripes[k % 2]);
+                m.Quad(V(x + 1f, 5.43f, -3.2f), V(x + 1f, 6.08f, 2.6f), V(x, 6.08f, 2.6f), V(x, 5.43f, -3.2f), stripes[k % 2]);
+                m.Quad(V(x + 1f, 6.1f, 2.6f), V(x + 1f, 5.7f, 2.65f), V(x, 5.7f, 2.65f), V(x, 6.1f, 2.6f), stripes[(k + 1) % 2]);
+            }
+            for (int s = -1; s <= 1; s += 2) m.Box(V(s * width * 0.5f, 1.5f, -0.2f), V(0.08f, 3f, 5.6f), C(0.30f, 0.32f, 0.36f));
+            m.Box(V(0f, 1.6f, -2.95f), V(width, 3.6f, 0.08f), C(0.30f, 0.32f, 0.36f));
+        }
+
+        // ------------------------------------------------------------ apoio e propaganda
+        static void Tent(MeshBuilder m, Color paint, int look)
+        {
+            for (int k = 0; k < 4; k++) m.Cylinder(V(k % 2 * 3.4f - 1.7f, -0.3f, k / 2 * 3.4f - 1.7f), V(k % 2 * 3.4f - 1.7f, 2.35f, k / 2 * 3.4f - 1.7f), 0.035f, 0.035f, 5, Steel, Steel);
+            Vector3 top = V(0f, 3.5f, 0f);
+            for (int k = 0; k < 4; k++)
+            {
+                float a = k * Mathf.PI * 0.5f + Mathf.PI * 0.25f, r = 2.62f;
+                Vector3 p = V(Mathf.Sin(a) * r, 2.35f, Mathf.Cos(a) * r), q = V(Mathf.Sin(a + Mathf.PI * 0.5f) * r, 2.35f, Mathf.Cos(a + Mathf.PI * 0.5f) * r), d = Vector3.down * 0.35f;
+                Vector3 mp = Vector3.Lerp(p, top, 0.55f) + Vector3.down * 0.14f, mq = Vector3.Lerp(q, top, 0.55f) + Vector3.down * 0.14f;
+                Color c = k % 2 == 0 ? paint : White;
+                m.Quad(p, mp, mq, q, c); m.Triangle(mp, top, mq, c);
+                m.Quad(q, mq, mp, p, c); m.Triangle(mq, top, mp, c);
+                m.Quad(p + d, p, q, q + d, c); m.Quad(q + d, q, p, p + d, c);
+            }
+            m.Box(V(0f, 0.78f, -0.4f), V(2.4f, 0.06f, 0.8f), White);
+            m.Box(V(0f, 0.38f, -0.4f), V(2.2f, 0.74f, 0.05f), paint);
+            for (int k = 0; k < 4; k++) m.Cylinder(V(-0.9f + k * 0.55f, 0.02f, 1.1f), V(-0.9f + k * 0.55f, 0.26f, 1.1f), 0.31f, 0.31f, 10, Black, Dark);
+            m.Box(V(1.2f, 0.45f, 0.9f), V(0.7f, 0.9f, 0.5f), Red);
+            Person(m, V(-0.6f, 0f, -1.1f), 0.2f, look * 7 + 3, false);
+            Person(m, V(1.1f, 0f, 0.1f), 2.6f, look * 7 + 4, false);
+        }
+
+        /// <summary>Furgão de apoio, comprido em X.</summary>
+        static void Van(MeshBuilder m, Color body, Color stripe)
+        {
+            Prism(m, new[] { V(-2.5f, 0.45f, 0f), V(-2.5f, 2.35f, 0f), V(1.0f, 2.35f, 0f), V(1.75f, 1.55f, 0f), V(2.45f, 1.25f, 0f), V(2.5f, 0.45f, 0f) }, 0.98f, body);
+            for (int s = -1; s <= 1; s += 2)
+            {
+                m.Facing(V(0.35f, 1.35f, s * 0.995f), V(0.35f, 2.1f, s * 0.995f), V(0.98f, 2.1f, s * 0.995f), V(1.55f, 1.42f, s * 0.995f), V(0f, 0f, s), C(0.05f, 0.07f, 0.09f));
+                m.Box(V(-0.6f, 0.95f, s * 0.99f), V(3.7f, 0.28f, 0.03f), stripe);
+                m.Box(V(0.28f, 1.3f, s * 0.985f), V(0.02f, 1.5f, 0.02f), Dark);
+                for (int k = -1; k <= 1; k += 2) { m.Cylinder(V(k * 1.6f, 0.36f, s * 0.78f), V(k * 1.6f, 0.36f, s * 1.0f), 0.36f, 0.36f, 14, Black, Black); m.Cylinder(V(k * 1.6f, 0.36f, s * 0.99f), V(k * 1.6f, 0.36f, s * 1.015f), 0.2f, 0.18f, 10, Steel, Steel); }
+                m.Box(V(2.47f, 0.95f, s * 0.7f), V(0.08f, 0.2f, 0.34f), C(0.85f, 0.85f, 0.80f));
+                m.Box(V(-2.5f, 1.2f, s * 0.86f), V(0.06f, 0.5f, 0.14f), C(0.60f, 0.04f, 0.03f));
+            }
+            m.Facing(V(1.03f, 2.27f, -0.85f), V(1.03f, 2.27f, 0.85f), V(1.72f, 1.6f, 0.9f), V(1.72f, 1.6f, -0.9f), V(1f, 1f, 0f), C(0.05f, 0.07f, 0.09f));
+            m.Box(V(2.5f, 0.5f, 0f), V(0.12f, 0.24f, 1.9f), Dark);
+            m.Box(V(-0.8f, 2.43f, 0f), V(2.6f, 0.05f, 1.3f), Steel);
+            for (int k = 0; k < 3; k++) m.Cylinder(V(-1.7f + k * 0.72f, 2.46f, 0f), V(-1.7f + k * 0.72f, 2.68f, 0f), 0.32f, 0.32f, 10, Black, Dark);
+        }
+
+        /// <summary>Perfil em XY (sentido horário visto de -Z) extrudado em Z.</summary>
+        static void Prism(MeshBuilder m, Vector3[] p, float half, Color c)
+        {
+            Vector3 o = V(0f, 0f, half), mid = Vector3.zero;
+            foreach (Vector3 q in p) mid += q / p.Length;
+            for (int i = 0; i < p.Length; i++)
+            {
+                Vector3 a = p[i], b = p[(i + 1) % p.Length];
+                m.Facing(a - o, b - o, b + o, a + o, (a + b) * 0.5f - mid, c);
+                m.Facing(mid - o, a - o, b - o, b - o, Vector3.back, c);
+                m.Facing(mid + o, a + o, b + o, b + o, Vector3.forward, c);
+            }
+        }
+
+        static void Board(MeshBuilder m, int look, bool night)
+        {
+            Color back = night ? C(0.04f, 0.04f, 0.07f) : Paints[look % Paints.Length], ink = night ? Neon[look % Neon.Length] : back.r > 0.7f ? Dark : White;
+            for (int s = -1; s <= 1; s += 2) m.Cylinder(V(s * 2.2f, -0.6f, -0.1f), V(s * 2.2f, 3.9f, -0.1f), 0.08f, 0.08f, 6, Steel, Steel);
+            m.Box(V(0f, 2.8f, 0f), V(6.2f, 2.1f, 0.14f), back);
+            for (int k = -1; k <= 1; k += 2) { m.Box(V(0f, 2.8f + k * 1.08f, 0f), V(6.4f, 0.09f, 0.2f), Steel); m.Box(V(k * 3.15f, 2.8f, 0f), V(0.09f, 2.2f, 0.2f), Steel); }
+            if (night) m.Uv = Glow(1.8f);
+            string text = Brands[look];
+            float size = Mathf.Min(0.105f, 5.4f / (text.Length * 8.6f));
+            StrokeText.Write(m, text, V(0f, 2.95f, 0.08f), Vector3.left, Vector3.up, size, ink);
+            for (int k = 0; k < 3; k++) m.Box(V(-1.6f + k * 1.6f, 2.0f, 0.075f), V(1.3f, 0.07f, 0.01f), ink);
+            m.Uv = Plain;
+        }
+
+        static void Flag(MeshBuilder m, Color c)
+        {
+            m.Cylinder(V(0f, -0.3f, 0f), V(0f, 4.1f, 0f), 0.03f, 0.02f, 5, Steel, Steel);
+            Vector3 last = V(0f, 4.1f, 0f), low = V(0f, 1.1f, 0f);
+            for (int k = 1; k <= 6; k++)
+            {
+                float t = k / 6f, bend = Mathf.Sin(t * 3f) * 0.12f;
+                Vector3 a = V(0.85f * t, 4.1f - 0.7f * t * t, bend), b = V(0.85f * t, 1.1f + 0.25f * t, bend);
+                m.Quad(last, a, b, low, k % 3 == 2 ? White : c); m.Quad(low, b, a, last, k % 3 == 2 ? White : c);
+                last = a; low = b;
+            }
+        }
+
+        // ------------------------------------------------------------ campo
+        static void Barn(MeshBuilder m)
+        {
+            Color wall = C(0.47f, 0.12f, 0.08f), trim = White, roof = C(0.26f, 0.25f, 0.27f);
+            Vector3[] p = { V(-4.5f, -0.6f, 0f), V(-4.5f, 4.2f, 0f), V(-3.2f, 6.3f, 0f), V(0f, 7.6f, 0f), V(3.2f, 6.3f, 0f), V(4.5f, 4.2f, 0f), V(4.5f, -0.6f, 0f) };
+            Prism(m, p, 6.5f, wall);
+            for (int k = 1; k < 5; k++)
+            {
+                Vector3 a = p[k], b = p[k + 1], n = Vector3.Cross(b - a, Vector3.forward).normalized * -0.12f, o = V(0f, 0f, 6.9f), e = (b - a).normalized * 0.12f;
+                if (n.y < 0f) n = n * -1f;
+                a += n - e; b += n + e;
+                m.Facing(a - o, b - o, b + o, a + o, n, roof); m.Facing(a - o - n, b - o - n, b + o - n, a + o - n, n * -1f, roof);
+                for (int s = -1; s <= 1; s += 2) m.Facing(a + o * s, b + o * s, b + o * s - n * 1.6f, a + o * s - n * 1.6f, V(0f, 0f, s), trim);
+            }
+            for (int s = -1; s <= 1; s += 2)
+            {
+                float z = s * 6.53f;
+                m.Box(V(0f, 1.7f, z), V(3.6f, 3.4f, 0.08f), C(0.38f, 0.09f, 0.06f));
+                for (int k = -1; k <= 1; k++) m.Box(V(k * 1.8f, 1.7f, z), V(0.16f, 3.5f, 0.12f), trim);
+                m.Box(V(0f, 3.45f, z), V(3.8f, 0.16f, 0.12f), trim);
+                for (int k = -1; k <= 1; k += 2) m.Box(V(k * 0.9f, 1.7f, z), V(0.14f, 3.7f, 0.1f), V(0.9f, 0.43f * k, 0f).normalized, V(-0.43f * k, 0.9f, 0f).normalized, Vector3.forward, trim);
+                m.Box(V(0f, 5.4f, z), V(1.1f, 1.2f, 0.1f), Dark);
+                for (int k = 0; k < 4; k++) m.Box(V(s * 4.52f, 2.4f, -4.5f + k * 3f), V(0.08f, 1f, 0.9f), Dark);
+            }
+            m.Cylinder(V(6.6f, -0.6f, 2f), V(6.6f, 9f, 2f), 1.7f, 1.7f, 16, C(0.66f, 0.67f, 0.68f), Steel);
+            m.Ellipsoid(V(6.6f, 9f, 2f), V(1.72f, 1.2f, 1.72f), 16, 6, 1f, C(0.70f, 0.72f, 0.74f));
+        }
+
+        static void Windmill(MeshBuilder m)
+        {
+            for (int k = 0; k < 4; k++)
+            {
+                float x = k % 2 * 2 - 1, z = k / 2 * 2 - 1;
+                m.Cylinder(V(x * 0.95f, -0.5f, z * 0.95f), V(x * 0.12f, 8f, z * 0.12f), 0.05f, 0.04f, 4, Steel, Steel);
+            }
+            for (int r = 1; r < 5; r++)
+            {
+                float y = r * 1.6f, w = 0.95f - 0.83f * (y + 0.5f) / 8.5f;
+                Vector3[] q = { V(-w, y, -w), V(w, y, -w), V(w, y, w), V(-w, y, w) };
+                for (int k = 0; k < 4; k++) m.Cylinder(q[k], q[(k + 1) % 4], 0.025f, 0.025f, 3, Steel, Steel);
+            }
+            Vector3 hub = V(0f, 8.15f, 0.35f);
+            for (int k = 0; k < 16; k++)
+            {
+                float a = k * Mathf.PI / 8f;
+                Vector3 d = V(Mathf.Sin(a), Mathf.Cos(a), 0f), s = V(d.y, -d.x, 0.35f) * 0.17f;
+                m.Quad(hub + d * 0.35f - s * 0.5f, hub + d * 1.5f - s, hub + d * 1.5f + s, hub + d * 0.35f + s * 0.5f, k % 4 == 0 ? Red : White);
+                m.Quad(hub + d * 0.35f + s * 0.5f, hub + d * 1.5f + s, hub + d * 1.5f - s, hub + d * 0.35f - s * 0.5f, C(0.6f, 0.6f, 0.6f));
+            }
+            m.Cylinder(hub - V(0f, 0f, 0.4f), hub + V(0f, 0f, 0.1f), 0.12f, 0.1f, 6, Dark, Dark);
+            m.Box(V(0f, 8.15f, -1.3f), V(0.04f, 0.8f, 1.2f), Red);
+            m.Cylinder(V(0f, 8.15f, 0f), V(0f, 8.15f, -1f), 0.03f, 0.03f, 4, Steel, Steel);
+            m.Cylinder(V(2.4f, -0.4f, 0f), V(2.4f, 0.6f, 0f), 1.1f, 1.1f, 14, C(0.45f, 0.44f, 0.42f), C(0.14f, 0.24f, 0.28f));
+        }
+
+        static void WaterTower(MeshBuilder m)
+        {
+            for (int k = 0; k < 4; k++) m.Cylinder(V((k % 2 * 2 - 1) * 1.6f, -0.6f, (k / 2 * 2 - 1) * 1.6f), V((k % 2 * 2 - 1) * 1.25f, 5.6f, (k / 2 * 2 - 1) * 1.25f), 0.12f, 0.10f, 5, Wood, Wood);
+            for (int k = 0; k < 4; k++)
+            {
+                float a = k * Mathf.PI * 0.5f;
+                Vector3 n = V(Mathf.Sin(a), 0f, Mathf.Cos(a)), x = V(n.z, 0f, -n.x);
+                m.Cylinder(n * 1.5f - x * 1.5f + Vector3.up * 0.8f, n * 1.35f + x * 1.35f + Vector3.up * 4.8f, 0.05f, 0.05f, 4, Wood, Wood);
+                m.Cylinder(n * 1.5f + x * 1.5f + Vector3.up * 0.8f, n * 1.35f - x * 1.35f + Vector3.up * 4.8f, 0.05f, 0.05f, 4, Wood, Wood);
+            }
+            m.Box(V(0f, 5.65f, 0f), V(3.6f, 0.14f, 3.6f), Plank);
+            for (int k = 0; k < 18; k++)
+            {
+                float a = k * Mathf.PI / 9f;
+                m.Box(V(Mathf.Sin(a) * 1.62f, 7.2f, Mathf.Cos(a) * 1.62f), V(0.57f, 3f, 0.1f), V(Mathf.Cos(a), 0f, -Mathf.Sin(a)), Vector3.up, V(Mathf.Sin(a), 0f, Mathf.Cos(a)), k % 3 == 0 ? Wood : k % 3 == 1 ? Plank : C(0.43f, 0.30f, 0.19f));
+            }
+            for (int k = 0; k < 3; k++) m.Cylinder(V(0f, 6.1f + k * 1.1f, 0f), V(0f, 6.18f + k * 1.1f, 0f), 1.71f, 1.71f, 18, Dark, Dark);
+            m.Cylinder(V(0f, 8.7f, 0f), V(0f, 9.9f, 0f), 1.95f, 0.05f, 18, C(0.33f, 0.20f, 0.14f), Wood);
+            m.Cylinder(V(0f, 5.6f, 0f), V(0f, 0.2f, 0f), 0.09f, 0.09f, 6, Steel, Steel);
+        }
+
+        // ------------------------------------------------------------ litoral
+        static void Parasol(MeshBuilder m, Color c)
+        {
+            m.Cylinder(V(0f, -0.4f, 0f), V(0.12f, 2.35f, 0f), 0.03f, 0.03f, 5, White, White);
+            Vector3 top = V(0.13f, 2.5f, 0f);
+            for (int k = 0; k < 10; k++)
+            {
+                float a = k * Mathf.PI / 5f, b = a + Mathf.PI / 5f;
+                Vector3 p = V(Mathf.Sin(a) * 1.45f + 0.1f, 2.0f, Mathf.Cos(a) * 1.45f), q = V(Mathf.Sin(b) * 1.45f + 0.1f, 2.0f, Mathf.Cos(b) * 1.45f), d = Vector3.down * 0.16f;
+                Color k0 = k % 2 == 0 ? c : White;
+                m.Triangle(top, p, q, k0); m.Triangle(top, q, p, C(k0.r * 0.7f, k0.g * 0.7f, k0.b * 0.7f));
+                m.Quad(p + d, p, q, q + d, k0); m.Quad(q + d, q, p, p + d, k0);
+            }
+            for (int s = -1; s <= 1; s += 2)
+            {
+                m.Box(V(s * 1.0f, 0.32f, 0.2f), V(0.62f, 0.06f, 1.35f), White);
+                m.Box(V(s * 1.0f, 0.55f, -0.70f), V(0.62f, 0.06f, 0.75f), Vector3.right, V(0f, 0.8f, 0.6f), V(0f, -0.6f, 0.8f), White);
+                m.Box(V(s * 1.0f, 0.36f, 0.2f), V(0.56f, 0.03f, 1.3f), c);
+                for (int k = 0; k < 4; k++) m.Box(V(s * 1.0f + (k % 2 - 0.5f) * 0.5f, 0.15f, k / 2 * 1.1f - 0.35f), V(0.05f, 0.34f, 0.05f), White);
+            }
+            m.Ellipsoid(V(0.5f, 0.2f, 1.5f), V(0.2f, 0.2f, 0.2f), 8, 5, 1f, c);
+        }
+
+        static void Kiosk(MeshBuilder m, Color c, bool night)
+        {
+            m.Box(V(0f, 0.1f, 0f), V(5.6f, 0.3f, 4.6f), Plank);
+            m.Box(V(0f, 0.75f, 0f), V(4.2f, 1.1f, 3.2f), c);
+            for (int k = 0; k < 9; k++) m.Box(V(-1.9f + k * 0.475f, 0.75f, 1.62f), V(0.05f, 1.1f, 0.03f), White);
+            m.Box(V(0f, 1.36f, 0.1f), V(4.6f, 0.09f, 3.8f), Plank);
+            m.Box(V(0f, 2.0f, -1.5f), V(4.2f, 1.6f, 0.14f), c);
+            for (int k = 0; k < 4; k++) m.Cylinder(V((k % 2 * 2 - 1) * 2f, 0.2f, (k / 2 * 2 - 1) * 1.5f), V((k % 2 * 2 - 1) * 2f, 2.9f, (k / 2 * 2 - 1) * 1.5f), 0.07f, 0.07f, 6, Wood, Wood);
+            // Telhado de palha em camadas.
+            for (int k = 0; k < 4; k++) m.Cylinder(V(0f, 2.7f + k * 0.42f, 0f), V(0f, 3.3f + k * 0.42f, 0f), 3.5f - k * 0.85f, 2.35f - k * 0.75f, 14, k % 2 == 0 ? Straw : C(0.66f, 0.50f, 0.25f), Straw);
+            for (int k = 0; k < 7; k++) m.Cylinder(V(-1.7f + k * 0.55f, 1.4f, -1.3f), V(-1.7f + k * 0.55f, 1.75f, -1.3f), 0.06f, 0.03f, 5, Paints[k % 8], White);
+            if (night) m.Uv = Glow(1.2f);
+            m.Box(V(0f, 2.55f, 1.9f), V(2.4f, 0.55f, 0.06f), White);
+            StrokeText.Write(m, "BAR", V(0f, 2.55f, 1.94f), Vector3.left, Vector3.up, 0.04f, c);
+            m.Uv = Plain;
+            for (int k = 0; k < 4; k++) { float x = -1.5f + k; m.Cylinder(V(x, 0.2f, 2.35f), V(x, 0.95f, 2.35f), 0.03f, 0.03f, 4, Steel, Steel); m.Cylinder(V(x, 0.95f, 2.35f), V(x, 1.02f, 2.35f), 0.2f, 0.2f, 8, Red, Red); }
+            Person(m, V(0.4f, 0.2f, -0.6f), 0.1f, 91, false);
+            Person(m, V(-1.4f, 0.2f, 2.9f), 3f, 92, false);
+        }
+
+        static void Lighthouse(MeshBuilder m)
+        {
+            for (int k = 0; k < 14; k++)
+            {
+                float a = k * 2.4f, r = k < 5 ? 2f : 5.2f;
+                m.Append(Vegetation.Rock(k % 6, true), V(Mathf.Sin(a) * r, 0.2f, Mathf.Cos(a) * r), a, V(2.6f, 1.9f + H(k, 5), 2.4f), 1f);
+            }
+            for (int i = 0; i < m.Uvs.Count; i++) m.Uvs[i] = Plain;
+            m.Cylinder(V(0f, 1f, 0f), V(0f, 3.2f, 0f), 4f, 3.8f, 20, Concrete, Concrete);
+            for (int k = 0; k < 6; k++) { float y = 3.2f + k * 2.6f, r = 2.3f - k * 0.15f; m.Cylinder(V(0f, y, 0f), V(0f, y + 2.6f, 0f), r, r - 0.15f, 20, k % 2 == 0 ? White : Red, White); }
+            m.Cylinder(V(0f, 18.8f, 0f), V(0f, 19.1f, 0f), 2.3f, 2.3f, 20, Dark, Dark);
+            for (int k = 0; k < 14; k++) { float a = k * Mathf.PI / 7f; m.Cylinder(V(Mathf.Sin(a) * 2.2f, 19.1f, Mathf.Cos(a) * 2.2f), V(Mathf.Sin(a) * 2.2f, 20f, Mathf.Cos(a) * 2.2f), 0.03f, 0.03f, 3, Dark, Dark); }
+            m.Uv = Glow(1.6f);
+            m.Cylinder(V(0f, 19.1f, 0f), V(0f, 21.1f, 0f), 1.15f, 1.15f, 14, C(1f, 0.88f, 0.55f), White);
+            m.Uv = Plain;
+            m.Cylinder(V(0f, 21.1f, 0f), V(0f, 22.6f, 0f), 1.7f, 0.1f, 14, Red, Red);
+            m.Box(V(0f, 4.2f, 2.2f), V(1f, 2f, 0.3f), Wood);
+        }
+
+        static void Boat(MeshBuilder m, Color c, int look)
+        {
+            // Casco por seções da popa à proa.
+            float[] z = { -3f, -1.5f, 0.5f, 2.3f, 3.6f }, w = { 0.95f, 1.2f, 1.2f, 0.75f, 0.04f }, y = { 1.0f, 1.0f, 1.05f, 1.2f, 1.4f };
+            for (int i = 0; i < 4; i++)
+                for (int s = -1; s <= 1; s += 2)
+                {
+                    m.Facing(V(s * w[i], y[i], z[i]), V(s * w[i + 1], y[i + 1], z[i + 1]), V(s * w[i + 1] * 0.55f, 0f, z[i + 1] * 0.93f), V(s * w[i] * 0.55f, 0f, z[i] * 0.93f), V(s, -0.2f, 0.2f), White);
+                    m.Facing(V(s * w[i] * 1.02f, y[i], z[i]), V(s * w[i + 1] * 1.02f, y[i + 1], z[i + 1]), V(s * w[i + 1] * 0.98f, y[i + 1] - 0.22f, z[i + 1]), V(s * w[i] * 0.98f, y[i] - 0.22f, z[i]), V(s, 0f, 0.2f), c);
+                    m.Facing(V(0f, y[i] - 0.06f, z[i]), V(0f, y[i + 1] - 0.06f, z[i + 1]), V(s * w[i + 1], y[i + 1] - 0.03f, z[i + 1]), V(s * w[i], y[i] - 0.03f, z[i]), Vector3.up, Plank);
+                }
+            m.Facing(V(-w[0], y[0], z[0]), V(w[0], y[0], z[0]), V(w[0] * 0.55f, 0f, z[0] * 0.93f), V(-w[0] * 0.55f, 0f, z[0] * 0.93f), Vector3.back, White);
+            if (look % 2 == 0)
+            {
+                m.Cylinder(V(0f, 1f, 0.6f), V(0f, 8.6f, 0.6f), 0.06f, 0.04f, 5, White, White);
+                m.Cylinder(V(0f, 1.8f, 0.6f), V(0f, 1.8f, -2.8f), 0.05f, 0.04f, 5, White, White);
+                for (int k = 0; k < 5; k++)
+                {
+                    float a = k / 5f, b = (k + 1) / 5f, b0 = Mathf.Sin(a * 3f) * 0.35f, b1 = Mathf.Sin(b * 3f) * 0.35f;
+                    Vector3 p = V(b0, 1.9f + 6.4f * a, 0.5f - 3.2f * (1f - a)), q = V(b1, 1.9f + 6.4f * b, 0.5f - 3.2f * (1f - b)), e = V(0f, 1.9f + 6.4f * a, 0.55f), f = V(0f, 1.9f + 6.4f * b, 0.55f);
+                    m.Quad(p, q, f, e, k == 3 ? c : White); m.Quad(e, f, q, p, k == 3 ? c : White);
+                }
+                m.Triangle(V(0f, 7.4f, 0.65f), V(0.2f, 1.7f, 1f), V(0f, 1.7f, 3.4f), White); m.Triangle(V(0f, 1.7f, 3.4f), V(0.2f, 1.7f, 1f), V(0f, 7.4f, 0.65f), White);
+            }
+            else
+            {
+                m.Box(V(0f, 1.55f, -0.3f), V(1.5f, 1.1f, 1.7f), White);
+                m.Box(V(0f, 1.75f, -0.3f), V(1.54f, 0.45f, 1.74f), C(0.06f, 0.09f, 0.12f));
+                m.Box(V(0f, 2.16f, -0.35f), V(1.8f, 0.1f, 2.2f), c);
+                m.Cylinder(V(0f, 2.2f, -0.6f), V(0f, 3.4f, -0.6f), 0.03f, 0.02f, 4, Steel, Steel);
+            }
+        }
+
+        // ------------------------------------------------------------ cânion
+        static readonly Color[] Layers = { C(0.66f, 0.34f, 0.20f), C(0.73f, 0.41f, 0.25f), C(0.60f, 0.29f, 0.17f), C(0.70f, 0.37f, 0.22f), C(0.77f, 0.47f, 0.30f) };
+
+        /// <summary>Coluna de pedra em camadas, com um bloco mais largo no topo.</summary>
+        static void Hoodoo(MeshBuilder m, int look)
+        {
+            int rings = 16, sides = 12;
+            float tall = 6.5f + 3.5f * H(look, 1);
+            Vector3 last = Vector3.zero;
+            for (int r = 0; r < rings; r++)
+            {
+                float t = r / (float)rings, t1 = (r + 1f) / rings;
+                Color c = Layers[(r / 2 + look) % 5];
+                for (int s = 0; s < sides; s++)
+                {
+                    float a = s * 2f * Mathf.PI / sides, b = (s + 1) * 2f * Mathf.PI / sides;
+                    m.Facing(Column(a, t, tall, look, s), Column(b, t, tall, look, (s + 1) % sides), Column(b, t1, tall, look, (s + 1) % sides), Column(a, t1, tall, look, s), V(Mathf.Sin(a), 0f, Mathf.Cos(a)), c);
+                    if (r == rings - 1) m.Facing(V(0f, tall + 0.4f, 0f), Column(a, 1f, tall, look, s), Column(b, 1f, tall, look, (s + 1) % sides), Column(b, 1f, tall, look, (s + 1) % sides), Vector3.up, c);
+                }
+            }
+        }
+
+        static Vector3 Column(float a, float t, float tall, int look, int s)
+        {
+            float r = 2.3f - 1.0f * Noise.SmoothStep(0f, 0.75f, t) + 0.55f * Noise.SmoothStep(0.74f, 0.84f, t) - 0.75f * Noise.SmoothStep(0.88f, 1f, t);
+            r *= 0.72f + 0.42f * H(s / 2 + look * 13, 7) + 0.20f * H(s + look * 13, (int)(t * 16f + 0.5f)) + 0.10f * Mathf.Sin(t * 19f + look);
+            return V(Mathf.Sin(a) * r, t * tall - 0.8f, Mathf.Cos(a) * r);
+        }
+
+        /// <summary>Arco natural por cima da pista: vão de 20 m por 9 m de altura.</summary>
+        static void RockArch(MeshBuilder m)
+        {
+            const int parts = 40, sides = 16;
+            for (int i = 0; i < parts; i++)
+                for (int s = 0; s < sides; s++)
+                    m.Facing(Arch(i, s, parts, sides), Arch(i + 1, s, parts, sides), Arch(i + 1, s + 1, parts, sides), Arch(i, s + 1, parts, sides),
+                             Arch(i, s, parts, sides) + Arch(i + 1, s + 1, parts, sides) - (ArchCenter(i, parts) + ArchCenter(i + 1, parts)), Layers[((int)((Arch(i, s, parts, sides).y + 40f) / 1.5f)) % 5]);
+        }
+
+        static Vector3 ArchCenter(int i, int parts)
+        {
+            float a = (i / (float)parts * 1.16f - 0.08f) * Mathf.PI;
+            return V(-Mathf.Cos(a) * 13.4f, Mathf.Sin(a) * 11.6f - 0.4f, 1.2f * Mathf.Sin(a * 2f));
+        }
+
+        static Vector3 Arch(int i, int s, int parts, int sides)
+        {
+            Vector3 c = ArchCenter(i, parts), along = (ArchCenter(i + 1, parts) - ArchCenter(i - 1, parts)).normalized, side = Vector3.forward, up = Vector3.Cross(along, side);
+            s %= sides;
+            float a = s * 2f * Mathf.PI / sides, t = Mathf.Abs(i / (float)parts - 0.5f) * 2f, r = 2.1f + 1.5f * t * t;
+            r *= 1f + 0.20f * Noise.Smooth(i * 0.42f, s * 0.9f) + 0.13f * Noise.Smooth(i * 1.1f + 9f, s * 1.7f);
+            // Por dentro a pedra não entra no vão da pista.
+            Vector3 p = c + side * (Mathf.Sin(a) * r * 1.5f) + up * (Mathf.Cos(a) * r);
+            if (Mathf.Abs(p.x) < 9.7f && p.y < 7.2f) p.x = Mathf.Sign(c.x) * 9.7f;
+            return p;
+        }
+
+        // ------------------------------------------------------------ bosque
+        /// <summary>Ponte coberta de madeira: a pista passa por dentro.</summary>
+        static void Bridge(MeshBuilder m)
+        {
+            const float half = 15f, wall = 8.8f;
+            Color red = C(0.45f, 0.13f, 0.09f), roof = C(0.23f, 0.16f, 0.13f);
+            for (int s = -1; s <= 1; s += 2)
+            {
+                m.Box(V(s * wall, 0.4f, 0f), V(0.3f, 2.4f, half * 2f), red);
+                m.Box(V(s * wall, 5.2f, 0f), V(0.3f, 1.2f, half * 2f), red);
+                m.Box(V(s * wall, 1.65f, 0f), V(0.42f, 0.16f, half * 2f), White);
+                for (int k = 0; k <= 10; k++) m.Box(V(s * wall, 2.6f, -half + k * 3f), V(0.36f, 6.2f, 0.32f), k % 10 == 0 ? White : Wood);
+                for (int k = 0; k < 10; k++)
+                {
+                    Vector3 d = V(0f, 3.0f, k % 2 == 0 ? 3f : -3f).normalized;
+                    m.Box(V(s * (wall - 0.05f), 3.15f, -half + 1.5f + k * 3f), V(0.16f, 4.2f, 0.2f), Vector3.right, d, Vector3.Cross(Vector3.right, d), Wood);
+                }
+                // Telhado de duas águas, com tábuas de tons diferentes.
+                for (int k = 0; k < 16; k++)
+                {
+                    float z = -half - 0.8f + k * 1.975f;
+                    float tone = 0.85f + 0.35f * H(k, s + 5);
+                    Color c = C(roof.r * tone, roof.g * tone, roof.b * tone);
+                    m.Facing(V(s * 9.7f, 5.4f, z), V(0f, 8.9f, z), V(0f, 8.9f, z + 1.95f), V(s * 9.7f, 5.4f, z + 1.95f), V(s, 2f, 0f), c);
+                    m.Facing(V(s * 9.7f, 5.3f, z), V(0f, 8.8f, z), V(0f, 8.8f, z + 1.95f), V(s * 9.7f, 5.3f, z + 1.95f), V(-s, -2f, 0f), Wood);
+                }
+                // Frontão branco nas duas bocas, com o nome.
+                float e = s * half;
+                m.Facing(V(-8.9f, 5.7f, e), V(8.9f, 5.7f, e), V(0f, 8.75f, e), V(0f, 8.75f, e), V(0f, 0f, s), red);
+                m.Facing(V(-8.9f, 5.7f, e - s * 0.2f), V(8.9f, 5.7f, e - s * 0.2f), V(0f, 8.75f, e - s * 0.2f), V(0f, 8.75f, e - s * 0.2f), V(0f, 0f, -s), Wood);
+                m.Box(V(0f, 5.65f, e), V(17.9f, 0.4f, 0.34f), White);
+                StrokeText.Write(m, "PONTE VELHA", V(0f, 6.75f, e + s * 0.04f), Vector3.left * s, Vector3.up, 0.075f, White);
+                // Lanternas.
+                for (int k = 0; k < 2; k++) { m.Uv = Glow(1.6f); m.Box(V((k * 2 - 1) * 7.8f, 4.6f, e), V(0.26f, 0.36f, 0.26f), C(1f, 0.72f, 0.32f)); m.Uv = Plain; }
+            }
+            for (int k = 0; k <= 5; k++) { m.Box(V(0f, 5.75f, -half + k * 6f), V(17.6f, 0.3f, 0.3f), Wood); m.Box(V(0f, 7.2f, -half + k * 6f), V(0.24f, 2.9f, 0.24f), Wood); }
+        }
+
+        // ------------------------------------------------------------ noite
+        /// <summary>Túnel de cinco arcos de luz por cima da pista.</summary>
+        static void NeonArch(MeshBuilder m, int look)
+        {
+            for (int k = -2; k <= 2; k++)
+            {
+                Color c = Neon[(look * 2 + (k + 2) % 2) % Neon.Length];
+                float z = k * 5f;
+                Vector3 last = V(-9.4f, -0.5f, z);
+                for (int i = 1; i <= 14; i++)
+                {
+                    float a = i / 14f * Mathf.PI;
+                    Vector3 p = V(-Mathf.Cos(a) * 9.4f, Mathf.Pow(Mathf.Sin(a), 0.62f) * 8.2f - (i == 14 ? 0.5f : 0f), z);
+                    m.Cylinder(last, p, 0.2f, 0.2f, 6, Dark, Dark);
+                    m.Uv = Glow(2.4f);
+                    Vector3 inward = (V(0f, 3f, z) - (last + p) * 0.5f).normalized;
+                    m.Box((last + p) * 0.5f + inward * 0.2f, V((p - last).magnitude * 1.02f, 0.10f, 0.16f), (p - last).normalized, inward, Vector3.forward, c);
+                    m.Uv = Plain;
+                    last = p;
+                }
+            }
+        }
+
+        static void ParkedCar(MeshBuilder m, Color c, bool night)
+        {
+            // Perfil lateral em (z, y); a largura fecha na capota.
+            float[] z = { -2.1f, -2.05f, -1.45f, -0.95f, 0.35f, 1.0f, 2.0f, 2.12f }, y = { 0.62f, 0.90f, 0.95f, 1.40f, 1.42f, 0.95f, 0.80f, 0.55f }, w = { 0.80f, 0.82f, 0.84f, 0.62f, 0.62f, 0.84f, 0.80f, 0.76f };
+            Color glass = C(0.05f, 0.06f, 0.08f);
+            for (int i = 0; i < 7; i++)
+            {
+                bool window = i == 2 || i == 4;
+                m.Facing(V(-w[i], y[i], z[i]), V(w[i], y[i], z[i]), V(w[i + 1], y[i + 1], z[i + 1]), V(-w[i + 1], y[i + 1], z[i + 1]), V(0f, 1f, i < 2 ? -0.6f : i > 5 ? 1.5f : 0f), window ? glass : c);
+                for (int s = -1; s <= 1; s += 2)
+                    m.Facing(V(s * w[i], y[i], z[i]), V(s * w[i + 1], y[i + 1], z[i + 1]), V(s * 0.86f, Mathf.Min(y[i + 1], 0.92f), z[i + 1]), V(s * 0.86f, Mathf.Min(y[i], 0.92f), z[i]), V(s, 0.2f, 0f), i >= 2 && i <= 4 ? glass : c);
+            }
+            for (int s = -1; s <= 1; s += 2)
+            {
+                m.Facing(V(s * 0.86f, 0.92f, -2.05f), V(s * 0.86f, 0.92f, 1.0f), V(s * 0.86f, 0.80f, 2.1f), V(s * 0.86f, 0.25f, 2.1f), V(s, 0f, 0f), c);
+                m.Facing(V(s * 0.86f, 0.92f, -2.05f), V(s * 0.86f, 0.25f, 2.1f), V(s * 0.86f, 0.25f, -2.1f), V(s * 0.86f, 0.25f, -2.1f), V(s, 0f, 0f), c);
+                m.Box(V(s * 0.865f, 0.58f, -0.1f), V(0.02f, 0.62f, 0.02f), Dark);
+                for (int k = -1; k <= 1; k += 2) { m.Cylinder(V(s * 0.66f, 0.31f, k * 1.32f), V(s * 0.885f, 0.31f, k * 1.32f), 0.32f, 0.32f, 14, Black, Black); m.Cylinder(V(s * 0.88f, 0.31f, k * 1.32f), V(s * 0.895f, 0.31f, k * 1.32f), 0.2f, 0.19f, 9, Steel, Steel); }
+                m.Box(V(s * 0.6f, 0.66f, 2.1f), V(0.34f, 0.15f, 0.06f), White);
+                if (night) m.Uv = Glow(0.5f);
+                m.Box(V(s * 0.62f, 0.74f, -2.09f), V(0.34f, 0.14f, 0.06f), C(0.62f, 0.03f, 0.03f));
+                m.Uv = Plain;
+                m.Box(V(s * 0.95f, 0.98f, 0.62f), V(0.16f, 0.12f, 0.1f), c);
+            }
+            for (int s = -1; s <= 1; s += 2) m.Box(V(0f, 0.42f, s * 2.1f), V(1.7f, 0.36f, 0.1f), C(c.r * 0.8f, c.g * 0.8f, c.b * 0.8f));
+        }
+
+        /// <summary>Letreiro de um prédio: qual parede dá para a rua, cor e texto. Falso quando ele não tem.</summary>
+        static bool Sign(WorldTiles.Building b, out Vector3 outward, out Vector3 foot, out Color color, out string text)
+        {
+            color = Neon[(int)(H(b.Seed, 502) * 5.99f)];
+            text = Signs[(int)(H(b.Seed, 503) * 11.99f)];
+            // O quarteirão tem quatro lotes por lado: a posição diz para que rua ele olha.
+            int k = b.Seed % 64, u = k % 4, v = k / 4;
+            outward = u == 0 ? Vector3.left : u == 3 ? Vector3.right : v == 0 ? Vector3.back : Vector3.forward;
+            foot = V(b.Center.x, b.Center.y - b.Size.y * 0.5f, b.Center.z) + Vector3.Scale(outward, b.Size) * 0.5f;
+            return H(b.Seed, 501) < 0.72f && b.Size.y > 9f;
+        }
+
+        static void TowerLights(MeshBuilder m, WorldTiles.Building b)
+        {
+            Vector3 outward, foot, lo = b.Center - b.Size * 0.5f, hi = b.Center + b.Size * 0.5f;
+            Color color;
+            string text;
+            Color second = Neon[(int)(H(b.Seed, 505) * 5.99f)];
+            if (Sign(b, out outward, out foot, out color, out text))
+            {
+                Vector3 along = V(outward.z, 0f, -outward.x);
+                float shift = (H(b.Seed, 504) - 0.5f) * 8f, size = 0.16f, pitch = 1.95f, tall = text.Length * pitch + 0.6f, base0 = 4.4f + 2f * H(b.Seed, 506);
+                if (base0 + tall > b.Size.y - 0.5f) tall = 0f;
+                if (tall > 0f)
+                {
+                    // Placa vertical, de lado para a rua: lê-se dos dois sentidos.
+                    Vector3 c = foot + along * shift + outward * 1.35f + Vector3.up * (base0 + tall * 0.5f);
+                    m.Uv = Plain;
+                    m.Box(c, V(0.24f, tall, 2.0f), along, Vector3.up, outward, C(0.05f, 0.05f, 0.08f));
+                    for (int e = -1; e <= 1; e += 2) m.Box(c + Vector3.up * (e * tall * 0.38f) - outward * 1.15f, V(0.1f, 0.1f, 0.5f), along, Vector3.up, outward, Dark);
+                    m.Uv = Glow(2.3f);
+                    for (int s = -1; s <= 1; s += 2)
+                    {
+                        for (int k = 0; k < text.Length; k++) StrokeText.Write(m, text.Substring(k, 1), c + along * (s * 0.135f) + Vector3.up * (tall * 0.5f - 1.25f - k * pitch), outward * -s, Vector3.up, size, color);
+                        for (int e = -1; e <= 1; e += 2) m.Box(c + along * (s * 0.12f) + outward * (e * 0.95f), V(0.05f, tall, 0.05f), along, Vector3.up, outward, second);
+                    }
+                }
+                // Marquise acesa sobre a calçada.
+                m.Uv = Glow(1.7f);
+                m.Box(foot + outward * 0.35f + Vector3.up * 3.35f, V(Mathf.Abs(Vector3.Dot(along, b.Size)) * 0.86f, 0.16f, 0.12f), along, Vector3.up, outward, second);
+            }
+            if (b.Size.y > 34f)
+            {
+                // Torres altas: coroa e arestas de luz.
+                m.Uv = Glow(1.5f);
+                float y = hi.y + 0.1f;
+                m.Box(V(b.Center.x, y, lo.z), V(b.Size.x, 0.25f, 0.25f), second); m.Box(V(b.Center.x, y, hi.z), V(b.Size.x, 0.25f, 0.25f), second);
+                m.Box(V(lo.x, y, b.Center.z), V(0.25f, 0.25f, b.Size.z), second); m.Box(V(hi.x, y, b.Center.z), V(0.25f, 0.25f, b.Size.z), second);
+                if (H(b.Seed, 507) < 0.5f)
+                    for (int k = 0; k < 4; k++) m.Box(V(k % 2 == 0 ? lo.x : hi.x, b.Center.y + 2f, k / 2 == 0 ? lo.z : hi.z), V(0.2f, b.Size.y - 4f, 0.2f), color);
+                m.Uv = Plain;
+                m.Cylinder(V(b.Center.x, hi.y, b.Center.z), V(b.Center.x, hi.y + 9f, b.Center.z), 0.12f, 0.04f, 4, Steel, Steel);
+                m.Uv = Glow(2.5f);
+                m.Box(V(b.Center.x, hi.y + 9f, b.Center.z), Vector3.one * 0.4f, C(1f, 0.08f, 0.05f));
+            }
+            m.Uv = Plain;
+        }
+
+        /// <summary>Luzes que iluminam o chão à noite, além dos postes da cidade.</summary>
+        public static IEnumerable<Lamp> Lamps(WorldTiles w)
+        {
+            foreach (WorldTiles.Tile t in w.Tiles)
+            {
+                foreach (Item o in t.Items)
+                {
+                    Vector3 front = V(Mathf.Sin(o.Yaw), 0f, Mathf.Cos(o.Yaw));
+                    if (o.Kind == Kind.Lamp) yield return new Lamp { Position = o.Position + front * 3f, Color = C(1f, 0.86f, 0.66f), Radius = 21f, Power = 1.1f };
+                    else if (o.Kind == Kind.Board) yield return new Lamp { Position = o.Position + front * 3f, Color = Neon[Looks(o.Kind, o.Variant) % Neon.Length], Radius = 11f, Power = 0.9f };
+                    else if (o.Kind == Kind.Hologram) yield return new Lamp { Position = o.Position, Color = Neon[4], Radius = 32f, Power = 1f };
+                    else if (o.Kind == Kind.NeonArch)
+                        for (int k = -2; k <= 2; k++) yield return new Lamp { Position = o.Position + front * (k * 5f), Color = Neon[(Looks(o.Kind, o.Variant) * 2 + (k + 2) % 2) % Neon.Length], Radius = 12f, Power = 0.8f };
+                }
+                foreach (WorldTiles.Building b in t.Buildings)
+                {
+                    Vector3 outward, foot;
+                    Color color;
+                    string text;
+                    if (!b.House && Sign(b, out outward, out foot, out color, out text)) yield return new Lamp { Position = foot + outward * 3.5f, Color = color, Radius = 17f, Power = 1.15f };
+                }
+            }
+        }
+
+        // ------------------------------------------------------------ ao longo da estrada
+        /// <summary>Guard-rail, cerca ou mureta, e a linha de postes com fios, entre duas distâncias da pista.</summary>
+        public static void Roadside(WorldTiles w, float from, float to, MeshBuilder m, List<Solid> solids)
+        {
+            TrackLayout t = w.Track;
+            MapInfo map = w.Map;
+            m.Uv = Plain;
+            const float step = 4f;
+            float edge = TrackLayout.RoadHalfWidth + 3.15f, floor = t.RoadProfile(edge);
+            if (map.Rail != Rail.None)
+                for (float d = Mathf.Ceil(from / step) * step; d < to; d += step)
+                    for (int side = -1; side <= 1; side += 2)
+                    {
+                        if (!Railed(t, d, side)) continue;
+                        RoadPath.Sample a = t.At(d), b = t.At(d + step);
+                        Vector3 p = a.Position + a.Right * (side * edge) + Vector3.up * floor, q = b.Position + b.Right * (side * edge) + Vector3.up * floor, along = (q - p).normalized, inward = a.Right * -side, mid = (p + q) * 0.5f;
+                        float length = (q - p).magnitude;
+                        if (map.Rail == Rail.Steel)
+                        {
+                            m.Box(p + Vector3.up * 0.2f - inward * 0.1f, V(0.12f, 1.1f, 0.12f), a.Right, Vector3.up, a.Forward, Dark);
+                            // Lâmina em W.
+                            float[] y = { 0.42f, 0.50f, 0.57f, 0.64f, 0.72f }, x = { 0f, 0.07f, 0.01f, 0.07f, 0f };
+                            for (int k = 0; k < 4; k++) m.Facing(p + Vector3.up * y[k] + inward * x[k], q + Vector3.up * y[k] + inward * x[k], q + Vector3.up * y[k + 1] + inward * x[k + 1], p + Vector3.up * y[k + 1] + inward * x[k + 1], inward + Vector3.up * (k % 2 == 0 ? -0.6f : 0.6f), Steel);
+                            m.Facing(p + Vector3.up * 0.42f, q + Vector3.up * 0.42f, q + Vector3.up * 0.72f, p + Vector3.up * 0.72f, inward * -1f, C(0.40f, 0.42f, 0.45f));
+                            if ((int)(d / step) % 3 == 0) m.Box(p + Vector3.up * 0.57f + inward * 0.09f, V(0.12f, 0.08f, 0.02f), a.Forward, Vector3.up, inward, side > 0 ? Red : Yellow);
+                        }
+                        else if (map.Rail == Rail.Wood)
+                        {
+                            m.Box(p + Vector3.up * 0.4f, V(0.16f, 1.5f, 0.16f), a.Right, Vector3.up, a.Forward, Wood);
+                            for (int k = 0; k < 3; k++) m.Box(mid + Vector3.up * (0.30f + k * 0.33f) + inward * 0.09f, V(length * 1.02f, 0.15f, 0.05f), along, Vector3.up, inward, H((int)d, k + side) < 0.5f ? Plank : C(0.43f, 0.31f, 0.20f));
+                        }
+                        else
+                        {
+                            // Mureta com fita de luz.
+                            Vector3 o = inward * 0.24f, i = inward * 0.10f, h = Vector3.up * 0.85f, f = Vector3.down * 0.4f;
+                            Color c = (int)(d / 12f) % 2 == 0 ? Concrete : C(0.50f, 0.50f, 0.50f);
+                            m.Facing(p + o + f, q + o + f, q + i + h, p + i + h, inward, c); m.Facing(p - o + f, q - o + f, q - i + h, p - i + h, inward * -1f, c); m.Facing(p + i + h, q + i + h, q - i + h, p - i + h, Vector3.up, c);
+                            m.Uv = Glow(1.9f);
+                            m.Box(mid + Vector3.up * 0.62f + inward * 0.17f, V(length, 0.07f, 0.04f), along, Vector3.up, inward, side > 0 ? Neon[1] : Neon[0]);
+                            m.Uv = Plain;
+                        }
+                        solids.Add(new Solid { Center = mid + Vector3.up * 0.4f, Size = V(0.3f, 1.3f, length + 0.1f), Yaw = Mathf.Atan2(along.x, along.z) });
+                    }
+            if (map.Theme == Theme.Neon || map.Theme == Theme.Snow || map.Theme == Theme.Town) return;
+            // Postes de madeira com três fios, sempre do mesmo lado.
+            const float gap = 46f;
+            for (float d = Mathf.Ceil(from / gap) * gap; d < to && d + gap < t.Length; d += gap)
+            {
+                Vector3 a, b, xa, xb;
+                if (!Pole(w, d, out a, out xa)) continue;
+                m.Cylinder(a + Vector3.down * 0.6f, a + Vector3.up * 7.6f, 0.13f, 0.09f, 6, Wood, Wood);
+                m.Box(a + Vector3.up * 7.1f, V(2.1f, 0.12f, 0.12f), xa, Vector3.up, Vector3.Cross(xa, Vector3.up), Wood);
+                for (int k = -1; k <= 1; k++) m.Cylinder(a + xa * (k * 0.9f) + Vector3.up * 7.15f, a + xa * (k * 0.9f) + Vector3.up * 7.36f, 0.045f, 0.03f, 5, White, White);
+                solids.Add(new Solid { Center = a + Vector3.up * 1.5f, Size = V(0.3f, 4f, 0.3f) });
+                if (!Pole(w, d + gap, out b, out xb)) continue;
+                for (int k = -1; k <= 1; k++)
+                {
+                    Vector3 p = a + xa * (k * 0.9f) + Vector3.up * 7.36f, q = b + xb * (k * 0.9f) + Vector3.up * 7.36f, last = p;
+                    for (int j = 1; j <= 5; j++) { float u = j / 5f; Vector3 c = Vector3.Lerp(p, q, u) + Vector3.down * (3.2f * u * (1f - u)); m.Cylinder(last, c, 0.018f, 0.018f, 3, Black, Black); last = c; }
+                }
+            }
+        }
+
+        static bool Pole(WorldTiles w, float d, out Vector3 p, out Vector3 across)
+        {
+            TrackLayout t = w.Track;
+            RoadPath.Sample s = t.At(d);
+            float side = w.Map.Theme == Theme.Coast ? 1f : -1f, l, x, h;
+            p = s.Position + s.Right * (side * 15.5f);
+            across = s.Right;
+            t.Project(p.x, p.z, out l, out x, out h);
+            p.y = w.GroundHeight(p.x, p.z);
+            return Mathf.Abs(x) > 13f && w.ExtraDistance(p.x, p.z) > 13f && t.CityDistance(p.x, p.z) > 12f && t.Coast(p.x, p.z) > 20f && w.Free(p.x, p.z, 0.4f) && Mathf.Abs(p.y - s.Position.y) < 7f && !(t.Map.Lake && t.LakeDistance(p.x, p.z) < 1.2f);
+        }
+
+        /// <summary>Tem proteção do lado de fora das curvas, na beira do mar e do lago e na via expressa da cidade.</summary>
+        static bool Railed(TrackLayout t, float d, int side)
+        {
+            RoadPath.Sample s = t.At(d + 2f);
+            float x = s.Position.x + s.Right.x * side * 14f, z = s.Position.z + s.Right.z * side * 14f;
+            if (t.CityDistance(s.Position.x, s.Position.z) < 14f) return false;
+            // As torres dos pórticos e o vão livre em volta deles.
+            for (int i = 0; i < t.Checkpoints.Length; i++) { float g = Mathf.Abs(Mathf.Repeat(d + 2f - t.Checkpoints[i] + t.Length * 0.5f, t.Length) - t.Length * 0.5f); if (g < (i == t.Checkpoints.Length - 1 ? 44f : 7f)) return false; }
+            if (t.Map.Rail == Rail.Concrete) return true;
+            bool sea = t.Coast(x, z) < 72f && t.Coast(s.Position.x, s.Position.z) > t.Coast(x, z) + 4f && Mathf.Repeat(d, 180f) < 130f;
+            if (sea) return true;
+            if (t.Map.Lake && t.LakeDistance(x, z) < 1.55f && t.LakeDistance(x, z) < t.LakeDistance(s.Position.x, s.Position.z)) return true;
+            // Curva por perto, para a cerca começar antes e acabar depois dela.
+            for (float u = -12f; u <= 12f; u += 6f) { float bend = t.At(d + u).Curvature; if (Mathf.Abs(bend) > 1f / 75f && Mathf.Sign(bend) == -side) return true; }
+            return false;
+        }
+    }
+}

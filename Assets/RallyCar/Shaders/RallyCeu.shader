@@ -40,8 +40,17 @@ Shader "RallyCar/Ceu"
                 // O panorama é gravado como raiz de c / (1 + c), para caber em textura comprimida comum; aqui volta a ser HDR.
                 c *= c;
                 half3 cor = c / max(1.0 - c, 0.02);
+                cor *= _CeuTinta.rgb;
+                if (_CeuTinta.a > 0.0 && d.y > 0.0)
+                {
+                    // Estrelas: um ponto por célula, algumas mais fortes, piscando devagar.
+                    float2 q = d.xz / (1.0 + d.y) * 95.0, c0 = floor(q);
+                    half s = Aleatorio(c0 + 5.0);
+                    float2 o = q - c0 - 0.2 - 0.6 * float2(frac(s * 37.0), frac(s * 91.0));
+                    cor += half3(0.80, 0.88, 1.0) * step(0.80, s) * smoothstep(0.10, 0.02, length(o)) * (0.25 + 1.6 * frac(s * 613.0)) * (0.75 + 0.25 * sin(_Time.y * 2.0 + s * 90.0)) * smoothstep(0.02, 0.25, d.y) * _CeuTinta.a;
+                }
                 // O disco do sol é somado aqui: na textura ele perderia o brilho.
-                cor += half3(46.0, 30.0, 17.0) * smoothstep(0.99975, 0.99990, dot(d, _NevoaSolDir.xyz));
+                cor += lerp(half3(46.0, 30.0, 17.0) * smoothstep(0.99975, 0.99990, dot(d, _NevoaSolDir.xyz)), half3(1.5, 1.6, 1.75) * smoothstep(0.99955, 0.99965, dot(d, _NevoaSolDir.xyz)), _CeuTinta.a);
                 return half4(cor * _Exposicao, 1.0);
             }
             ENDHLSL

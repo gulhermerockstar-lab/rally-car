@@ -84,7 +84,7 @@ namespace RallyCar
             for (int i = 0; i < tints.Length; i++)
             {
                 Surface s = (Surface)i;
-                Color c = s == Surface.Mud ? map.PatchA.linear * 0.6f : s == Surface.Asphalt ? new Color(0.012f, 0.012f, 0.014f) : s == Surface.Grass ? map.LooseA.linear * 0.45f
+                Color c = s == Surface.Mud ? map.PatchA.linear * 0.6f : s == Surface.Asphalt ? new Color(0.012f, 0.012f, 0.014f) : s == Surface.Sand ? map.BlendA.linear * 0.6f : s == Surface.Grass ? map.LooseA.linear * 0.45f
                         : (map.Road == Surface.Asphalt ? map.AltA : map.RoadA).linear * 0.62f;
                 if (map.Snow > 0.5f) c = new Color(0.80f, 0.84f, 0.89f);
                 c.a = 1f;
@@ -185,7 +185,7 @@ namespace RallyCar
             switch (s)
             {
                 case Surface.Ice: return 0.22f + Mathf.Clamp01(slide / 8f) * 0.3f;
-                case Surface.DeepSnow: case Surface.Mud: return 1f;
+                case Surface.DeepSnow: case Surface.Mud: case Surface.Sand: return 1f;
                 case Surface.PackedSnow: return 0.62f + Mathf.Clamp01(slide / 6f) * 0.38f;
                 case Surface.Dirt: return 0.42f + Mathf.Clamp01(slide / 6f) * 0.45f;
                 case Surface.Grass: return 0.30f + Mathf.Clamp01(slide / 6f) * 0.4f;

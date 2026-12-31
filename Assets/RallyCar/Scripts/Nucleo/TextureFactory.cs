@@ -204,6 +204,28 @@ namespace RallyCar
             return map;
         }
 
+        /// <summary>Lâminas de capim em pé, em cinza; a cor vem do vértice.</summary>
+        public static Color[] Grass(int size)
+        {
+            Color[] map = new Color[size * size];
+            for (int i = 0; i < map.Length; i++) map[i] = new Color(0.62f, 0.62f, 0.62f, 0f);
+            const int blades = 74;
+            for (int i = 0; i < blades; i++)
+            {
+                float h = Noise.Hash(i, 91), foot = 0.06f + 0.88f * (i + 0.6f * Noise.Hash(i, 92)) / blades, tall = 0.50f + 0.48f * Noise.Hash(i, 93), bend = (Noise.Hash(i, 94) - 0.5f) * 0.42f, half = 0.0075f + 0.0065f * h, tone = 0.45f + 0.45f * Noise.Hash(i, 95);
+                for (int y = 0; y < (int)(tall * size); y++)
+                {
+                    float t = y / (tall * size), cx = foot + bend * t * t, w = Mathf.Max(half * (1f - t * t), 0.6f / size);
+                    for (int x = Mathf.Max(0, (int)((cx - w) * size)); x <= Mathf.Min(size - 1, (int)((cx + w) * size)); x++)
+                    {
+                        float k = tone * (0.72f + 0.34f * t) * ((x + 0.5f) / size < cx ? 0.92f : 1.06f);
+                        map[y * size + x] = new Color(k, k, k, 1f);
+                    }
+                }
+            }
+            return map;
+        }
+
         /// <summary>Nuvem macia e irregular de neve em pó (forma no alfa).</summary>
         public static Color[] Puff(int size)
         {

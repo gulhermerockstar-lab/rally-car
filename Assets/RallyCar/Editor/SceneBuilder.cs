@@ -50,6 +50,7 @@ namespace RallyCar.EditorTools
                 Color[] branchPixels = TextureFactory.Branch(512), leafPixels = TextureFactory.Leaves(512);
                 Texture2D branch = AssetFactory.Texture("Galho", 512, 512, branchPixels, true, true);
                 Texture2D leaves = AssetFactory.Texture("Folhas", 512, 512, leafPixels, true, true);
+                Texture2D grass = AssetFactory.Texture("Capim", 512, 512, TextureFactory.Grass(512), true, true);
                 Texture2D cardsAtlas = AssetFactory.Texture("ArvoresAoLonge", TreeCards.Width, TreeCards.Height, TreeCards.Atlas(branchPixels, 512, leafPixels, 512), true, true);
                 Texture2D puff = AssetFactory.Texture("Nuvem", 128, 128, TextureFactory.Puff(128), true, true);
                 Texture2D flake = AssetFactory.Texture("Floco", 32, 32, TextureFactory.Flake(32), true, true);
@@ -123,6 +124,7 @@ namespace RallyCar.EditorTools
                 world.City = city;
                 world.Branch = branch;
                 world.Leaves = leaves;
+                world.Grass = grass;
                 world.Rocks = rocks;
                 world.Mountains = mountains;
                 world.Props = props;

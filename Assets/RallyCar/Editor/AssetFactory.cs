@@ -62,7 +62,7 @@ namespace RallyCar.EditorTools
             i.alphaSource = TextureImporterAlphaSource.FromInput;
             i.alphaIsTransparency = alphaShape;
             i.mipmapEnabled = true;
-            i.mipMapsPreserveCoverage = name == "Galho" || name == "Folhas" || name == "ArvoresAoLonge";
+            i.mipMapsPreserveCoverage = name == "Galho" || name == "Folhas" || name == "Capim" || name == "ArvoresAoLonge";
             i.alphaTestReferenceValue = 0.4f;
             i.wrapMode = alphaShape ? TextureWrapMode.Clamp : TextureWrapMode.Repeat;
             i.filterMode = FilterMode.Trilinear;
