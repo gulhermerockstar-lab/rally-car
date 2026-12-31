@@ -67,7 +67,8 @@ O site precisa ser `https://`. Itch.io e GitHub Pages já são.
 | Subir e descer marcha (manual) | E / Q | RB / LB | + / – |
 | Automático ou manual | T | Direcional para cima | Menu ou pausa |
 | Câmera | C | Y / △ | CÂMERA |
-| Voltar à pista | R | Select | PISTA |
+| Voltar à pista | R | Select | PISTA ou o botão grande que aparece quando o carro está preso ou perdido |
+| Traçado ideal | L | – | Tela de mapas ou Opções |
 | Pausar | Esc ou P | Start | PAUSA |
 
 No automático, segurar o freio com o carro parado engata a ré.
@@ -97,13 +98,18 @@ Todos os carros e marcas são inventados. Você começa com o Kiska R, o Vale Br
 | Mundo Aberto | Cidade, asfalto e estradas do campo | 2500 |
 
 - **Garagem:** troque de carro com as setas ou deslizando o dedo. Pintura, rodas, aerofólio, adesivos, número, faróis e suspensão são grátis.
+- **Peças:** motor (até troca por 6 cilindros ou V8), turbo, escapamento, câmbio, pneus, freios, suspensão e peso, pagos com moedas e guardados por carro. Mudam força, peso, trocas de marcha e aderência; motor e escapamento mudam o ronco. Dá para ver e ouvir antes de comprar. Regras e preços em `Scripts/Nucleo/CarParts.cs`.
+- **Fogo no escapamento:** sai ao tirar o pé, na troca de marcha e no corte de giro; quanto melhor o escapamento, mais fogo (`Backfire.cs`).
+- **Voltas:** 1, 2, 3, 5 ou 10, na tela de mapas. O prêmio acompanha o número de voltas e cada número tem o seu recorde. Nas salas online vale o número do mapa.
+- **Traçado ideal:** setas no chão, verdes para acelerar, amarelas para aliviar e vermelhas para frear, conforme a velocidade do carro. Completo, só nas freadas ou desligado (`RacingLine.cs`).
+- **Voltar à pista:** o carro volta andando e atravessa os rivais por dois segundos. Capotado ou preso, volta sozinho.
 - **Passeio livre:** anda por qualquer mapa seu, sem tempo nem posição, com os outros pilotos rodando por lá.
 - **Rivais:** dificuldade fácil, média ou difícil, e a batida com eles pode ser desligada na tela de mapas.
 - **Opções:** volume geral e do motor, câmbio, qualidade, tela cheia, medidor de desempenho e o editor dos controles da tela (mover, tamanho, opacidade, salvar e restaurar).
 
 ## Rivais, drift e música
 
-- **Rivais**: a cada corrida o jogo sorteia 3 carros de força parecida com a do seu, pintura, número, lugar no grid, linha na pista, ritmo, reação na largada e erros (`Nature` em `AiDriver.cs`, sorteio em `RaceManager.PickRivals`).
+- **Rivais**: a cada corrida o jogo sorteia 3 carros de força e peças parecidas com as do seu, pintura, número, lugar no grid, linha na pista, ritmo, reação na largada e erros (`Nature` em `AiDriver.cs`, sorteio em `RaceManager.PickRivals`).
 - **Drift**: conta acima de 38 km/h, com o carro de lado a partir de 15 graus. Velocidade, ângulo e duração aumentam os pontos (até x5). Um drift de 200 pontos ou mais vira moedas, 1 a cada 25 pontos. Bater ou voltar para a pista perde o que ainda não foi guardado (`DriftScore.cs`).
 - **Música**: 4 faixas originais, compostas por `Ferramentas/musica.py`. Músicas de filmes têm dono e não podem ir para um site público sem licença. Para usar outra faixa que você possa publicar, ponha o MP3 em `Assets/WebGLTemplates/RallyCar/musica/` e o nome dela na lista `tracks` de `audio.js`.
 
@@ -128,6 +134,9 @@ Limites: as posições vão direto de um aparelho para o outro (WebRTC), então 
 - A luz e a sombra do cenário fixo são calculadas uma vez, ao criar cada bloco, e guardadas nos vértices. Sombra em tempo real só até 28, 45 ou 70 m, conforme a qualidade.
 - Partículas, marcas de pneu, vozes de áudio e malhas são reaproveitadas, sem criar memória nova a cada quadro.
 - Resolução dinâmica e qualidade automática: primeiro saem os efeitos pesados, depois cai a resolução e só por último o nível de qualidade.
+- No celular a imagem não muda no meio da corrida, porque isso trava: o jogo mede cada corrida e ajusta antes da próxima (`GraphicsQuality.EndRace`). Só socorre na hora abaixo de 22 quadros por segundo, uma vez por corrida.
+- Carros, sons e efeitos são preparados atrás da tela de carregamento, e as moedas de drift são gravadas só na pausa ou na chegada.
+- **Opções > Quadros por seg.** fixa 30 ou 60; 30 constantes parecem mais lisos que 45 irregulares.
 - **Opções > Medidor** mostra FPS, tempo de quadro, o 1% pior, a resolução e a qualidade durante a corrida.
 
 ## Os 12 itens de realismo
