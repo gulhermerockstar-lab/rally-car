@@ -30,8 +30,9 @@ namespace RallyCar
 
         /// <param name="gap">Distância até o carro da frente (grande se não houver).</param>
         /// <param name="gapLateral">Lado em que esse carro está na pista.</param>
+        /// <param name="tyres">Aderência dos pneus do carro (CarSpec.Grip).</param>
         /// <param name="pace">Ajuste de ritmo para manter a disputa: 0,92 a 1,06.</param>
-        public DriveInput Step(float dt, Vector3 position, Vector3 forward, Vector3 velocity, float distance, float lateral, float gap, float gapLateral, float pace)
+        public DriveInput Step(float dt, Vector3 position, Vector3 forward, Vector3 velocity, float distance, float lateral, float gap, float gapLateral, float pace, float tyres = 1f)
         {
             DriveInput d = new DriveInput();
             float speed = Vector3.Dot(velocity, forward);
@@ -42,7 +43,7 @@ namespace RallyCar
             offset = Mathf.MoveTowards(offset, Mathf.Clamp(wanted, -3.6f, 3.6f), dt * 2.2f);
 
             float look = 7f + Mathf.Max(speed, 0f) * 0.52f;
-            TrackLayout.Sample aim = track.At(distance + look);
+            RoadPath.Sample aim = track.At(distance + look);
             // Corta um pouco para dentro da curva.
             float inside = Mathf.Clamp(aim.Curvature * 95f, -1.6f, 1.6f);
             Vector3 to = aim.Position + aim.Right * Mathf.Clamp(offset + inside, -4f, 4f) - position;
@@ -54,11 +55,13 @@ namespace RallyCar
             d.Steer = Mathf.Clamp(angle / 21f + slip * 0.012f, -1f, 1f);
 
             // Menor velocidade segura nos próximos metros, contando a freada até lá.
-            float grip = 5.1f * skill * pace, limit = 60f;
+            float grip = 5.1f * skill * pace * tyres, limit = 60f;
             for (float s = 4f; s < 95f; s += 6f)
             {
                 float k = Mathf.Abs(track.At(distance + s).Curvature);
-                float corner = Mathf.Sqrt(grip / Mathf.Max(k, 0.0008f));
+                // Cada piso segura diferente: o asfalto permite curvas mais rápidas.
+                float hold = TrackLayout.Grip(track.RoadSurface(distance + s)) / 0.95f;
+                float corner = Mathf.Sqrt(grip * hold / Mathf.Max(k, 0.0008f));
                 limit = Mathf.Min(limit, Mathf.Sqrt(corner * corner + 2f * 3.4f * Mathf.Max(0f, s - 5f)));
             }
             if (Mathf.Abs(slip) > 25f) limit *= 0.8f;

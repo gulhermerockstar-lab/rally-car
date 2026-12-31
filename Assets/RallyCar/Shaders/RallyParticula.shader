@@ -41,6 +41,7 @@ Shader "RallyCar/Particula"
             {
                 half a = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uv).a * i.cor.a;
                 Light sol = GetMainLight();
+                sol.color *= 0.35 + 0.65 * SombraPronta(i.positionWS.xz);
                 half3 V = normalize(_WorldSpaceCameraPos - i.positionWS);
                 // Contra o sol a nuvem de neve acende.
                 half contra = pow(saturate(dot(-V, sol.direction)), 4.0);

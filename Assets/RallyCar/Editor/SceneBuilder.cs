@@ -10,7 +10,7 @@ using UnityEngine.SceneManagement;
 namespace RallyCar.EditorTools
 {
     /// <summary>
-    /// Menu "Rally Car > Montar cena": gera texturas, materiais, carro, níveis de qualidade e a cena pronta para jogar.
+    /// Menu "Rally Car > Montar cena": gera texturas, materiais, peças do carro, níveis de qualidade e a cena pronta para jogar.
     /// Roda sozinho na primeira vez que o projeto é aberto.
     /// </summary>
     public static class SceneBuilder
@@ -47,7 +47,10 @@ namespace RallyCar.EditorTools
                 Texture2D snow = AssetFactory.Texture("Neve", 512, 512, TextureFactory.Snow(512), false, false);
                 Texture2D ice = AssetFactory.Texture("Gelo", 512, 512, TextureFactory.Ice(512), false, false);
                 Texture2D tread = AssetFactory.Texture("Banda", 128, 256, TextureFactory.Tread(128, 256), false, false);
-                Texture2D branch = AssetFactory.Texture("Galho", 512, 512, TextureFactory.Branch(512), true, true);
+                Color[] branchPixels = TextureFactory.Branch(512), leafPixels = TextureFactory.Leaves(512);
+                Texture2D branch = AssetFactory.Texture("Galho", 512, 512, branchPixels, true, true);
+                Texture2D leaves = AssetFactory.Texture("Folhas", 512, 512, leafPixels, true, true);
+                Texture2D cardsAtlas = AssetFactory.Texture("ArvoresAoLonge", TreeCards.Width, TreeCards.Height, TreeCards.Atlas(branchPixels, 512, leafPixels, 512), true, true);
                 Texture2D puff = AssetFactory.Texture("Nuvem", 128, 128, TextureFactory.Puff(128), true, true);
                 Texture2D flake = AssetFactory.Texture("Floco", 32, 32, TextureFactory.Flake(32), true, true);
                 Step("Céu de fim de tarde", 0.45f);
@@ -74,6 +77,19 @@ namespace RallyCar.EditorTools
                 trees.EnableKeyword("_ALPHATEST_ON");
                 trees.renderQueue = (int)RenderQueue.AlphaTest;
                 EditorUtility.SetDirty(trees);
+                // Desenhadas em lote: sem isto a versão de shader com instancing seria removida do build.
+                trees.enableInstancing = true;
+                Material cards = Solid("ArvoresAoLonge", snow, 0.10f, 0f, 0f, 0.5f);
+                cards.SetTexture("_BaseMap", cardsAtlas);
+                cards.SetFloat("_Translucido", 0.35f);
+                cards.SetFloat("_Recorte", 1f);
+                cards.SetFloat("_Folha", 0f);
+                cards.SetFloat("_Cull", (float)CullMode.Off);
+                cards.EnableKeyword("_ALPHATEST_ON");
+                cards.renderQueue = (int)RenderQueue.AlphaTest;
+                cards.enableInstancing = true;
+                EditorUtility.SetDirty(cards);
+                Material city = AssetFactory.Material("Cidade", "Predio", delegate { });
                 Material rocks = Solid("Pedras", snow, 0.30f, 1f, 1f, 0.45f);
                 Material mountains = Solid("Montanhas", snow, 0.10f, 1f, 0.6f, 0.021f);
                 Material props = Solid("Placas", snow, 0.35f, 0f, 0f, 0.5f);
@@ -101,11 +117,15 @@ namespace RallyCar.EditorTools
                 world.Snow = snowMaterial;
                 world.Lake = lake;
                 world.Trees = trees;
+                world.Cards = cards;
+                world.City = city;
+                world.Branch = branch;
+                world.Leaves = leaves;
                 world.Rocks = rocks;
                 world.Mountains = mountains;
                 world.Props = props;
                 world.Ground = slippery;
-                world.Build(0);
+                world.Build(MapInfo.All[0]);
 
                 Light sun = new GameObject("Sol").AddComponent<Light>();
                 sun.type = LightType.Directional;
@@ -115,7 +135,7 @@ namespace RallyCar.EditorTools
                 air.Sun = sun;
                 air.Sky = skyMaterial;
                 air.Reflection = reflection;
-                air.Apply();
+                air.Apply(MapInfo.All[0]);
 
                 Camera main = new GameObject("Camera principal").AddComponent<Camera>();
                 main.tag = "MainCamera";
@@ -123,6 +143,7 @@ namespace RallyCar.EditorTools
                 main.farClipPlane = 2600f;
                 main.allowMSAA = true;
                 main.gameObject.AddComponent<AudioListener>();
+                world.Eye = main;
                 CameraRig rig = main.gameObject.AddComponent<CameraRig>();
                 UniversalAdditionalCameraData data = main.GetUniversalAdditionalCameraData();
                 data.renderPostProcessing = true;
@@ -154,6 +175,7 @@ namespace RallyCar.EditorTools
                 quality.Reflection = lakeReflection;
                 quality.Snow = snowfall;
                 quality.Main = main;
+                quality.Scenery = world;
                 PlayerInput input = game.AddComponent<PlayerInput>();
                 RaceManager race = game.AddComponent<RaceManager>();
                 race.World = world;
@@ -162,6 +184,7 @@ namespace RallyCar.EditorTools
                 race.PlayerInput = input;
                 race.Quality = quality;
                 race.Snowfall = snowfall;
+                race.Atmosphere = air;
                 Hud hud = game.AddComponent<Hud>();
                 hud.Race = race;
                 hud.PlayerInput = input;
@@ -199,6 +222,10 @@ namespace RallyCar.EditorTools
         }
 
         // ------------------------------------------------------------ carro
+        /// <summary>
+        /// Esqueleto que serve para todos os carros: física, luzes e peças vazias. As malhas são geradas no jogo
+        /// (CarModels), então os 8 carros não ocupam espaço no download.
+        /// </summary>
         static CarController CarPrefab(Material paint, Material inside, Material contact, Material cone, Material particle, Material track, PhysicsMaterial slippery)
         {
             GameObject root = new GameObject("CarroRally");
@@ -211,44 +238,46 @@ namespace RallyCar.EditorTools
                 body.interpolation = RigidbodyInterpolation.Interpolate;
                 body.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
 
-                // Colisores acima do chão, para as rodas cuidarem do contato com a pista.
-                Box(root, new Vector3(0f, 0.62f, 0f), new Vector3(1.62f, 0.50f, 3.95f), slippery);
-                Box(root, new Vector3(0f, 1.08f, -0.55f), new Vector3(1.25f, 0.55f, 1.9f), slippery);
-
                 CarController car = root.AddComponent<CarController>();
                 CarEffects effects = root.AddComponent<CarEffects>();
                 root.AddComponent<CarAudio>();
+                car.LowerBox = Box(root, slippery);
+                car.CabinBox = Box(root, slippery);
 
-                Renderer shell = Part("Carroceria", root.transform, AssetFactory.Mesh("Carroceria", CarMeshes.Body("7")), paint, true);
-                Mesh wheelRight = AssetFactory.Mesh("RodaDireita", CarMeshes.Wheel(1)), wheelLeft = AssetFactory.Mesh("RodaEsquerda", CarMeshes.Wheel(-1));
-                Renderer[] painted = new Renderer[5];
-                painted[0] = shell;
+                effects.Body = Part("Carroceria", root.transform, null, paint, true);
+                effects.BodyFar = Part("Carroceria leve", root.transform, null, paint, true);
+                Renderer[] near = new Renderer[5], far = new Renderer[5];
+                near[0] = effects.Body.GetComponent<Renderer>();
+                far[0] = effects.BodyFar.GetComponent<Renderer>();
                 string[] names = { "FE", "FD", "TE", "TD" };
                 for (int i = 0; i < 4; i++)
                 {
-                    int side = i % 2 == 0 ? -1 : 1;
-                    float z = i < 2 ? CarMeshes.FrontAxle : CarMeshes.RearAxle;
                     GameObject w = new GameObject("Roda " + names[i]);
                     w.transform.SetParent(root.transform, false);
-                    // O ponto fica no alto do curso; em repouso a roda desce metade e apoia no chão.
-                    w.transform.localPosition = new Vector3(side * CarMeshes.HalfTrack, CarMeshes.WheelRadius + SuspensionTravel * 0.5f, z);
+                    w.transform.localPosition = new Vector3(i % 2 == 0 ? -0.79f : 0.79f, 0.45f, i < 2 ? 1.28f : -1.27f);
                     car.Wheels[i] = Wheel(w);
-                    Renderer r = Part("Pneu " + names[i], root.transform, side > 0 ? wheelRight : wheelLeft, paint, true);
-                    r.transform.localPosition = new Vector3(side * CarMeshes.HalfTrack, CarMeshes.WheelRadius, z);
-                    car.WheelVisuals[i] = r.transform;
-                    painted[i + 1] = r;
+                    GameObject visual = new GameObject("Pneu " + names[i]);
+                    visual.transform.SetParent(root.transform, false);
+                    car.WheelVisuals[i] = visual.transform;
+                    effects.Wheels[i] = Part("Perto", visual.transform, null, paint, true);
+                    effects.WheelsFar[i] = Part("Longe", visual.transform, null, paint, true);
+                    near[i + 1] = effects.Wheels[i].GetComponent<Renderer>();
+                    far[i + 1] = effects.WheelsFar[i].GetComponent<Renderer>();
                 }
+                // Carro longe da câmera usa a versão com um terço dos triângulos.
+                LODGroup levels = root.AddComponent<LODGroup>();
+                levels.SetLODs(new[] { new LOD(0.16f, near), new LOD(0.004f, far) });
+                effects.Levels = levels;
 
                 GameObject interior = new GameObject("Interior");
                 interior.transform.SetParent(root.transform, false);
-                Part("Painel e gaiola", interior.transform, AssetFactory.Mesh("Interior", CarMeshes.Interior()), inside, false);
-                Transform wheel = Part("Volante", interior.transform, AssetFactory.Mesh("Volante", CarMeshes.SteeringWheel()), inside, false).transform;
-                wheel.localPosition = CarMeshes.SteeringPivot;
-                car.SteeringWheel = wheel;
+                effects.Cabin = Part("Painel e gaiola", interior.transform, null, inside, false);
+                effects.Steering = Part("Volante", interior.transform, null, inside, false);
+                car.SteeringWheel = effects.Steering.transform;
                 interior.SetActive(false);
 
-                Renderer shadow = Part("Sombra de contato", root.transform, AssetFactory.Mesh("Quadrado", AssetFactory.GroundQuad()), contact, false);
-                shadow.receiveShadows = false;
+                MeshFilter shadow = Part("Sombra de contato", root.transform, AssetFactory.Mesh("Quadrado", AssetFactory.GroundQuad()), contact, false);
+                shadow.GetComponent<Renderer>().receiveShadows = false;
 
                 // Dois fachos, um por farol, levemente inclinados para o chão.
                 GameObject cones = new GameObject("Fachos");
@@ -257,24 +286,20 @@ namespace RallyCar.EditorTools
                 for (int side = -1; side <= 1; side += 2)
                 {
                     Transform c = Part("Facho", cones.transform, coneMesh, cone, false).transform;
-                    c.localPosition = new Vector3(side * 0.55f, 0.68f, 2.0f);
                     c.localRotation = Quaternion.Euler(3.5f, side * 2f, 0f);
                 }
 
                 GameObject lamp = new GameObject("Farol");
                 lamp.transform.SetParent(root.transform, false);
-                lamp.transform.localPosition = new Vector3(0f, 0.9f, 2.1f);
                 lamp.transform.localRotation = Quaternion.Euler(6f, 0f, 0f);
                 Light light = lamp.AddComponent<Light>();
                 light.type = LightType.Spot;
                 light.range = 38f;
                 light.spotAngle = 62f;
                 light.innerSpotAngle = 24f;
-                light.color = new Color(1f, 0.93f, 0.80f);
                 light.intensity = 55f;
                 light.shadows = LightShadows.None;
 
-                effects.Painted = painted;
                 effects.Interior = interior;
                 effects.ContactShadow = shadow.transform;
                 effects.LightCones = cones;
@@ -286,15 +311,13 @@ namespace RallyCar.EditorTools
             finally { UnityEngine.Object.DestroyImmediate(root); }
         }
 
-        const float SuspensionTravel = 0.24f;
-
         static WheelCollider Wheel(GameObject o)
         {
             WheelCollider w = o.AddComponent<WheelCollider>();
             w.mass = 22f;
-            w.radius = CarMeshes.WheelRadius;
+            w.radius = 0.33f; // raio, curso e mola de cada carro entram em CarController.Configure
             w.wheelDampingRate = 0.35f;
-            w.suspensionDistance = SuspensionTravel;
+            w.suspensionDistance = 0.24f;
             w.forceAppPointDistance = 0.12f; // reduz a inclinação nas curvas sem travar a transferência de peso
             JointSpring spring = new JointSpring();
             spring.spring = 38000f;
@@ -316,23 +339,25 @@ namespace RallyCar.EditorTools
             return w;
         }
 
-        static void Box(GameObject o, Vector3 center, Vector3 size, PhysicsMaterial material)
+        static BoxCollider Box(GameObject o, PhysicsMaterial material)
         {
             BoxCollider c = o.AddComponent<BoxCollider>();
-            c.center = center;
-            c.size = size;
             c.sharedMaterial = material;
+            return c;
         }
 
-        static Renderer Part(string name, Transform parent, Mesh mesh, Material material, bool shadows)
+        static MeshFilter Part(string name, Transform parent, Mesh mesh, Material material, bool shadows)
         {
             GameObject o = new GameObject(name);
             o.transform.SetParent(parent, false);
-            o.AddComponent<MeshFilter>().sharedMesh = mesh;
+            MeshFilter f = o.AddComponent<MeshFilter>();
+            f.sharedMesh = mesh;
             MeshRenderer r = o.AddComponent<MeshRenderer>();
             r.sharedMaterial = material;
             r.shadowCastingMode = shadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
-            return r;
+            r.lightProbeUsage = LightProbeUsage.Off;
+            r.reflectionProbeUsage = ReflectionProbeUsage.Off;
+            return f;
         }
     }
 }

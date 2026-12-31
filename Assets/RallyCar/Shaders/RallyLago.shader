@@ -69,7 +69,8 @@ Shader "RallyCar/Lago"
                 half rugoso = lerp(a.a * 0.5, 0.85, neve);
 
                 InputData dados = MontarInput(i.positionWS, N, V, i.positionCS);
-                half3 cor = UniversalFragmentPBR(dados, MontarSuperficie(albedo, 0.0, lerp(0.35, 0.2, neve), 1.0)).rgb;
+                Light sol;
+                half3 cor = Iluminar(dados, MontarSuperficie(albedo, 0.0, lerp(0.35, 0.2, neve), 1.0), SombraPronta(p), sol);
 
                 half fresnel = 0.05 + 0.95 * pow(1.0 - saturate(dot(N, V)), 5.0);
                 half3 espelho;

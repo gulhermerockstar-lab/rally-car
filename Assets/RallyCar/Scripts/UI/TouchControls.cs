@@ -39,7 +39,7 @@ namespace RallyCar
         /// <summary>Ângulo do dedo em volta do centro, positivo no sentido horário.</summary>
         float FingerAngle(PointerEventData e)
         {
-            Vector2 center = RectTransformUtility.WorldToScreenPoint(null, transform.position);
+            Vector2 center = RectTransformUtility.WorldToScreenPoint(null, transform.TransformPoint(((RectTransform)transform).rect.center));
             Vector2 d = e.position - center;
             return Mathf.Atan2(d.x, d.y) * Mathf.Rad2Deg;
         }

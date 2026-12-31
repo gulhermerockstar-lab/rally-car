@@ -62,7 +62,7 @@ namespace RallyCar.EditorTools
             i.alphaSource = TextureImporterAlphaSource.FromInput;
             i.alphaIsTransparency = alphaShape;
             i.mipmapEnabled = true;
-            i.mipMapsPreserveCoverage = name == "Galho";
+            i.mipMapsPreserveCoverage = name == "Galho" || name == "Folhas" || name == "ArvoresAoLonge";
             i.alphaTestReferenceValue = 0.4f;
             i.wrapMode = alphaShape ? TextureWrapMode.Clamp : TextureWrapMode.Repeat;
             i.filterMode = FilterMode.Trilinear;
@@ -79,31 +79,41 @@ namespace RallyCar.EditorTools
             return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
         }
 
-        /// <summary>Item 5: panorama HDR do fim de tarde.</summary>
+        /// <summary>
+        /// Panorama do fim de tarde. O brilho HDR é guardado como raiz(c / (1 + c)) em uma textura comum comprimida,
+        /// oito vezes menor que a HDR; o shader desfaz a conta e desenha o disco do sol por cima.
+        /// </summary>
         public static Texture2D Sky()
         {
             const int w = 1024, h = 512;
-            string path = Folder + "/Ceu.exr";
-            Texture2D t = new Texture2D(w, h, TextureFormat.RGBAFloat, false, true);
-            t.SetPixels(SkyModel.Panorama(w, h));
+            string path = Folder + "/Ceu.png";
+            AssetDatabase.DeleteAsset(Folder + "/Ceu.exr"); // versão anterior
+            Color[] sky = SkyModel.Panorama(w, h);
+            for (int i = 0; i < sky.Length; i++) sky[i] = new Color(Encode(sky[i].r), Encode(sky[i].g), Encode(sky[i].b), 1f);
+            Texture2D t = new Texture2D(w, h, TextureFormat.RGBA32, false, true);
+            t.SetPixels(sky);
             t.Apply();
-            File.WriteAllBytes(path, t.EncodeToEXR(Texture2D.EXRFlags.CompressZIP));
+            File.WriteAllBytes(path, t.EncodeToPNG());
             UnityEngine.Object.DestroyImmediate(t);
             AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
-            TextureImporter i = (TextureImporter)AssetImporter.GetAtPath(path);
-            i.sRGBTexture = false;
-            i.mipmapEnabled = false;
-            i.wrapModeU = TextureWrapMode.Repeat;
-            i.wrapModeV = TextureWrapMode.Clamp;
-            i.maxTextureSize = 1024;
-            TextureImporterPlatformSettings web = i.GetPlatformTextureSettings("WebGL");
+            TextureImporter importer = (TextureImporter)AssetImporter.GetAtPath(path);
+            importer.sRGBTexture = false;
+            importer.alphaSource = TextureImporterAlphaSource.None;
+            importer.mipmapEnabled = false;
+            importer.wrapModeU = TextureWrapMode.Repeat;
+            importer.wrapModeV = TextureWrapMode.Clamp;
+            importer.maxTextureSize = 1024;
+            importer.textureCompression = TextureImporterCompression.CompressedHQ;
+            TextureImporterPlatformSettings web = importer.GetPlatformTextureSettings("WebGL");
             web.overridden = true;
             web.maxTextureSize = 1024;
-            web.format = TextureImporterFormat.RGB9E5; // HDR em 32 bits, aceito por todo WebGL 2
-            i.SetPlatformTextureSettings(web);
-            i.SaveAndReimport();
+            web.format = TextureImporterFormat.ASTC_4x4; // o degradê do céu mostra faixas com mais compressão
+            importer.SetPlatformTextureSettings(web);
+            importer.SaveAndReimport();
             return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
         }
+
+        static float Encode(float c) { c = Mathf.Max(0f, c); return Mathf.Sqrt(c / (1f + c)); }
 
         /// <summary>Cubo de reflexo do céu, cada mip mais desfocado: o gelo reflete nítido e a borracha não.</summary>
         public static Cubemap Reflection()
@@ -223,10 +233,6 @@ namespace RallyCar.EditorTools
                 blur.quality.Override(MotionBlurQuality.Medium);
                 blur.intensity.Override(0.32f);
                 blur.clamp.Override(0.045f);
-                FilmGrain grain = Add<FilmGrain>(p);
-                grain.type.Override(FilmGrainLookup.Thin1);
-                grain.intensity.Override(0.18f);
-                grain.response.Override(0.8f);
             }
             EditorUtility.SetDirty(p);
             return p;

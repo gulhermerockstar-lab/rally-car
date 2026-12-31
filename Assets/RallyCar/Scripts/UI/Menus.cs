@@ -1,0 +1,564 @@
+using System.Collections;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.UI;
+
+namespace RallyCar
+{
+    /// <summary>Menu principal, garagem com loja e personalização, escolha de mapa, opções, editor de controles, pausa e resultado.</summary>
+    public class Menus : MonoBehaviour
+    {
+        enum Page { None, Home, Garage, Workshop, Maps, Options, Layout, Install, Pause, Finish }
+
+        public static readonly string[] TierNames = { "BAIXA", "MÉDIA", "ALTA" };
+        static readonly string[] LevelNames = { "FÁCIL", "MÉDIA", "DIFÍCIL" };
+        const string MeterKey = "rally.medidor";
+        /// <summary>Mostra tempo de quadro, resolução e economia no painel.</summary>
+        public static bool Meter { get; private set; }
+
+        static readonly Vector2 TopLeft = new Vector2(0f, 1f), Top = new Vector2(0.5f, 1f), TopRight = Vector2.one, Bottom = new Vector2(0.5f, 0f), Center = new Vector2(0.5f, 0.5f),
+                                Left = new Vector2(0f, 0.5f), Right = new Vector2(1f, 0.5f), BottomLeft = Vector2.zero, BottomRight = new Vector2(1f, 0f);
+        static readonly Color Quiet = new Color(1f, 1f, 1f, 0.14f);
+
+        UiKit ui;
+        Transform root;
+        RaceManager race;
+        GraphicsQuality quality;
+        TouchLayout layout;
+        bool touching;
+
+        readonly Dictionary<Page, RectTransform> pages = new Dictionary<Page, RectTransform>();
+        Page page = Page.None, before = Page.Home;
+        RectTransform wallet;
+        Text coins, screenLabel, screenLabel2;
+
+        // Início.
+        Text homeBest, homeRace;
+        // Garagem.
+        Text carBrand, carName, carKind, buyLabel, workLabel, carCount;
+        RectTransform[] bars;
+        GameObject buyButton, workButton;
+        readonly Text[] partValues = new Text[10];
+        readonly Image[] partSwatches = new Image[10];
+        int shownCar;
+        // Mapas.
+        Image[] cards;
+        Text[] cardPrices;
+        RawImage[] cardRoutes;
+        Text mapBest, levelValue, contactValue, runLabel;
+        GameObject freeButton;
+        int shownMap;
+        // Opções.
+        Text gearboxValue, qualityValue, meterValue;
+        SlideBar volume, engineVolume, alphaBar;
+        Text layoutName;
+        // Resultado.
+        Text finishTitle, finishTime, finishLap, finishRecord, finishCoins;
+
+        public void Setup(UiKit kit, Transform parent, RaceManager manager, GraphicsQuality graphics, TouchLayout controls, bool phone)
+        {
+            ui = kit;
+            root = parent;
+            race = manager;
+            quality = graphics;
+            layout = controls;
+            touching = phone;
+            Meter = PlayerPrefs.GetInt(MeterKey, 0) == 1;
+            BuildHome();
+            BuildGarage();
+            BuildWorkshop();
+            BuildMaps();
+            BuildPause();
+            BuildFinish();
+            BuildOptions();
+            BuildLayout();
+            BuildInstall();
+            wallet = UiKit.Rect("Moedas", root, TopRight, -36f, -30f, 260f, 84f);
+            ui.Box(wallet, ui.Panel, UiKit.Solid, false);
+            ui.Box(UiKit.Rect("Moeda", wallet, Left, 20f, 0f, 44f, 44f), ui.Disc, UiKit.Amber, false);
+            coins = ui.Label(UiKit.Rect("Valor", wallet, Right, -24f, 0f, 170f, 60f), "", 50, UiKit.Paper, TextAnchor.MiddleRight, true);
+            layout.Changed += RefreshLayout;
+            quality.Changed += RefreshOptions;
+            layout.Load();
+            Go(Page.None);
+        }
+
+        void OnDestroy() { if (quality != null) quality.Changed -= RefreshOptions; }
+
+        // ------------------------------------------------------------ navegação
+        /// <summary>Chamado quando o estado da corrida muda.</summary>
+        public void Show(RaceState s)
+        {
+            if (layout.Editing) layout.Edit(false);
+            Go(s == RaceState.Menu ? Page.Home : s == RaceState.Paused ? Page.Pause : s == RaceState.Finished ? Page.Finish : Page.None);
+        }
+
+        void Go(Page next)
+        {
+            page = next;
+            foreach (KeyValuePair<Page, RectTransform> p in pages) if (p.Value.gameObject.activeSelf != (p.Key == next)) p.Value.gameObject.SetActive(p.Key == next);
+            wallet.gameObject.SetActive(next == Page.Home || next == Page.Garage || next == Page.Maps || next == Page.Finish);
+            if (coins != null) coins.text = Profile.Coins.ToString();
+            // O carro vai para o lado livre da tela.
+            race.CameraRig.Shift = next == Page.Home || next == Page.Garage || next == Page.Workshop || next == Page.Finish ? 0.36f : 0f;
+            switch (next)
+            {
+                case Page.Home: RefreshHome(); break;
+                case Page.Garage: RefreshGarage(); break;
+                case Page.Workshop: RefreshWorkshop(); break;
+                case Page.Maps: RefreshMaps(); StartCoroutine(DrawRoutes()); break;
+                case Page.Options: RefreshOptions(); break;
+                case Page.Finish: RefreshFinish(); break;
+            }
+            RefreshScreen();
+        }
+
+        void Update()
+        {
+            Keyboard k = Keyboard.current;
+            if (k == null || page == Page.None) return;
+            int way = (k.rightArrowKey.wasPressedThisFrame ? 1 : 0) - (k.leftArrowKey.wasPressedThisFrame ? 1 : 0);
+            if (way != 0 && page == Page.Garage) TurnCar(way);
+            if (way != 0 && page == Page.Maps) PickMap((shownMap + way + MapInfo.All.Length) % MapInfo.All.Length);
+            if (!k.escapeKey.wasPressedThisFrame) return;
+            if (page == Page.Garage || page == Page.Maps) Home();
+            else if (page == Page.Workshop) Go(Page.Garage);
+            else if (page == Page.Options || page == Page.Install) Go(before);
+            else if (page == Page.Layout) CloseLayout();
+        }
+
+        // ------------------------------------------------------------ peças
+        RectTransform New(Page p, bool shade)
+        {
+            RectTransform r = UiKit.Fill(p.ToString(), root);
+            pages[p] = r;
+            if (!shade) return r;
+            RectTransform s = UiKit.Fill("Fundo", r);
+            // Passa das margens seguras para cobrir a tela toda.
+            s.offsetMin = new Vector2(-600f, -300f);
+            s.offsetMax = new Vector2(600f, 300f);
+            ui.Box(s, null, new Color(0.02f, 0.04f, 0.07f, 0.72f), true);
+            return r;
+        }
+
+        Text Press(Transform parent, Vector2 anchor, float x, float y, float width, float height, string text, int size, Color back, System.Action click)
+        {
+            return ui.Button(UiKit.Rect(text.Length > 0 ? text : "Botao", parent, anchor, x, y, width, height), text, size, back, UiKit.Paper, click);
+        }
+
+        /// <summary>Título, seta para trás, valor e seta para a frente.</summary>
+        Text Stepper(Transform parent, float y, float width, string label, System.Action<int> step, out Image swatch)
+        {
+            RectTransform r = UiKit.Rect(label, parent, TopLeft, 0f, y, width, 76f);
+            ui.Box(r, ui.Panel, Quiet, false);
+            ui.Label(UiKit.Rect("Nome", r, Left, 22f, 0f, 240f, 60f), label, 34, UiKit.Soft, TextAnchor.MiddleLeft, false);
+            Press(r, Right, -290f, 0f, 76f, 76f, "‹", 64, Quiet, delegate { step(-1); });
+            Press(r, Right, 0f, 0f, 76f, 76f, "›", 64, Quiet, delegate { step(1); });
+            RectTransform box = UiKit.Rect("Valor", r, Right, -80f, 0f, 206f, 60f);
+            swatch = ui.Box(UiKit.Rect("Cor", box, Center, 0f, 0f, 120f, 40f), ui.Panel, Color.white, false);
+            swatch.enabled = false;
+            return ui.Label(box, "", 36, UiKit.Paper, TextAnchor.MiddleCenter, true);
+        }
+
+        Text Stepper(Transform parent, float y, float width, string label, System.Action<int> step)
+        {
+            Image unused;
+            return Stepper(parent, y, width, label, step, out unused);
+        }
+
+        // ------------------------------------------------------------ início
+        void BuildHome()
+        {
+            RectTransform m = New(Page.Home, false);
+            RectTransform side = UiKit.Rect("Coluna", m, Left, 90f, 0f, 640f, 940f);
+            ui.Label(UiKit.Rect("Titulo", side, TopLeft, 0f, -10f, 640f, 170f), "RALLY CAR", 170, UiKit.Paper, TextAnchor.MiddleLeft, true);
+            homeRace = ui.Label(UiKit.Rect("Resumo", side, TopLeft, 4f, -196f, 640f, 50f), "", 42, UiKit.Paper, TextAnchor.MiddleLeft, false);
+            homeBest = ui.Label(UiKit.Rect("Recorde", side, TopLeft, 4f, -250f, 640f, 50f), "", 36, UiKit.Amber, TextAnchor.MiddleLeft, false);
+            Press(side, TopLeft, 0f, -330f, 560f, 130f, "CORRER", 70, UiKit.Red, delegate { race.LoadMap(Profile.Map, true, false); });
+            Press(side, TopLeft, 0f, -476f, 272f, 110f, "GARAGEM", 46, UiKit.Solid, delegate { shownCar = Profile.Car; Go(Page.Garage); });
+            Press(side, TopLeft, 288f, -476f, 272f, 110f, "MAPAS", 46, UiKit.Solid, delegate { shownMap = Profile.Map; Go(Page.Maps); });
+            Press(side, TopLeft, 0f, -602f, 272f, 100f, "OPÇÕES", 42, UiKit.Solid, delegate { before = Page.Home; Go(Page.Options); });
+            screenLabel = Press(side, TopLeft, 288f, -602f, 272f, 100f, "TELA CHEIA", 42, UiKit.Solid, FullScreen);
+            // Atalhos só fazem sentido para quem tem teclado.
+            UiKit.Shade(ui.Label(UiKit.Rect("Teclas", side, TopLeft, 4f, -736f, 700f, 130f),
+                touching ? "" : "W/S acelera e freia   A/D vira   Espaço freio de mão\nE/Q marchas   T câmbio   C câmera   R volta à pista   Z/X limite", 30, UiKit.Paper, TextAnchor.UpperLeft, false));
+        }
+
+        void RefreshHome()
+        {
+            MapInfo map = MapInfo.All[Profile.Map];
+            homeRace.text = map.Name + "  •  " + CarSpec.All[Profile.Car].Name;
+            string suffix = Profile.Map == 0 ? "" : "." + map.Key;
+            float run = PlayerPrefs.GetFloat("rally.melhorCorrida" + suffix, 0f), lap = PlayerPrefs.GetFloat("rally.melhorVolta" + suffix, 0f);
+            homeBest.text = run > 0f ? "Melhor corrida " + RaceManager.FormatTime(run) + "   Volta " + RaceManager.FormatTime(lap) : "";
+        }
+
+        void Home()
+        {
+            if (race.State == RaceState.Menu && race.Shown != Profile.Car) race.ShowCar(Profile.Car);
+            Go(Page.Home);
+        }
+
+        // ------------------------------------------------------------ garagem e loja
+        void BuildGarage()
+        {
+            RectTransform m = New(Page.Garage, false);
+            Swipe(m);
+            RectTransform c = UiKit.Rect("Ficha", m, Left, 70f, 0f, 620f, 900f);
+            ui.Box(c, ui.Panel, UiKit.Solid, true);
+            carBrand = ui.Label(UiKit.Rect("Marca", c, TopLeft, 40f, -34f, 540f, 46f), "", 38, UiKit.Amber, TextAnchor.MiddleLeft, true);
+            carName = ui.Label(UiKit.Rect("Nome", c, TopLeft, 40f, -80f, 560f, 96f), "", 88, UiKit.Paper, TextAnchor.MiddleLeft, true);
+            carKind = ui.Label(UiKit.Rect("Tipo", c, TopLeft, 40f, -180f, 560f, 90f), "", 34, UiKit.Soft, TextAnchor.UpperLeft, false);
+            string[] names = { "VELOCIDADE", "FORÇA", "ADERÊNCIA", "TERRENO RUIM" };
+            bars = new RectTransform[names.Length];
+            for (int i = 0; i < names.Length; i++)
+            {
+                float y = -290f - i * 78f;
+                ui.Label(UiKit.Rect(names[i], c, TopLeft, 40f, y, 400f, 40f), names[i], 32, UiKit.Paper, TextAnchor.MiddleLeft, false);
+                RectTransform b = UiKit.Rect("Barra", c, TopLeft, 40f, y - 42f, 540f, 14f);
+                ui.Box(b, null, Quiet, false);
+                bars[i] = UiKit.Fill("Nota", b);
+                ui.Box(bars[i], null, UiKit.Paper, false);
+            }
+            workLabel = Press(c, TopLeft, 40f, -630f, 540f, 110f, "PERSONALIZAR", 50, UiKit.Red, delegate { Go(Page.Workshop); });
+            workButton = workLabel.transform.parent.gameObject;
+            buyLabel = Press(c, TopLeft, 40f, -630f, 540f, 110f, "COMPRAR", 50, UiKit.Red, BuyCar);
+            buyButton = buyLabel.transform.parent.gameObject;
+            Press(c, TopLeft, 40f, -756f, 540f, 100f, "VOLTAR", 42, Quiet, Home);
+            // Setas grandes dos dois lados do carro.
+            Press(m, BottomRight, -760f, 60f, 130f, 130f, "‹", 110, UiKit.Solid, delegate { TurnCar(-1); });
+            Press(m, BottomRight, -70f, 60f, 130f, 130f, "›", 110, UiKit.Solid, delegate { TurnCar(1); });
+            RectTransform t = UiKit.Rect("Contador", m, BottomRight, -220f, 60f, 520f, 130f);
+            carCount = ui.Label(t, "", 44, UiKit.Paper, TextAnchor.MiddleCenter, true);
+            UiKit.Shade(carCount);
+        }
+
+        void Swipe(RectTransform parent)
+        {
+            RectTransform s = UiKit.Fill("Deslizar", parent);
+            s.offsetMin = new Vector2(700f, 0f);
+            ui.Box(s, null, new Color(0f, 0f, 0f, 0f), true);
+            SwipeArea area = s.gameObject.AddComponent<SwipeArea>();
+            area.Swiped = delegate (int way) { if (page == Page.Garage) TurnCar(way); };
+            area.Turned = delegate (float degrees) { race.CameraRig.Spin += degrees; };
+        }
+
+        void TurnCar(int way)
+        {
+            int n = CarSpec.All.Length;
+            shownCar = (shownCar + way + n) % n;
+            RefreshGarage();
+        }
+
+        void BuyCar()
+        {
+            if (Profile.BuyCar(shownCar)) race.PlayCoin();
+            coins.text = Profile.Coins.ToString();
+            RefreshGarage();
+        }
+
+        void RefreshGarage()
+        {
+            CarSpec s = CarSpec.All[shownCar];
+            // O carro escolhido passa a ser o da corrida; um que ainda não foi comprado só aparece.
+            if (Profile.OwnsCar(shownCar)) Profile.PickCar(shownCar);
+            if (race.Shown != shownCar) race.ShowCar(shownCar);
+            bool mine = Profile.OwnsCar(shownCar);
+            carBrand.text = s.Brand;
+            carName.text = s.Name;
+            carKind.text = s.Kind + "\n" + s.Summary;
+            float[] notes = { s.SpeedScore, s.PowerScore, s.GripScore, s.OffRoadScore };
+            for (int i = 0; i < bars.Length; i++) bars[i].anchorMax = new Vector2(0.08f + 0.92f * notes[i], 1f);
+            workButton.SetActive(mine);
+            buyButton.SetActive(!mine);
+            bool enough = Profile.Coins >= s.Price;
+            buyLabel.text = enough ? "COMPRAR  " + s.Price : "FALTAM " + (s.Price - Profile.Coins) + " MOEDAS";
+            buyLabel.transform.parent.GetComponent<Button>().interactable = enough;
+            carCount.text = (shownCar + 1) + " / " + CarSpec.All.Length + (mine ? "" : "   " + s.Price + " MOEDAS");
+        }
+
+        // ------------------------------------------------------------ personalização
+        void BuildWorkshop()
+        {
+            RectTransform m = New(Page.Workshop, false);
+            Swipe(m);
+            RectTransform c = UiKit.Rect("Oficina", m, Left, 70f, 0f, 640f, 1010f);
+            ui.Box(c, ui.Panel, UiKit.Solid, true);
+            string[] names = { "PINTURA", "ACABAMENTO", "RODAS", "COR DA RODA", "AEROFÓLIO", "ADESIVO", "COR ADESIVO", "NÚMERO", "FARÓIS", "SUSPENSÃO" };
+            RectTransform list = UiKit.Rect("Lista", c, TopLeft, 30f, -30f, 580f, 840f);
+            for (int i = 0; i < names.Length; i++)
+            {
+                int part = i;
+                partValues[i] = Stepper(list, -i * 83f, 580f, names[i], delegate (int way) { Change(part, way); }, out partSwatches[i]);
+            }
+            Press(c, TopLeft, 30f, -872f, 282f, 104f, "PRONTO", 48, UiKit.Red, delegate { Profile.SaveLook(shownCar); Go(Page.Garage); });
+            Press(c, TopLeft, 328f, -872f, 282f, 104f, "ORIGINAL", 42, Quiet, delegate { Profile.ResetLook(shownCar); race.Refit(); RefreshWorkshop(); });
+        }
+
+        void Change(int part, int way)
+        {
+            Profile.Look(shownCar).Step(part, way);
+            Profile.SaveLook(shownCar);
+            race.Refit();
+            RefreshWorkshop();
+        }
+
+        void RefreshWorkshop()
+        {
+            CarLook l = Profile.Look(shownCar);
+            Swatch(0, CarLook.Paints[l.Paint]);
+            partValues[1].text = CarLook.Finishes[l.Finish];
+            partValues[2].text = CarLook.Wheels[l.Wheel];
+            Swatch(3, CarLook.Rims[l.Rim]);
+            partValues[4].text = CarLook.Wings[l.Wing];
+            partValues[5].text = CarLook.Decals[l.Decal];
+            Swatch(6, CarLook.Paints[l.DecalColor]);
+            partValues[7].text = l.Number.ToString();
+            Swatch(8, CarLook.LightColors[l.Light]);
+            partValues[9].text = CarLook.Heights[l.Height];
+        }
+
+        void Swatch(int i, Color c)
+        {
+            partSwatches[i].enabled = true;
+            partSwatches[i].color = c;
+        }
+
+        // ------------------------------------------------------------ mapas
+        void BuildMaps()
+        {
+            RectTransform m = New(Page.Maps, true);
+            ui.Label(UiKit.Rect("Titulo", m, TopLeft, 90f, -34f, 800f, 90f), "MAPAS", 88, UiKit.Paper, TextAnchor.MiddleLeft, true);
+            int n = MapInfo.All.Length;
+            cards = new Image[n];
+            cardPrices = new Text[n];
+            cardRoutes = new RawImage[n];
+            const float width = 416f, gap = 24f;
+            RectTransform row = UiKit.Rect("Cartoes", m, Top, 0f, -150f, n * width + (n - 1) * gap, 500f);
+            for (int i = 0; i < n; i++)
+            {
+                int map = i;
+                RectTransform c = UiKit.Rect(MapInfo.All[i].Name, row, TopLeft, i * (width + gap), 0f, width, 500f);
+                Press(c, Center, 0f, 0f, width, 500f, "", 10, Color.white, delegate { PickMap(map); });
+                cards[i] = c.GetChild(0).GetComponent<Image>();
+                RectTransform pic = UiKit.Rect("Percurso", c, Top, 0f, -16f, 290f, 290f);
+                cardRoutes[i] = pic.gameObject.AddComponent<RawImage>();
+                cardRoutes[i].raycastTarget = false;
+                cardRoutes[i].enabled = false;
+                ui.Label(UiKit.Rect("Nome", c, TopLeft, 28f, -312f, 380f, 60f), MapInfo.All[i].Name, 54, UiKit.Paper, TextAnchor.MiddleLeft, true);
+                Text about = ui.Label(UiKit.Rect("Resumo", c, TopLeft, 28f, -372f, 366f, 80f), MapInfo.All[i].Summary, 32, UiKit.Soft, TextAnchor.UpperLeft, false);
+                about.horizontalOverflow = HorizontalWrapMode.Wrap;
+                cardPrices[i] = ui.Label(UiKit.Rect("Preco", c, BottomLeft, 28f, 10f, 380f, 44f), "", 34, UiKit.Amber, TextAnchor.MiddleLeft, true);
+            }
+            mapBest = ui.Label(UiKit.Rect("Recorde", m, Top, 0f, -664f, 1700f, 44f), "", 36, UiKit.Amber, TextAnchor.MiddleCenter, false);
+            RectTransform o = UiKit.Rect("Ajustes", m, Top, 0f, -724f, 1736f, 80f);
+            levelValue = Stepper(o, 0f, 850f, "DIFICULDADE", delegate (int way) { Profile.SetLevel((Difficulty)(((int)Profile.Level + way + 3) % 3)); RefreshMaps(); });
+            RectTransform o2 = UiKit.Rect("Colisao", o, TopLeft, 886f, 0f, 850f, 80f);
+            contactValue = Stepper(o2, 0f, 850f, "BATER NOS RIVAIS", delegate { Profile.SetContact(!Profile.Contact); RefreshMaps(); });
+            RectTransform go = UiKit.Rect("Acoes", m, Top, 0f, -836f, 1736f, 130f);
+            Press(go, TopLeft, 0f, 0f, 340f, 130f, "VOLTAR", 46, Quiet, Home);
+            freeButton = Press(go, TopLeft, 364f, 0f, 660f, 130f, "PASSEIO LIVRE", 54, Quiet, delegate { race.LoadMap(Profile.Map, true, true); }).transform.parent.gameObject;
+            runLabel = Press(go, TopLeft, 1048f, 0f, 688f, 130f, "CORRER", 66, UiKit.Red, RunOrBuy);
+        }
+
+        void PickMap(int i) { shownMap = i; RefreshMaps(); }
+
+        void RunOrBuy()
+        {
+            if (Profile.OwnsMap(shownMap)) { race.LoadMap(Profile.Map, true, false); return; }
+            if (Profile.BuyMap(shownMap)) race.PlayCoin();
+            coins.text = Profile.Coins.ToString();
+            RefreshMaps();
+        }
+
+        void RefreshMaps()
+        {
+            bool mine = Profile.OwnsMap(shownMap);
+            if (mine) Profile.PickMap(shownMap);
+            for (int i = 0; i < cards.Length; i++)
+            {
+                cards[i].color = i == shownMap ? new Color(0.20f, 0.32f, 0.44f, 0.96f) : new Color(0.07f, 0.10f, 0.14f, 0.92f);
+                cardPrices[i].text = Profile.OwnsMap(i) ? "" : MapInfo.All[i].Price + " MOEDAS";
+            }
+            MapInfo map = MapInfo.All[shownMap];
+            float run = PlayerPrefs.GetFloat("rally.melhorCorrida" + (shownMap == 0 ? "" : "." + map.Key), 0f);
+            mapBest.text = map.Laps + (map.Laps > 1 ? " voltas" : " volta") + "   •   vitória vale " + Profile.Reward(1, map, Profile.Level, false) + " moedas" + (run > 0f ? "   •   recorde " + RaceManager.FormatTime(run) : "");
+            levelValue.text = LevelNames[(int)Profile.Level];
+            contactValue.text = Profile.Contact ? "LIGADO" : "DESLIGADO";
+            freeButton.SetActive(mine);
+            bool enough = mine || Profile.Coins >= map.Price;
+            runLabel.text = mine ? "CORRER" : enough ? "COMPRAR  " + map.Price : "FALTAM " + (map.Price - Profile.Coins);
+            runLabel.transform.parent.GetComponent<Button>().interactable = enough;
+        }
+
+        /// <summary>Desenha o percurso de cada cartão, um por quadro, na primeira vez que a página abre.</summary>
+        IEnumerator DrawRoutes()
+        {
+            for (int i = 0; i < cardRoutes.Length; i++)
+            {
+                if (cardRoutes[i].enabled) continue;
+                yield return null;
+                Rect area;
+                cardRoutes[i].texture = MiniMap.Paint(new TrackLayout(MapInfo.All[i]), 256, out area);
+                cardRoutes[i].enabled = true;
+            }
+        }
+
+        // ------------------------------------------------------------ opções
+        void BuildOptions()
+        {
+            RectTransform m = New(Page.Options, true);
+            RectTransform c = UiKit.Rect("Cartao", m, Center, 0f, 0f, 900f, 980f);
+            ui.Box(c, ui.Panel, UiKit.Solid, true);
+            ui.Label(UiKit.Rect("Titulo", c, TopLeft, 50f, -30f, 800f, 90f), "OPÇÕES", 80, UiKit.Paper, TextAnchor.MiddleLeft, true);
+            RectTransform list = UiKit.Rect("Lista", c, TopLeft, 50f, -140f, 800f, 700f);
+            volume = Bar(list, 0f, "VOLUME GERAL", Profile.SetVolume);
+            engineVolume = Bar(list, -92f, "VOLUME DO MOTOR", Profile.SetEngineVolume);
+            gearboxValue = Stepper(list, -184f, 800f, "CÂMBIO", delegate { race.ToggleGearbox(); RefreshOptions(); });
+            qualityValue = Stepper(list, -276f, 800f, "QUALIDADE", delegate { quality.Next(); });
+            meterValue = Stepper(list, -368f, 800f, "MEDIDOR", delegate { Meter = !Meter; PlayerPrefs.SetInt(MeterKey, Meter ? 1 : 0); RefreshOptions(); });
+            screenLabel2 = Press(list, TopLeft, 0f, -470f, 800f, 92f, "TELA CHEIA", 42, Quiet, FullScreen);
+            Press(list, TopLeft, 0f, -574f, 800f, 92f, "EDITAR CONTROLES DA TELA", 42, Quiet, OpenLayout);
+            Press(c, Bottom, 0f, 36f, 800f, 104f, "PRONTO", 50, UiKit.Red, delegate { Go(before); });
+        }
+
+        SlideBar Bar(Transform parent, float y, string label, System.Action<float, bool> moved)
+        {
+            RectTransform r = UiKit.Rect(label, parent, TopLeft, 0f, y, 800f, 76f);
+            ui.Label(UiKit.Rect("Nome", r, Left, 22f, 0f, 320f, 60f), label, 34, UiKit.Soft, TextAnchor.MiddleLeft, false);
+            return ui.Slider(UiKit.Rect("Valor", r, Right, 0f, 0f, 430f, 60f), moved);
+        }
+
+        void RefreshOptions()
+        {
+            if (gearboxValue == null) return;
+            volume.Set(Profile.Volume);
+            engineVolume.Set(Profile.EngineVolume);
+            gearboxValue.text = race.Manual ? "MANUAL" : "AUTOMÁTICO";
+            qualityValue.text = quality.Automatic ? "AUTO: " + TierNames[(int)quality.Tier] : TierNames[(int)quality.Tier];
+            meterValue.text = Meter ? "LIGADO" : "DESLIGADO";
+        }
+
+        // ------------------------------------------------------------ tela cheia
+        void FullScreen()
+        {
+            if (WebBridge.Mode == ScreenMode.Unsupported) { if (page != Page.Install) before = page == Page.Options ? before : page; Go(Page.Install); return; }
+            WebBridge.ToggleFullscreen();
+            StartCoroutine(RefreshSoon());
+        }
+
+        /// <summary>O navegador demora um instante para trocar de modo.</summary>
+        IEnumerator RefreshSoon()
+        {
+            yield return new WaitForSecondsRealtime(0.6f);
+            RefreshScreen();
+        }
+
+        void RefreshScreen()
+        {
+            ScreenMode s = WebBridge.Mode;
+            string text = s == ScreenMode.Active ? "SAIR DA TELA CHEIA" : "TELA CHEIA";
+            screenLabel.text = s == ScreenMode.Active ? "SAIR DA TELA" : text;
+            screenLabel2.text = text;
+            // Aberto pelo ícone já ocupa a tela toda.
+            screenLabel.transform.parent.gameObject.SetActive(s != ScreenMode.Installed);
+            screenLabel2.transform.parent.gameObject.SetActive(s != ScreenMode.Installed);
+        }
+
+        void BuildInstall()
+        {
+            RectTransform m = New(Page.Install, true);
+            RectTransform c = UiKit.Rect("Cartao", m, Center, 0f, 0f, 1160f, 740f);
+            ui.Box(c, ui.Panel, UiKit.Solid, true);
+            ui.Label(UiKit.Rect("Titulo", c, TopLeft, 60f, -46f, 1040f, 90f), "TELA CHEIA NO SEU APARELHO", 72, UiKit.Paper, TextAnchor.MiddleLeft, true);
+            string[] steps =
+            {
+                "Este navegador não deixa o jogo abrir a tela cheia.\nVocê pode colocar o jogo na tela de início:",
+                "1.  Toque em Compartilhar.",
+                "2.  Escolha Adicionar à Tela de Início.",
+                "3.  Abra o Rally Car pelo ícone novo."
+            };
+            float[] y = { -170f, -300f, -370f, -440f };
+            for (int i = 0; i < steps.Length; i++)
+                ui.Label(UiKit.Rect("Passo " + i, c, TopLeft, 60f, y[i], 1040f, 100f), steps[i], 44, i == 0 ? UiKit.Soft : UiKit.Paper, TextAnchor.UpperLeft, false);
+            Press(c, Bottom, 0f, 46f, 700f, 110f, "ENTENDI", 50, UiKit.Red, delegate { Go(before); });
+        }
+
+        // ------------------------------------------------------------ editor de controles
+        void BuildLayout()
+        {
+            RectTransform m = New(Page.Layout, false);
+            RectTransform c = UiKit.Rect("Barra", m, Top, 0f, -150f, 760f, 420f);
+            ui.Box(c, ui.Panel, UiKit.Solid, true);
+            layoutName = ui.Label(UiKit.Rect("Nome", c, Top, 0f, -18f, 700f, 50f), "", 38, UiKit.Paper, TextAnchor.MiddleCenter, true);
+            ui.Label(UiKit.Rect("Tamanho", c, TopLeft, 36f, -86f, 260f, 84f), "TAMANHO", 34, UiKit.Soft, TextAnchor.MiddleLeft, false);
+            Press(c, TopRight, -230f, -86f, 180f, 84f, "−", 64, Quiet, delegate { layout.Resize(-0.1f); });
+            Press(c, TopRight, -36f, -86f, 180f, 84f, "+", 64, Quiet, delegate { layout.Resize(0.1f); });
+            ui.Label(UiKit.Rect("Transparencia", c, TopLeft, 36f, -184f, 300f, 84f), "OPACIDADE", 34, UiKit.Soft, TextAnchor.MiddleLeft, false);
+            alphaBar = ui.Slider(UiKit.Rect("Valor", c, TopRight, -36f, -196f, 374f, 60f), delegate (float v, bool done) { layout.SetAlpha(v); });
+            Press(c, TopLeft, 36f, -290f, 218f, 100f, "SALVAR", 42, UiKit.Red, delegate { layout.Save(); CloseLayout(); });
+            Press(c, TopLeft, 271f, -290f, 218f, 100f, "RESTAURAR", 36, Quiet, delegate { layout.Restore(); });
+            Press(c, TopLeft, 506f, -290f, 218f, 100f, "CANCELAR", 36, Quiet, CloseLayout);
+        }
+
+        void OpenLayout()
+        {
+            layout.Edit(true);
+            Go(Page.Layout);
+            RefreshLayout();
+        }
+
+        /// <summary>Sair sem salvar volta ao que estava gravado.</summary>
+        void CloseLayout()
+        {
+            layout.Load();
+            layout.Edit(false);
+            Go(Page.Options);
+        }
+
+        void RefreshLayout()
+        {
+            if (layoutName == null) return;
+            layoutName.text = layout.ChosenName.Length == 0 ? "Arraste um controle para mover" : layout.ChosenName + "   " + Mathf.RoundToInt(layout.ChosenSize * 100f) + "%";
+            alphaBar.Set(layout.Alpha);
+        }
+
+        // ------------------------------------------------------------ pausa e resultado
+        void BuildPause()
+        {
+            RectTransform m = New(Page.Pause, true);
+            RectTransform c = UiKit.Rect("Cartao", m, Center, 0f, 0f, 620f, 690f);
+            ui.Box(c, ui.Panel, UiKit.Solid, true);
+            ui.Label(UiKit.Rect("Titulo", c, Top, 0f, -36f, 560f, 100f), "PAUSA", 92, UiKit.Paper, TextAnchor.MiddleCenter, true);
+            Press(c, Top, 0f, -160f, 520f, 120f, "CONTINUAR", 54, UiKit.Red, delegate { race.SetPaused(false); });
+            Press(c, Top, 0f, -298f, 520f, 104f, "RECOMEÇAR", 44, Quiet, race.StartRace);
+            Press(c, Top, 0f, -416f, 520f, 104f, "OPÇÕES", 44, Quiet, delegate { before = Page.Pause; Go(Page.Options); });
+            Press(c, Top, 0f, -534f, 520f, 104f, "MENU", 44, Quiet, race.ToMenu);
+        }
+
+        void BuildFinish()
+        {
+            RectTransform m = New(Page.Finish, false);
+            RectTransform f = UiKit.Rect("Resultado", m, Left, 90f, 0f, 600f, 860f);
+            ui.Box(f, ui.Panel, UiKit.Solid, true);
+            finishTitle = ui.Label(UiKit.Rect("Posicao", f, Top, 0f, -36f, 560f, 170f), "", 180, UiKit.Paper, TextAnchor.MiddleCenter, true);
+            finishTime = ui.Label(UiKit.Rect("Tempo", f, Top, 0f, -226f, 560f, 60f), "", 50, UiKit.Paper, TextAnchor.MiddleCenter, false);
+            finishLap = ui.Label(UiKit.Rect("Volta", f, Top, 0f, -290f, 560f, 50f), "", 40, UiKit.Soft, TextAnchor.MiddleCenter, false);
+            finishRecord = ui.Label(UiKit.Rect("Recorde", f, Top, 0f, -346f, 560f, 60f), "", 44, UiKit.Paper, TextAnchor.MiddleCenter, true);
+            finishCoins = ui.Label(UiKit.Rect("Moedas", f, Top, 0f, -420f, 560f, 70f), "", 60, UiKit.Amber, TextAnchor.MiddleCenter, true);
+            Press(f, Top, 0f, -520f, 500f, 120f, "CORRER DE NOVO", 54, UiKit.Red, race.StartRace);
+            Press(f, Top, 0f, -660f, 500f, 100f, "MENU", 44, Quiet, race.ToMenu);
+        }
+
+        void RefreshFinish()
+        {
+            finishTitle.text = "P" + race.Position;
+            finishTitle.color = race.Position == 1 ? UiKit.Amber : UiKit.Paper;
+            finishTime.text = "Tempo  " + RaceManager.FormatTime(race.PlayerProgress.FinishTime);
+            finishLap.text = "Melhor volta  " + RaceManager.FormatTime(race.PlayerProgress.BestLap);
+            finishRecord.text = race.NewRecord ? "NOVO RECORDE" : "Recorde  " + RaceManager.FormatTime(race.BestRace);
+            finishCoins.text = "+ " + race.Earned + " MOEDAS";
+        }
+    }
+}

@@ -4,27 +4,46 @@ using UnityEngine;
 namespace RallyCar
 {
     /// <summary>
-    /// Modelo do carro de rally feito só com código. Origem no chão, entre as rodas; +Z é a frente.
-    /// UV.x = quanto a cor da equipe tinge a peça; UV.y = material (ver constantes abaixo, lidas pelo shader RallyCar/Carro).
+    /// Modelos dos carros feitos só com código, a partir das medidas de CarSpec e das escolhas de CarLook.
+    /// Origem no chão, entre as rodas; +Z é a frente. UV.x: 0 = cor própria, 1 = pintura, 2 = cor das rodas;
+    /// UV.y = material (ver constantes abaixo, lidas pelo shader RallyCar/Carro).
     /// </summary>
-    public static class CarMeshes
+    public class CarMeshes
     {
-        public const float WheelRadius = 0.33f, HalfTrack = 0.79f, FrontAxle = 1.28f, RearAxle = -1.27f;
         public const float Paint = 0f, Glass = 1f, Rubber = 2f, Metal = 3f, HeadLight = 4f, BrakeLight = 5f, Cloth = 6f;
 
         static readonly Color White = new Color(0.86f, 0.86f, 0.85f, 1f), Black = new Color(0.02f, 0.02f, 0.023f, 1f), Dark = new Color(0.05f, 0.05f, 0.055f, 1f),
                               Steel = new Color(0.55f, 0.56f, 0.58f, 1f), Lamp = new Color(1f, 0.97f, 0.9f, 1f), RedLamp = new Color(0.75f, 0.02f, 0.02f, 1f),
-                              GlassTint = new Color(0.03f, 0.04f, 0.05f, 1f), Gold = new Color(0.55f, 0.40f, 0.14f, 1f), Well = new Color(0.012f, 0.012f, 0.014f, 0.4f);
+                              GlassTint = new Color(0.03f, 0.04f, 0.05f, 1f), Rim = new Color(1f, 1f, 1f, 1f), Well = new Color(0.012f, 0.012f, 0.014f, 0.4f);
 
-        const float ArchRadius = 0.415f, ArchY = 0.335f;
+        readonly CarSpec spec;
+        readonly CarLook look;
+        readonly bool fine;
+        readonly float ArchRadius, ArchY, FrontAxle, RearAxle, Nose, Tail;
+        readonly float[][] Keys;
+        // Base da cabine (frente, trás, meia largura), teto (frente, trás, meia largura), cintura e teto.
+        readonly float f0, r0, w0, f1, r1, w1, BeltY, RoofY;
 
-        // z, assoalho, topo (capô ou linha da cintura), meia largura
-        static readonly float[][] Keys =
+        /// <param name="fine">Falso = versão leve, para carros longe da câmera.</param>
+        public CarMeshes(CarSpec spec, CarLook look, bool fine)
         {
-            new[] { -2.08f, 0.46f, 0.93f, 0.755f }, new[] { -2.00f, 0.36f, 0.965f, 0.815f }, new[] { -1.80f, 0.29f, 0.985f, 0.85f }, new[] { -1.27f, 0.235f, 0.985f, 0.885f },
-            new[] { -0.70f, 0.215f, 0.965f, 0.878f }, new[] { 0.20f, 0.215f, 0.945f, 0.875f }, new[] { 0.85f, 0.215f, 0.93f, 0.88f }, new[] { 1.28f, 0.225f, 0.875f, 0.885f },
-            new[] { 1.66f, 0.24f, 0.80f, 0.862f }, new[] { 1.90f, 0.26f, 0.725f, 0.81f }, new[] { 2.05f, 0.29f, 0.645f, 0.735f }, new[] { 2.12f, 0.36f, 0.56f, 0.665f }
-        };
+            this.spec = spec;
+            this.look = look;
+            this.fine = fine;
+            ArchRadius = spec.Open ? 0f : spec.Arch;
+            ArchY = spec.WheelRadius + 0.005f;
+            FrontAxle = spec.FrontAxle;
+            RearAxle = spec.RearAxle;
+            Keys = new float[spec.Keys.Length][];
+            for (int i = 0; i < Keys.Length; i++) Keys[i] = new[] { spec.Keys[i][0], spec.Keys[i][1] + spec.Lift, spec.Keys[i][2] + spec.Lift, spec.Keys[i][3] };
+            Tail = Keys[0][0];
+            Nose = Keys[Keys.Length - 1][0];
+            float[] c = spec.Cabin;
+            f0 = c[0]; r0 = c[1]; w0 = c[2]; f1 = c[3]; r1 = c[4]; w1 = c[5];
+            BeltY = c[6] + spec.Lift;
+            RoofY = c[7] + spec.Lift;
+        }
+
         // Perfil lateral: altura relativa e largura relativa. O vinco em 0.66 é a linha de caráter da porta.
         static readonly float[] SideH = { 0f, 0.06f, 0.20f, 0.42f, 0.64f, 0.67f, 0.84f, 0.95f, 1f };
         static readonly float[] SideW = { 0.93f, 0.968f, 0.99f, 1f, 1f, 0.982f, 0.95f, 0.915f, 0.86f };
@@ -33,17 +52,19 @@ namespace RallyCar
         static Vector3 P(float x, float y, float z) { return new Vector3(x, y, z); }
 
         /// <summary>Lataria, vidros, faróis e acessórios em uma malha só (uma chamada de desenho por carro).</summary>
-        public static MeshBuilder Body(string number)
+        public MeshBuilder Body()
         {
             MeshBuilder m = new MeshBuilder();
             Shell(m);
-            Cabin(m);
+            if (spec.Open) Frame(m); else Cabin(m);
+            if (spec.Bed) Bed(m);
             Lights(m);
-            Extras(m, number);
+            Extras(m, look.Number.ToString());
+            Wing(m);
             return m.Smoothed(33f);
         }
 
-        static float[] KeyAt(float z)
+        float[] KeyAt(float z)
         {
             int i = 0;
             while (i < Keys.Length - 2 && Keys[i + 1][0] < z) i++;
@@ -69,32 +90,32 @@ namespace RallyCar
         }
 
         /// <summary>Meia largura da lataria em (z, y): usada para colar adesivos na porta.</summary>
-        static float WidthAt(float z, float y)
+        float WidthAt(float z, float y)
         {
             float[] k = KeyAt(z);
             return k[3] * SideWidth(Mathf.Clamp01((y - k[1]) / (k[2] - k[1])));
         }
 
-        static float ArchTop(float z)
+        float ArchTop(float z)
         {
             float d = Mathf.Min(Mathf.Abs(z - FrontAxle), Mathf.Abs(z - RearAxle));
             return d >= ArchRadius ? -1f : ArchY + Mathf.Sqrt(ArchRadius * ArchRadius - d * d);
         }
 
-        static void Shell(MeshBuilder m)
+        void Shell(MeshBuilder m)
         {
             // Estações ao longo do carro, mais densas nos arcos das rodas.
             List<float> zs = new List<float>();
-            for (int i = 0; i <= 44; i++) zs.Add(Mathf.Lerp(-2.08f, 2.12f, i / 44f));
-            foreach (float axle in new[] { FrontAxle, RearAxle })
+            int steps = fine ? 44 : 16, around = fine ? 14 : 6, n = fine ? 17 : 7; // n = pontos de cada lado, de baixo até o topo
+            for (int i = 0; i <= steps; i++) zs.Add(Mathf.Lerp(Tail, Nose, i / (float)steps));
+            foreach (float axle in spec.Open ? new float[0] : new[] { FrontAxle, RearAxle })
             {
                 zs.RemoveAll(z => Mathf.Abs(z - axle) < ArchRadius + 0.03f);
-                for (int i = 0; i <= 14; i++) zs.Add(axle - ArchRadius * 0.9999f * Mathf.Cos(Mathf.PI * i / 14f));
+                for (int i = 0; i <= around; i++) zs.Add(axle - ArchRadius * 0.9999f * Mathf.Cos(Mathf.PI * i / around));
                 zs.Add(axle - ArchRadius - 0.001f); zs.Add(axle + ArchRadius + 0.001f);
             }
             zs.Sort();
 
-            const int n = 17; // pontos de cada lado, de baixo até o topo
             for (int i = 0; i < zs.Count - 1; i++)
             {
                 for (int side = -1; side <= 1; side += 2)
@@ -103,22 +124,23 @@ namespace RallyCar
                     for (int k = 0; k < n - 1; k++)
                     {
                         float y = (a[k].y + b[k + 1].y) * 0.5f, z = (zs[i] + zs[i + 1]) * 0.5f;
-                        bool skirt = y < 0.345f && ArchTop(z) < 0f;
+                        bool skirt = y < 0.345f + spec.Lift * 1.4f + (spec.Boxy ? 0.05f : 0f) && ArchTop(z) < 0f;
                         Set(m, skirt ? 0f : 1f, skirt ? Rubber : Paint);
                         Color c = skirt ? Dark : White;
                         if (side > 0) m.Quad(a[k], a[k + 1], b[k + 1], b[k], c);
                         else m.Quad(a[k], b[k], b[k + 1], a[k + 1], c);
                     }
                     // Assoalho e caixa de roda.
-                    float inner = 0.50f * side;
+                    float inner = (spec.HalfTrack - spec.TyreWidth - 0.06f) * side;
                     bool arch = ArchTop((zs[i] + zs[i + 1]) * 0.5f) > 0f;
                     Set(m, 0f, Rubber);
                     Vector3 ai = P(arch ? inner : 0f, a[0].y, zs[i]), bi = P(arch ? inner : 0f, b[0].y, zs[i + 1]);
                     if (side > 0) m.Quad(ai, a[0], b[0], bi, Well); else m.Quad(ai, bi, b[0], a[0], Well);
                     if (!arch) continue;
-                    Vector3 af = P(inner, 0.25f, zs[i]), bf = P(inner, 0.25f, zs[i + 1]);
-                    if (side > 0) { m.Quad(af, ai, bi, bf, Well); m.Quad(P(0f, 0.25f, zs[i]), af, bf, P(0f, 0.25f, zs[i + 1]), Well); }
-                    else { m.Quad(af, bf, bi, ai, Well); m.Quad(P(0f, 0.25f, zs[i]), P(0f, 0.25f, zs[i + 1]), bf, af, Well); }
+                    float floor = 0.25f + spec.Lift;
+                    Vector3 af = P(inner, floor, zs[i]), bf = P(inner, floor, zs[i + 1]);
+                    if (side > 0) { m.Quad(af, ai, bi, bf, Well); m.Quad(P(0f, floor, zs[i]), af, bf, P(0f, floor, zs[i + 1]), Well); }
+                    else { m.Quad(af, bf, bi, ai, Well); m.Quad(P(0f, floor, zs[i]), P(0f, floor, zs[i + 1]), bf, af, Well); }
                 }
                 // Capô e tampa: fecham o topo com leve abaulado.
                 Lid(m, zs[i], zs[i + 1]);
@@ -126,14 +148,15 @@ namespace RallyCar
             Cap(m, zs[0], n, false);
             Cap(m, zs[zs.Count - 1], n, true);
 
+            if (spec.Open) return;
             foreach (float axle in new[] { FrontAxle, RearAxle })
                 for (int side = -1; side <= 1; side += 2) Flare(m, axle, side);
         }
 
-        static Vector3[] Rib(float z, int side, int n)
+        Vector3[] Rib(float z, int side, int n)
         {
             float[] k = KeyAt(z);
-            float from = Mathf.Max(k[1], ArchTop(z));
+            float from = Mathf.Max(k[1], Mathf.Min(ArchTop(z), k[2] - 0.06f));
             Vector3[] r = new Vector3[n];
             for (int i = 0; i < n; i++)
             {
@@ -144,30 +167,32 @@ namespace RallyCar
             return r;
         }
 
-        static void Lid(MeshBuilder m, float z0, float z1)
+        void Lid(MeshBuilder m, float z0, float z1)
         {
-            const int n = 10;
+            int n = fine ? 10 : 6;
             float[] a = KeyAt(z0), b = KeyAt(z1);
             for (int i = 0; i < n; i++)
             {
                 float u0 = -1f + 2f * i / n, u1 = -1f + 2f * (i + 1) / n;
                 Color c = White;
                 // Vão da cabine: aberto, para a câmera interna enxergar o painel.
-                if (z0 > -1.86f && z1 < 0.84f && i > 0 && i < n - 1) continue;
+                if (z0 > r0 + 0.17f && z1 < f0 - 0.18f && i > 0 && i < n - 1) continue;
+                // Caçamba aberta.
+                if (spec.Bed && z0 > Tail + 0.08f && z1 < r0 + 0.02f && i > 0 && i < n - 1) continue;
                 Set(m, 1f, Paint);
                 m.Quad(LidPoint(a, u0), LidPoint(b, u0), LidPoint(b, u1), LidPoint(a, u1), c);
             }
         }
 
-        static Vector3 LidPoint(float[] k, float u)
+        Vector3 LidPoint(float[] k, float u)
         {
             float w = k[3] * SideW[SideW.Length - 1];
             // Dois vincos no capô e um abaulado geral.
             float bulge = 0.045f * (1f - u * u) + 0.012f * Noise.SmoothStep(0.62f, 0.5f, Mathf.Abs(u)) * Noise.SmoothStep(0.8f, 1.1f, k[0]);
-            return P(u * w, k[2] + bulge * Noise.SmoothStep(2.14f, 1.9f, Mathf.Abs(k[0])), k[0]);
+            return P(u * w, k[2] + bulge * (spec.Bed && k[0] < 0f ? 0f : 1f) * Noise.SmoothStep(0.02f, 0.24f, Mathf.Min(Nose + 0.02f - k[0], k[0] - Tail + 0.02f)), k[0]);
         }
 
-        static void Cap(MeshBuilder m, float z, int n, bool front)
+        void Cap(MeshBuilder m, float z, int n, bool front)
         {
             Vector3[] r = Rib(z, 1, n);
             Set(m, 1f, Paint);
@@ -178,10 +203,12 @@ namespace RallyCar
             }
         }
 
-        static void Flare(MeshBuilder m, float axle, int side)
+        void Flare(MeshBuilder m, float axle, int side)
         {
-            const int n = 18;
-            Set(m, 1f, Paint);
+            int n = fine ? 18 : 8;
+            // Utilitários têm para-lama preto, de plástico.
+            Color tone = spec.Boxy ? Dark : White;
+            Set(m, spec.Boxy ? 0f : 1f, spec.Boxy ? Rubber : Paint);
             Vector3[] last = null;
             for (int i = 0; i <= n; i++)
             {
@@ -198,25 +225,23 @@ namespace RallyCar
                 if (last != null)
                     for (int k = 0; k < 3; k++)
                     {
-                        if (side > 0) m.Quad(last[k], ring[k], ring[k + 1], last[k + 1], White);
-                        else m.Quad(last[k], last[k + 1], ring[k + 1], ring[k], White);
+                        if (side > 0) m.Quad(last[k], ring[k], ring[k + 1], last[k + 1], tone);
+                        else m.Quad(last[k], last[k + 1], ring[k + 1], ring[k], tone);
                     }
                 last = ring;
             }
         }
 
         // ------------------------------------------------------------ cabine
-        const float BeltY = 0.945f, RoofY = 1.425f;
-
         /// <summary>Frente, traseira e meia largura da cabine a uma altura t.</summary>
-        static void CabinSize(float t, out float front, out float rear, out float width)
+        void CabinSize(float t, out float front, out float rear, out float width)
         {
-            front = Mathf.Lerp(1.02f, 0.22f, t * (0.72f + 0.28f * t));
-            rear = Mathf.Lerp(-2.03f, -1.62f, Mathf.Pow(t, 1.5f));
-            width = Mathf.Lerp(0.765f, 0.575f, Mathf.Pow(t, 1.25f));
+            front = Mathf.Lerp(f0, f1, t * (0.72f + 0.28f * t));
+            rear = Mathf.Lerp(r0, r1, Mathf.Pow(t, 1.5f));
+            width = Mathf.Lerp(w0, w1, Mathf.Pow(t, 1.25f));
         }
 
-        static Vector3 CabinPoint(int i, int n, float t)
+        Vector3 CabinPoint(int i, int n, float t)
         {
             // t: 0 na cintura, 1 no teto. Retângulo arredondado que encolhe ao subir.
             float zf, zr, w;
@@ -224,17 +249,18 @@ namespace RallyCar
             float a = 2f * Mathf.PI * i / n;
             float cx = Mathf.Cos(a), cz = Mathf.Sin(a);
             // Superelipse: laterais retas, cantos redondos.
-            const float e = 0.36f;
+            float e = spec.Boxy ? 0.24f : spec.Round ? 0.46f : 0.36f;
             float sx = Mathf.Sign(cx) * Mathf.Pow(Mathf.Abs(cx), e), sz = Mathf.Sign(cz) * Mathf.Pow(Mathf.Abs(cz), e);
             float mid = (zf + zr) * 0.5f, half = (zf - zr) * 0.5f;
             float y = Mathf.Lerp(BeltY - 0.03f, RoofY, t);
             return P(sx * w, y, mid + sz * half);
         }
 
-        static void Cabin(MeshBuilder m)
+        void Cabin(MeshBuilder m)
         {
-            const int n = 72;
-            float[] levels = { 0f, 0.07f, 0.13f, 0.3f, 0.5f, 0.7f, 0.86f, 0.93f, 1f };
+            int n = fine ? 72 : 36;
+            float[] levels = fine ? new[] { 0f, 0.07f, 0.13f, 0.3f, 0.5f, 0.7f, 0.86f, 0.93f, 1f } : new[] { 0f, 0.13f, 0.5f, 0.86f, 1f };
+            float reach = Mathf.Min(0.40f, 0.13f * (f0 - r0)), pillar = Mathf.Lerp(f1, r1, 0.33f);
             for (int l = 0; l < levels.Length - 1; l++)
             {
                 for (int i = 0; i < n; i++)
@@ -246,14 +272,14 @@ namespace RallyCar
                     float front, rear, w;
                     CabinSize(slope, out front, out rear, out w);
                     bool screen = mid.z > front - 0.30f && Mathf.Abs(mid.x) < w * 0.93f, tail = mid.z < rear + 0.24f && Mathf.Abs(mid.x) < w * 0.86f;
-                    bool window = Mathf.Abs(mid.x) > w * 0.90f && mid.z < front - 0.24f && mid.z > rear + 0.40f && Mathf.Abs(mid.z + 0.38f) > 0.055f;
+                    bool window = Mathf.Abs(mid.x) > w * 0.90f && mid.z < front - 0.24f && mid.z > rear + reach && Mathf.Abs(mid.z - pillar) > 0.055f;
                     bool glass = band && (screen || tail || window);
                     if (glass) Set(m, 0f, Glass); else if (band) Set(m, 0f, Rubber); else Set(m, 1f, Paint);
                     m.Quad(a, b, c, d, glass ? GlassTint : band ? Black : White);
                 }
             }
             // Teto levemente abaulado.
-            const int rings = 5;
+            int rings = fine ? 5 : 2;
             Set(m, 1f, Paint);
             for (int r = 0; r < rings; r++)
             {
@@ -265,57 +291,166 @@ namespace RallyCar
             }
         }
 
-        static Vector3 Roof(int i, int n, float t)
+        Vector3 Roof(int i, int n, float t)
         {
-            Vector3 e = CabinPoint(i, n, 1f), c = P(0f, RoofY, -0.7f);
+            Vector3 e = CabinPoint(i, n, 1f), c = P(0f, RoofY, (f1 + r1) * 0.5f);
             Vector3 p = e + (c - e) * t;
             p.y = RoofY + 0.05f * (1f - (1f - t) * (1f - t));
             return p;
         }
 
         // ------------------------------------------------------------ faróis e lanternas
-        static void Lights(MeshBuilder m)
+        void Lights(MeshBuilder m)
         {
+            float brow = KeyAt(Nose - 0.075f)[2] + 0.027f, mid = Mathf.Lerp(Keys[Keys.Length - 1][1], Keys[Keys.Length - 1][2], 0.62f), wide = Keys[Keys.Length - 1][3];
+            float[] back = Keys[0];
+            float high = Mathf.Lerp(back[1], back[2], 0.67f);
             for (int side = -1; side <= 1; side += 2)
             {
-                // Farol: quatro cantos colados na curva da frente.
-                Patch(m, side, 1.72f, 2.045f, 0.565f, 0.675f, 0.010f, HeadLight, Lamp, 0f);
-                Patch(m, side, 1.68f, 2.06f, 0.545f, 0.562f, 0.012f, Rubber, Black, 0f);
+                if (spec.Round || spec.Open)
+                {
+                    // Farol redondo, de carro antigo.
+                    float x = side * (spec.Open ? 0.30f : wide * 0.80f), y = brow - (spec.Open ? -0.10f : 0.075f), z = Nose - (spec.Open ? 0.18f : 0.07f);
+                    Set(m, 0f, Metal);
+                    m.Cylinder(P(x, y, z - 0.10f), P(x, y, z + 0.06f), 0.070f, 0.098f, fine ? 20 : 10, Steel, Steel);
+                    Set(m, 0f, HeadLight);
+                    m.Cylinder(P(x, y, z + 0.058f), P(x, y, z + 0.075f), 0.088f, 0.070f, fine ? 20 : 10, Lamp, Lamp);
+                }
+                else
+                {
+                    // Farol colado na curva da frente.
+                    float tall = spec.Boxy ? 0.15f : 0.11f, from = Nose - (spec.Boxy ? 0.26f : 0.40f);
+                    Patch(m, side, from, Nose - 0.075f, brow - tall, brow, 0.010f, HeadLight, Lamp, 0f);
+                    Patch(m, side, from - 0.04f, Nose - 0.06f, brow - tall - 0.02f, brow - tall - 0.003f, 0.012f, Rubber, Black, 0f);
+                }
                 // Lanterna traseira: bloco na quina, contornando para a lateral.
+                float lx = side * back[3] * 0.815f;
                 Set(m, 0f, Rubber);
-                m.Box(P(side * 0.615f, 0.775f, -2.075f), P(0.29f, 0.17f, 0.05f), Black);
+                m.Box(P(lx, high, Tail + 0.005f), P(back[3] * 0.38f, 0.17f, 0.05f), Black);
                 Set(m, 0f, BrakeLight);
-                m.Box(P(side * 0.655f, 0.80f, -2.092f), P(0.18f, 0.085f, 0.035f), RedLamp);
-                m.Box(P(side * 0.60f, 0.725f, -2.092f), P(0.23f, 0.028f, 0.035f), RedLamp);
+                m.Box(P(lx + side * 0.04f, high + 0.025f, Tail - 0.012f), P(back[3] * 0.24f, 0.085f, 0.035f), RedLamp);
+                m.Box(P(lx - side * 0.015f, high - 0.05f, Tail - 0.012f), P(back[3] * 0.30f, 0.028f, 0.035f), RedLamp);
             }
             Set(m, 0f, Rubber);
             // Grade, tomada de ar e protetor de cárter.
-            m.Box(P(0f, 0.50f, 2.112f), P(0.92f, 0.13f, 0.03f), Black);
-            m.Box(P(0f, 0.385f, 2.10f), P(1.16f, 0.09f, 0.06f), Dark);
+            m.Box(P(0f, mid, Nose - 0.008f), P(wide * 1.38f, spec.Boxy ? 0.20f : 0.13f, 0.03f), Black);
+            if (!spec.Open) m.Box(P(0f, mid - (spec.Boxy ? 0.17f : 0.115f), Nose - 0.02f), P(wide * 1.74f, 0.09f, 0.06f), Dark);
             Set(m, 0f, Metal);
-            m.Box(P(0f, 0.255f, 1.93f), P(1.02f, 0.03f, 0.34f), Steel);
-            // Painel dos faróis auxiliares.
-            for (int i = 0; i < 4; i++)
+            m.Box(P(0f, Keys[Keys.Length - 3][1] - 0.005f, Nose - 0.19f), P(wide * 1.53f, 0.03f, 0.34f), Steel);
+            // Faróis auxiliares.
+            float ly = KeyAt(Nose - 0.22f)[2] + 0.04f;
+            for (int i = 0; i < spec.Lamps && !spec.Open; i++)
             {
-                float x = -0.42f + i * 0.28f, z = 2.09f - 0.05f * Mathf.Abs(i - 1.5f);
-                Set(m, 0f, Rubber);
-                m.Cylinder(P(x, 0.765f, z - 0.02f), P(x, 0.765f, z + 0.09f), 0.055f, 0.112f, 18, Dark, Dark);
-                m.Cylinder(P(x, 0.66f, z - 0.02f), P(x, 0.765f, z - 0.01f), 0.014f, 0.014f, 6, Dark, Dark);
-                Set(m, 0f, HeadLight);
-                m.Cylinder(P(x, 0.765f, z + 0.088f), P(x, 0.765f, z + 0.100f), 0.102f, 0.085f, 18, Lamp, Lamp);
+                float x = (i - (spec.Lamps - 1) * 0.5f) * 0.28f;
+                Spot(m, x, ly, Nose - 0.03f - 0.05f * Mathf.Abs(x) / 0.28f, 1f);
+            }
+            if (spec.RoofLamps)
+            {
+                float y = RoofY + (spec.Open ? 0.09f : 0.14f), z = f1 - 0.10f;
+                Set(m, 0f, Metal);
+                m.Tube(new[] { P(-w1 * 0.92f, y - 0.10f, z), P(w1 * 0.92f, y - 0.10f, z) }, 0.018f, 6, Dark, false);
+                for (int i = 0; i < 4; i++) Spot(m, (i - 1.5f) * 0.27f, y, z, 0.85f);
+            }
+            // Barra de proteção dos utilitários.
+            if (spec.Boxy)
+            {
+                Set(m, 0f, Metal);
+                for (int side = -1; side <= 1; side += 2)
+                    m.Tube(new[] { P(side * 0.34f, mid - 0.24f, Nose - 0.02f), P(side * 0.34f, mid - 0.10f, Nose + 0.09f), P(side * 0.32f, brow + 0.03f, Nose + 0.08f), P(0f, brow + 0.05f, Nose + 0.09f) }, 0.026f, 8, Dark, false);
             }
             // Placa e vinco da tampa traseira.
             Set(m, 0f, Rubber);
-            m.Box(P(0f, 0.775f, -2.078f), P(0.92f, 0.12f, 0.02f), Black);
+            m.Box(P(0f, high, Tail + 0.002f), P(back[3] * 1.22f, 0.12f, 0.02f), Black);
             Set(m, 0f, Paint);
-            m.Box(P(0f, 0.775f, -2.092f), P(0.36f, 0.095f, 0.012f), White);
+            m.Box(P(0f, high, Tail - 0.012f), P(0.36f, 0.095f, 0.012f), White);
+            if (spec.Open) return;
             // Terceira luz de freio.
             Set(m, 0f, BrakeLight);
-            m.Box(P(0f, 1.395f, -1.665f), P(0.36f, 0.025f, 0.03f), RedLamp);
+            m.Box(P(0f, RoofY - 0.03f, r1 - 0.045f), P(0.36f, 0.025f, 0.03f), RedLamp);
+        }
+
+        void Spot(MeshBuilder m, float x, float y, float z, float size)
+        {
+            int sides = fine ? 18 : 8;
+            Set(m, 0f, Rubber);
+            m.Cylinder(P(x, y, z - 0.02f), P(x, y, z + 0.09f), 0.055f * size, 0.112f * size, sides, Dark, Dark);
+            m.Cylinder(P(x, y - 0.105f, z - 0.02f), P(x, y, z - 0.01f), 0.014f, 0.014f, 6, Dark, Dark);
+            Set(m, 0f, HeadLight);
+            m.Cylinder(P(x, y, z + 0.088f), P(x, y, z + 0.100f), 0.102f * size, 0.085f * size, sides, Lamp, Lamp);
+        }
+
+        /// <summary>Caçamba da picape: piso, paredes internas e estepe deitado.</summary>
+        void Bed(MeshBuilder m)
+        {
+            float front = r0 + 0.02f, rear = Tail + 0.09f, w = 0.72f, top = KeyAt(rear)[2] + 0.004f, low = top - 0.42f;
+            Set(m, 0f, Rubber);
+            Vector3 a = P(-w, low, rear), b = P(-w, low, front), c = P(w, low, front), d = P(w, low, rear), up = Vector3.up * (top - low);
+            m.Quad(a, b, c, d, Dark);
+            m.Quad(a, a + up, b + up, b, Dark);
+            m.Quad(c, c + up, d + up, d, Dark);
+            m.Quad(d, d + up, a + up, a, Dark);
+            m.Quad(b, b + up, c + up, c, Dark);
+            // Moldura entre a parede interna e a lateral.
+            m.Box(P(0f, top, rear), P(w * 2f + 0.1f, 0.025f, 0.05f), Black);
+            Tyre(m, P(0f, low + 0.13f, (front + rear) * 0.5f), Vector3.up);
+            Set(m, 0f, Metal);
+            // Santo-antônio atrás da cabine.
+            m.Tube(new[] { P(-0.70f, top, front - 0.12f), P(-0.60f, RoofY + 0.01f, front - 0.10f), P(0.60f, RoofY + 0.01f, front - 0.10f), P(0.70f, top, front - 0.12f) }, 0.03f, 8, Dark, false);
+        }
+
+        /// <summary>Estepe: rosca simples em volta de "axis".</summary>
+        void Tyre(MeshBuilder m, Vector3 center, Vector3 axis)
+        {
+            float r = spec.WheelRadius;
+            int sides = fine ? 24 : 12;
+            Set(m, 0f, Rubber);
+            m.Cylinder(center - axis * 0.11f, center + axis * 0.11f, r, r, sides, Black, Black);
+            Set(m, 2f, Metal);
+            m.Cylinder(center + axis * 0.108f, center + axis * 0.122f, r * 0.62f, r * 0.55f, sides, Rim, Rim);
+        }
+
+        /// <summary>Buggy: gaiola de tubos, bancos e motor à mostra.</summary>
+        void Frame(MeshBuilder m)
+        {
+            float belt = BeltY, roof = RoofY;
+            Set(m, 1f, Paint);
+            float pipe = 0.028f;
+            int sides = fine ? 8 : 5;
+            for (int side = -1; side <= 1; side += 2)
+            {
+                float a = side * w0, b = side * w1;
+                m.Tube(new[] { P(side * 0.44f, belt - 0.10f, f0 + 0.55f), P(a * 0.92f, belt + 0.06f, f0), P(b, roof, f1), P(b, roof, r1), P(a * 0.9f, belt + 0.05f, r0), P(side * 0.40f, belt - 0.02f, Tail + 0.04f) }, pipe, sides, White, false);
+                m.Tube(new[] { P(b, roof, r1 + 0.05f), P(a, belt - 0.02f, r1 + 0.02f), P(a, belt - 0.35f, r1 + 0.05f) }, pipe, sides, White, false);
+                m.Tube(new[] { P(a * 1.0f, belt - 0.32f, r1), P(a * 1.12f, belt - 0.34f, f1), P(a * 0.95f, belt - 0.30f, f0) }, pipe * 1.2f, sides, White, false);
+                // Braços da suspensão até o cubo.
+                Set(m, 0f, Metal);
+                foreach (float axle in new[] { FrontAxle, RearAxle })
+                {
+                    Vector3 hub = P(side * (spec.HalfTrack - 0.10f), spec.WheelRadius, axle);
+                    float inner = side * KeyAt(axle)[3] * 0.8f;
+                    m.Tube(new[] { hub, P(inner, spec.WheelRadius + 0.06f, axle + 0.20f) }, 0.020f, 6, Steel, false);
+                    m.Tube(new[] { hub, P(inner, spec.WheelRadius + 0.06f, axle - 0.20f) }, 0.020f, 6, Steel, false);
+                    m.Cylinder(hub - P(side * 0.06f, 0f, 0f), P(inner, belt + 0.02f, axle), 0.038f, 0.038f, 8, new Color(0.85f, 0.55f, 0.05f, 1f), Steel);
+                }
+                Set(m, 0f, Cloth);
+                Color seat = side < 0 ? new Color(0.30f, 0.02f, 0.02f, 0.9f) : Dark;
+                m.Box(P(side * 0.30f, belt - 0.20f, f1 - 0.45f), P(0.42f, 0.14f, 0.46f), seat);
+                m.Box(P(side * 0.30f, belt + 0.16f, f1 - 0.76f), P(0.42f, 0.72f, 0.12f), seat);
+                Set(m, 1f, Paint);
+            }
+            foreach (Vector2 q in new[] { new Vector2(f1, roof), new Vector2(r1, roof) }) m.Tube(new[] { P(-w1, q.y, q.x), P(w1, q.y, q.x) }, pipe, sides, White, false);
+            // Teto de chapa.
+            m.Box(P(0f, roof + 0.03f, (f1 + r1) * 0.5f), P(w1 * 1.9f, 0.018f, (f1 - r1) * 0.96f), White);
+            // Motor traseiro com escapamentos para cima.
+            Set(m, 0f, Metal);
+            m.Box(P(0f, belt + 0.10f, r0 - 0.12f), P(0.50f, 0.30f, 0.42f), Steel);
+            m.Cylinder(P(-0.32f, belt + 0.18f, r0 - 0.12f), P(0.32f, belt + 0.18f, r0 - 0.12f), 0.12f, 0.12f, 12, Dark, Steel);
+            for (int side = -1; side <= 1; side += 2)
+                m.Tube(new[] { P(side * 0.14f, belt + 0.05f, r0 - 0.20f), P(side * 0.18f, belt - 0.02f, r0 - 0.42f), P(side * 0.20f, belt + 0.32f, r0 - 0.50f) }, 0.036f, 8, Steel, false);
         }
 
         /// <summary>Remendo colado na lateral da lataria entre dois z e dois y, com pequeno relevo.</summary>
-        static void Patch(MeshBuilder m, int side, float z0, float z1, float y0, float y1, float lift, float material, Color color, float tint)
+        void Patch(MeshBuilder m, int side, float z0, float z1, float y0, float y1, float lift, float material, Color color, float tint)
         {
             const int n = 7;
             Set(m, tint, material);
@@ -331,69 +466,98 @@ namespace RallyCar
             }
         }
 
-        static Vector3 On(float z, float y, int side, float lift) { return P(side * (WidthAt(z, y) + lift), y, z + lift * Mathf.Sign(z) * (Mathf.Abs(z) > 1.9f ? 1f : 0f)); }
+        Vector3 On(float z, float y, int side, float lift) { return P(side * (WidthAt(z, y) + lift), y, z + lift * Mathf.Sign(z) * (Mathf.Abs(z) > 1.9f ? 1f : 0f)); }
 
         // ------------------------------------------------------------ adesivos e acessórios
-        static void Extras(MeshBuilder m, string number)
+        void Extras(MeshBuilder m, string number)
         {
             Color graphite = new Color(0.06f, 0.065f, 0.075f, 1f);
+            float door = f1 - 0.21f;
+            float[] k = KeyAt(door);
+            float middle = Mathf.Lerp(k[1], k[2], 0.555f), half = Mathf.Min(0.18f, (k[2] - k[1]) * 0.25f);
             for (int side = -1; side <= 1; side += 2)
             {
-                // Faixa diagonal na traseira e filete na soleira.
-                for (int k = 0; k < 3; k++)
+                if (fine)
                 {
-                    Set(m, 0f, Paint);
-                    float z = -0.78f - k * 0.17f;
-                    Vector3 a = On(z + 0.12f, 0.36f, side, 0.004f), b = On(z - 0.02f, 0.63f, side, 0.004f), c = On(z - 0.12f, 0.63f, side, 0.004f), d = On(z + 0.02f, 0.36f, side, 0.004f);
-                    Vector3 b2 = On(z - 0.16f, 0.90f, side, 0.005f), c2 = On(z - 0.26f, 0.90f, side, 0.005f);
-                    if (z - 0.26f < RearAxle + ArchRadius + 0.1f && k == 2) continue;
-                    if (side > 0) { m.Quad(d, c, b, a, White); m.Quad(c, c2, b2, b, White); } else { m.Quad(a, b, c, d, White); m.Quad(b, b2, c2, c, White); }
+                    // Placa com o número na porta.
+                    Patch(m, side, door - 0.33f, door + 0.33f, middle - half, middle + half, 0.005f, Paint, White, 0f);
+                    Set(m, 0f, Rubber);
+                    PixelText.Write(m, number, P(side * (WidthAt(door, middle) + 0.012f), middle, door), P(0f, 0f, side), Vector3.up, 0.042f * half / 0.18f, graphite);
                 }
-                Patch(m, side, -0.80f, 0.80f, 0.352f, 0.385f, 0.004f, Paint, White, 0f);
-                // Placa com o número na porta.
-                Patch(m, side, -0.32f, 0.34f, 0.44f, 0.80f, 0.005f, Paint, White, 0f);
-                Set(m, 0f, Rubber);
-                float px = side * (WidthAt(0f, 0.62f) + 0.010f);
-                PixelText.Write(m, number, P(px, 0.62f, 0.01f), P(0f, 0f, side), Vector3.up, 0.042f, graphite);
+                if (spec.Open) continue;
                 // Maçaneta, para-barro, retrovisor.
-                m.Box(P(side * (WidthAt(-0.42f, 0.84f) + 0.008f), 0.84f, -0.42f), P(0.02f, 0.025f, 0.14f), Black);
-                Set(m, 1f, Paint);
-                m.Box(P(side * 0.80f, 0.23f, FrontAxle - 0.47f), P(0.25f, 0.27f, 0.015f), White);
-                m.Box(P(side * 0.80f, 0.23f, RearAxle - 0.47f), P(0.25f, 0.27f, 0.015f), White);
-                m.Hexahedron(P(side * 0.93f - 0.09f, 0.985f, 0.60f), P(side * 0.93f + 0.09f, 0.985f, 0.60f), P(side * 0.93f + 0.07f, 0.995f, 0.72f), P(side * 0.93f - 0.07f, 0.995f, 0.72f),
-                             P(side * 0.93f - 0.085f, 1.10f, 0.60f), P(side * 0.93f + 0.085f, 1.10f, 0.60f), P(side * 0.93f + 0.06f, 1.075f, 0.71f), P(side * 0.93f - 0.06f, 1.075f, 0.71f), White);
                 Set(m, 0f, Rubber);
-                m.Box(P(side * 0.82f, 0.985f, 0.66f), P(0.10f, 0.025f, 0.05f), Black);
+                m.Box(P(side * (WidthAt(door - 0.43f, k[2] - 0.105f) + 0.008f), k[2] - 0.105f, door - 0.43f), P(0.02f, 0.025f, 0.14f), Black);
+                Set(m, spec.Boxy ? 0f : 1f, spec.Boxy ? Rubber : Paint);
+                float flap = spec.HalfTrack + 0.01f, fy = spec.WheelRadius * 0.70f + spec.Lift * 0.6f;
+                m.Box(P(side * flap, fy, FrontAxle - ArchRadius - 0.055f), P(0.25f, 0.27f, 0.015f), spec.Boxy ? Black : White);
+                m.Box(P(side * flap, fy, RearAxle - ArchRadius - 0.055f), P(0.25f, 0.27f, 0.015f), spec.Boxy ? Black : White);
+                float mx = side * (w0 + 0.165f), my = BeltY + 0.04f, mz = f0 - 0.42f;
+                Set(m, 1f, Paint);
+                m.Hexahedron(P(mx - 0.09f, my, mz), P(mx + 0.09f, my, mz), P(mx + 0.07f, my + 0.01f, mz + 0.12f), P(mx - 0.07f, my + 0.01f, mz + 0.12f),
+                             P(mx - 0.085f, my + 0.115f, mz), P(mx + 0.085f, my + 0.115f, mz), P(mx + 0.06f, my + 0.09f, mz + 0.11f), P(mx - 0.06f, my + 0.09f, mz + 0.11f), White);
+                Set(m, 0f, Rubber);
+                m.Box(P(side * (w0 + 0.055f), my, mz + 0.06f), P(0.12f, 0.025f, 0.05f), Black);
                 // Saída de ar no capô.
-                m.Box(P(side * 0.30f, KeyAt(1.22f)[2] + 0.050f, 1.22f), P(0.22f, 0.010f, 0.20f), P(1f, 0f, 0f), P(0f, 0.985f, 0.17f), P(0f, -0.17f, 0.985f), Black);
+                float vz = Mathf.Min(f0 + 0.20f, Nose - 0.55f), slope = (KeyAt(vz + 0.1f)[2] - KeyAt(vz - 0.1f)[2]) / 0.2f;
+                Vector3 along = P(0f, slope, 1f).normalized, lift = P(0f, along.z, -along.y);
+                if (!spec.Round) m.Box(P(side * 0.30f, LidPoint(KeyAt(vz), 0.38f).y + 0.004f, vz), P(0.22f, 0.010f, 0.20f), P(1f, 0f, 0f), lift, along, Black);
             }
-
-            // Tomada de ar do teto.
             Set(m, 0f, Rubber);
-            m.Hexahedron(P(-0.17f, 1.465f, -0.45f), P(0.17f, 1.465f, -0.45f), P(0.19f, 1.455f, -0.05f), P(-0.19f, 1.455f, -0.05f),
-                         P(-0.12f, 1.478f, -0.45f), P(0.12f, 1.478f, -0.45f), P(0.17f, 1.555f, -0.09f), P(-0.17f, 1.555f, -0.09f), Black);
-            // Aerofólio grande de duas lâminas.
+            if (!spec.Open && !spec.Round && !spec.RoofLamps)
+            {
+                // Tomada de ar do teto.
+                float sy = RoofY + 0.030f, sz = f1 - 0.27f;
+                m.Hexahedron(P(-0.17f, sy + 0.01f, sz - 0.40f), P(0.17f, sy + 0.01f, sz - 0.40f), P(0.19f, sy, sz), P(-0.19f, sy, sz),
+                             P(-0.12f, sy + 0.023f, sz - 0.40f), P(0.12f, sy + 0.023f, sz - 0.40f), P(0.17f, sy + 0.10f, sz - 0.04f), P(-0.17f, sy + 0.10f, sz - 0.04f), Black);
+            }
+            if (spec.Spare) Tyre(m, spec.Open ? P(0f, RoofY + 0.13f, r1 + 0.36f) : P(0f, Mathf.Lerp(Keys[0][1], Keys[0][2], 0.75f) + 0.12f, Tail - 0.13f), spec.Open ? Vector3.up : Vector3.back);
+            // Difusor, escapamento, engate, antena.
+            float ty = Keys[0][1] - 0.09f, wide = Keys[0][3];
+            if (!spec.Open)
+            {
+                m.Box(P(0f, ty, Tail + 0.02f), P(wide * 1.59f, 0.13f, 0.09f), Dark);
+                for (int i = -2; i <= 2; i++) m.Box(P(i * 0.2f, ty - 0.04f, Tail - 0.01f), P(0.015f, 0.14f, 0.12f), Black);
+                Set(m, 0f, Metal);
+                int sides = fine ? 16 : 8;
+                m.Cylinder(P(wide * 0.56f, ty - 0.01f, Tail + 0.13f), P(wide * 0.56f, ty - 0.01f, Tail - 0.09f), 0.062f, 0.068f, sides, Steel, Black);
+                if (spec.Cylinders >= 6) m.Cylinder(P(-wide * 0.56f, ty - 0.01f, Tail + 0.13f), P(-wide * 0.56f, ty - 0.01f, Tail - 0.09f), 0.062f, 0.068f, sides, Steel, Black);
+                Set(m, 0f, Rubber);
+                float az = Mathf.Lerp(f1, r1, 0.62f);
+                m.Cylinder(P(w1 * 0.49f, RoofY + 0.035f, az), P(w1 * 0.54f, RoofY + 0.45f, az - 0.23f), 0.006f, 0.003f, 5, Black, Black);
+                // Número no teto.
+                if (fine) PixelText.Write(m, number, P(0f, RoofY + 0.056f, (f1 + r1) * 0.5f - 0.15f), P(-1f, 0f, 0f), P(0f, 0f, -1f), 0.045f, White);
+            }
+        }
+
+        // ------------------------------------------------------------ aerofólio
+        void Wing(MeshBuilder m)
+        {
+            if (look.Wing == 0) return;
+            // Em carros de traseira reta e picapes a asa fica no teto; nos outros, na tampa do porta-malas.
+            bool roof = spec.Bed || spec.Open || r1 - Tail < 0.6f;
+            float z = roof ? r1 - 0.18f : Tail + 0.24f, y = roof ? RoofY - 0.02f : KeyAt(z)[2] + 0.02f;
+            if (look.Wing == 3)
+            {
+                // Lábio curto, continuação do teto.
+                Set(m, 1f, Paint);
+                Blade(m, (spec.Open ? RoofY + 0.04f : RoofY + 0.015f), r1 - 0.10f, 0.30f, w1 * 0.98f);
+                return;
+            }
+            float rise = look.Wing == 1 ? 0.18f : look.Wing == 2 ? 0.30f : 0.40f, half = look.Wing == 1 ? 0.73f : look.Wing == 2 ? 0.76f : 0.90f, chord = look.Wing == 4 ? 0.40f : 0.30f, post = look.Wing == 4 ? 0.52f : 0.44f;
+            half = Mathf.Min(half, KeyAt(Mathf.Clamp(z, Tail + 0.2f, Nose))[3] + 0.02f + (spec.Open ? 0.25f : 0f));
+            Set(m, 0f, Rubber);
             for (int side = -1; side <= 1; side += 2)
             {
-                Set(m, 0f, Rubber);
-                m.Hexahedron(P(side * 0.44f - 0.018f, 1.36f, -1.80f), P(side * 0.44f + 0.018f, 1.36f, -1.80f), P(side * 0.44f + 0.018f, 1.44f, -1.56f), P(side * 0.44f - 0.018f, 1.44f, -1.56f),
-                             P(side * 0.44f - 0.018f, 1.58f, -1.95f), P(side * 0.44f + 0.018f, 1.58f, -1.95f), P(side * 0.44f + 0.018f, 1.58f, -1.74f), P(side * 0.44f - 0.018f, 1.58f, -1.74f), Black);
-                m.Box(P(side * 0.735f, 1.555f, -1.86f), P(0.018f, 0.20f, 0.36f), Black);
+                float x = side * Mathf.Min(post, half - 0.12f), t = 0.018f;
+                m.Hexahedron(P(x - t, y - 0.05f, z - 0.02f), P(x + t, y - 0.05f, z - 0.02f), P(x + t, y - 0.03f, z + 0.24f), P(x - t, y - 0.03f, z + 0.24f),
+                             P(x - t, y + rise, z - 0.17f), P(x + t, y + rise, z - 0.17f), P(x + t, y + rise, z + 0.05f), P(x - t, y + rise, z + 0.05f), Black);
+                m.Box(P(side * (half + 0.005f), y + rise - 0.02f, z - 0.06f), P(0.018f, look.Wing == 4 ? 0.26f : 0.20f, chord + 0.06f), Black);
             }
             Set(m, 1f, Paint);
-            Blade(m, 1.590f, -1.86f, 0.30f, 0.73f);
+            Blade(m, y + rise + 0.01f, z - 0.06f, chord, half);
             Set(m, 0f, Rubber);
-            Blade(m, 1.495f, -1.80f, 0.18f, 0.73f);
-            // Difusor, escapamento, engate, antena.
-            m.Box(P(0f, 0.37f, -2.06f), P(1.20f, 0.13f, 0.09f), Dark);
-            for (int i = -2; i <= 2; i++) m.Box(P(i * 0.2f, 0.33f, -2.09f), P(0.015f, 0.14f, 0.12f), Black);
-            Set(m, 0f, Metal);
-            m.Cylinder(P(0.42f, 0.36f, -1.95f), P(0.42f, 0.36f, -2.17f), 0.062f, 0.068f, 16, Steel, Black);
-            m.Tube(new[] { P(-0.25f, 0.40f, 2.11f), P(-0.25f, 0.36f, 2.17f), P(-0.19f, 0.36f, 2.17f), P(-0.19f, 0.40f, 2.11f) }, 0.009f, 6, new Color(0.6f, 0.03f, 0.02f, 1f), false);
-            Set(m, 0f, Rubber);
-            m.Cylinder(P(0.28f, 1.46f, -0.95f), P(0.31f, 1.88f, -1.18f), 0.006f, 0.003f, 5, Black, Black);
-            // Número no teto.
-            PixelText.Write(m, number, P(0f, RoofY + 0.056f, -0.85f), P(-1f, 0f, 0f), P(0f, 0f, -1f), 0.045f, White);
+            if (look.Wing != 2) Blade(m, y + rise - 0.085f, z, chord * 0.6f, half);
         }
 
         static void Blade(MeshBuilder m, float y, float z, float chord, float half)
@@ -403,7 +567,7 @@ namespace RallyCar
             for (int i = 0; i < n; i++)
             {
                 float a = i / (float)n, b = (i + 1f) / n;
-                Vector3 p = Wing(a, y, z, chord), q = Wing(b, y, z, chord);
+                Vector3 p = Foil(a, y, z, chord), q = Foil(b, y, z, chord);
                 float ta = 0.022f * Mathf.Sin(Mathf.PI * Mathf.Sqrt(Mathf.Max(a, 0.001f))) + 0.003f, tb = 0.022f * Mathf.Sin(Mathf.PI * Mathf.Sqrt(b)) + 0.003f;
                 Vector3 x = P(half, 0f, 0f);
                 m.Quad(q - x, p - x, p + x, q + x, White);
@@ -411,50 +575,72 @@ namespace RallyCar
                 m.Quad(qd + x, pd + x, pd - x, qd - x, White);
             }
         }
-        static Vector3 Wing(float t, float y, float z, float chord) { return P(0f, y + 0.09f * t * t * (chord / 0.34f), z + chord * (0.5f - t)); }
+        static Vector3 Foil(float t, float y, float z, float chord) { return P(0f, y + 0.09f * t * t * (chord / 0.34f), z + chord * (0.5f - t)); }
 
         // ------------------------------------------------------------ roda
-        /// <summary>Roda com pneu de neve, aro e disco de freio. Eixo em X, centro no cubo; o lado de fora é "side".</summary>
-        public static MeshBuilder Wheel(int side)
+        /// <summary>Roda com pneu de rally, aro e disco de freio. Eixo em X, centro no cubo; o lado de fora é "side".</summary>
+        public MeshBuilder Wheel(int side)
         {
             MeshBuilder m = new MeshBuilder();
-            const int n = 40;
+            int n = fine ? 40 : 16;
             // Perfil do pneu: (x, raio).
-            float[][] tyre =
+            float[][] tyre = fine ? new[]
             {
                 new[] { -0.095f, 0.225f }, new[] { -0.112f, 0.25f }, new[] { -0.115f, 0.285f }, new[] { -0.104f, 0.315f }, new[] { -0.085f, 0.328f }, new[] { 0f, 0.331f },
                 new[] { 0.085f, 0.328f }, new[] { 0.104f, 0.315f }, new[] { 0.115f, 0.285f }, new[] { 0.112f, 0.25f }, new[] { 0.095f, 0.225f }
-            };
+            } : new[] { new[] { -0.095f, 0.225f }, new[] { -0.115f, 0.285f }, new[] { -0.085f, 0.330f }, new[] { 0.085f, 0.330f }, new[] { 0.115f, 0.285f }, new[] { 0.095f, 0.225f } };
             Set(m, 0f, Rubber);
             Lathe(m, tyre, n, side, Black);
             // Blocos da banda de rodagem.
-            for (int i = 0; i < n; i++)
+            for (int i = 0; i < n && fine; i++)
             {
                 float a = (i + 0.5f) * 2f * Mathf.PI / n;
                 Vector3 d = P(0f, Mathf.Sin(a), Mathf.Cos(a)), t = P(0f, Mathf.Cos(a), -Mathf.Sin(a));
                 float x = i % 2 == 0 ? 0.055f : -0.055f;
                 m.Box(P(x, 0f, 0f) + d * 0.331f, P(0.085f, 0.03f, 0.014f), P(1f, 0f, 0f), t, d, Black);
             }
-            // Aro.
-            Set(m, 0f, Metal);
-            // Perfil de fora para dentro: as faces do aro olham para o eixo.
+            // Aro. Perfil de fora para dentro: as faces olham para o eixo.
+            Set(m, 2f, Metal);
             float[][] rim = { new[] { 0.095f, 0.232f }, new[] { 0.104f, 0.228f }, new[] { 0.098f, 0.218f }, new[] { 0.05f, 0.200f }, new[] { -0.06f, 0.205f }, new[] { -0.095f, 0.225f } };
-            Lathe(m, rim, n, side, Gold);
-            const int spokes = 6;
-            for (int i = 0; i < spokes; i++)
+            Lathe(m, rim, n, side, Rim);
+            int style = look.Wheel;
+            if (style >= 3)
             {
-                float a = i * 2f * Mathf.PI / spokes;
-                Vector3 d = P(0f, Mathf.Sin(a), Mathf.Cos(a)), t = P(0f, Mathf.Cos(a), -Mathf.Sin(a));
-                Vector3 hub = P(side * 0.055f, 0f, 0f), edge = P(side * 0.088f, 0f, 0f);
-                Vector3 b0 = hub + d * 0.04f, b1 = edge + d * 0.212f, back = P(side * -0.022f, 0f, 0f);
-                Vector3 w0 = t * 0.034f, w1 = t * 0.021f;
-                Hex(m, b0 - w0, b0 + w0, b1 + w1, b1 - w1, back, side, Gold);
+                // Calota fechada ou roda de aço: prato cheio com furos escuros.
+                m.Cylinder(P(side * 0.02f, 0f, 0f), P(side * (style == 3 ? 0.078f : 0.045f), 0f, 0f), 0.212f, style == 3 ? 0.195f : 0.205f, n, Rim, Rim);
+                Set(m, 0f, Rubber);
+                int holes = style == 3 ? 5 : 8;
+                for (int i = 0; i < holes; i++)
+                {
+                    float a = i * 2f * Mathf.PI / holes;
+                    Vector3 d = P(0f, Mathf.Sin(a), Mathf.Cos(a)), t = P(0f, Mathf.Cos(a), -Mathf.Sin(a));
+                    if (style == 3) m.Box(P(side * 0.079f, 0f, 0f) + d * 0.125f, P(0.004f, 0.012f, 0.10f), P(1f, 0f, 0f), t, d, Black);
+                    else m.Cylinder(P(side * 0.040f, 0f, 0f) + d * 0.145f, P(side * 0.049f, 0f, 0f) + d * 0.145f, 0.026f, 0.026f, 8, Black, Black);
+                }
             }
-            m.Cylinder(P(side * 0.03f, 0f, 0f), P(side * 0.066f, 0f, 0f), 0.055f, 0.045f, 14, Gold, Dark);
+            else
+            {
+                int spokes = style == 0 ? 6 : style == 1 ? 5 : 12;
+                float thick = style == 0 ? 1f : style == 1 ? 1.55f : 0.42f;
+                for (int i = 0; i < spokes; i++)
+                {
+                    float a = i * 2f * Mathf.PI / spokes;
+                    Vector3 d = P(0f, Mathf.Sin(a), Mathf.Cos(a)), t = P(0f, Mathf.Cos(a), -Mathf.Sin(a));
+                    Vector3 b0 = P(side * 0.055f, 0f, 0f) + d * 0.04f, b1 = P(side * 0.088f, 0f, 0f) + d * 0.212f, back = P(side * -0.022f, 0f, 0f);
+                    Vector3 near = t * (0.034f * Mathf.Min(thick, 1f)), far = t * (0.021f * thick * (style == 1 ? 1.5f : 1f));
+                    Hex(m, b0 - near, b0 + near, b1 + far, b1 - far, back, side, Rim);
+                }
+            }
+            Set(m, 2f, Metal);
+            m.Cylinder(P(side * 0.03f, 0f, 0f), P(side * (style == 3 ? 0.086f : 0.066f), 0f, 0f), 0.055f, 0.045f, fine ? 14 : 8, Rim, Dark);
             // Disco e fundo.
-            m.Cylinder(P(side * -0.01f, 0f, 0f), P(side * 0.005f, 0f, 0f), 0.155f, 0.155f, 24, Steel, Steel);
+            Set(m, 0f, Metal);
+            m.Cylinder(P(side * -0.01f, 0f, 0f), P(side * 0.005f, 0f, 0f), 0.155f, 0.155f, fine ? 24 : 12, Steel, Steel);
             Set(m, 0f, Rubber);
-            m.Cylinder(P(side * -0.09f, 0f, 0f), P(side * -0.07f, 0f, 0f), 0.215f, 0.215f, 24, Well, Well);
+            m.Cylinder(P(side * -0.09f, 0f, 0f), P(side * -0.07f, 0f, 0f), 0.215f, 0.215f, fine ? 24 : 12, Well, Well);
+            // O desenho base tem raio 0,331 e largura 0,23: estica para as medidas do carro.
+            float radial = spec.WheelRadius / 0.331f, wide = spec.TyreWidth / 0.23f;
+            for (int i = 0; i < m.Vertices.Count; i++) { Vector3 v = m.Vertices[i]; m.Vertices[i] = P(v.x * wide, v.y * radial, v.z * radial); }
             return m.Smoothed(40f);
         }
 
@@ -484,11 +670,8 @@ namespace RallyCar
         }
 
         // ------------------------------------------------------------ interior
-        public static readonly Vector3 DriverEye = new Vector3(-0.36f, 1.17f, -0.22f);
-        public static readonly Vector3 SteeringPivot = new Vector3(-0.36f, 0.97f, 0.36f);
-
         /// <summary>Painel, colunas, gaiola e bancos. As faces olham para dentro: só aparecem na câmera interna.</summary>
-        public static MeshBuilder Interior()
+        public MeshBuilder Interior()
         {
             MeshBuilder m = new MeshBuilder();
             Color cloth = new Color(0.035f, 0.035f, 0.04f, 0.8f), dash = new Color(0.045f, 0.047f, 0.05f, 0.9f);
@@ -529,6 +712,10 @@ namespace RallyCar
                 m.Box(P(side * 0.36f, 0.45f, -0.25f), P(0.46f, 0.18f, 0.50f), seat);
                 m.Box(P(side * 0.36f, 0.86f, -0.58f), P(0.46f, 0.80f, 0.12f), seat);
             }
+            // Desenhado para o compacto; desloca para o olho do piloto de cada carro e ajusta à largura da cabine.
+            Vector3 shift = spec.DriverEye - P(-0.36f, 1.17f, -0.22f);
+            float wide = w1 / 0.575f;
+            for (int i = 0; i < m.Vertices.Count; i++) { Vector3 v = m.Vertices[i]; m.Vertices[i] = P(v.x * wide, v.y + shift.y, v.z + shift.z); }
             return m.Smoothed(35f);
         }
 

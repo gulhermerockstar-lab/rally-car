@@ -1,25 +1,52 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace RallyCar
 {
-    /// <summary>Sons de um carro: motor (duas camadas), marchas, pneus, derrapagem, vento e batidas.</summary>
+    /// <summary>
+    /// Sons de um carro. O motor do jogador mistura seis laços (três giros, com e sem carga), mais turbina, escapamento,
+    /// engrenagens, trocas de marcha, pneus, vento e batidas. Os volumes foram somados para nunca passar do limite.
+    /// </summary>
     [RequireComponent(typeof(CarController))]
     public class CarAudio : MonoBehaviour
     {
+        /// <summary>Voz de um motor: laços em três giros, sem e com carga.</summary>
+        public class Voice
+        {
+            public readonly AudioClip[] Off = new AudioClip[3], On = new AudioClip[3];
+            public readonly float[] Rpm = new float[3];
+
+            public Voice(CarSpec spec)
+            {
+                float[] at = { 0.24f, 0.50f, 0.86f };
+                for (int i = 0; i < 3; i++)
+                {
+                    SoundFactory.EngineLoop off = SoundFactory.Engine(spec, spec.Redline * at[i], 0f), on = SoundFactory.Engine(spec, spec.Redline * at[i], 1f);
+                    Rpm[i] = on.Rpm;
+                    Off[i] = Bank.Clip("Motor solto", off.Data);
+                    On[i] = Bank.Clip("Motor com carga", on.Data);
+                }
+            }
+        }
+
         /// <summary>Clipes gerados uma única vez e divididos entre os carros.</summary>
         public class Bank
         {
-            public readonly AudioClip EngineOff = Clip("Motor solto", SoundFactory.Engine(0f));
-            public readonly AudioClip EngineOn = Clip("Motor com carga", SoundFactory.Engine(1f));
-            public readonly AudioClip Rolling = Clip("Pneu na neve", SoundFactory.Rolling());
-            public readonly AudioClip Skid = Clip("Derrapagem", SoundFactory.Skid());
-            public readonly AudioClip Wind = Clip("Vento", SoundFactory.Wind());
-            public readonly AudioClip Shift = Clip("Marcha", SoundFactory.Shift());
-            public readonly AudioClip Crash = Clip("Batida", SoundFactory.Crash());
-            public readonly AudioClip Beep = Clip("Bipe", SoundFactory.Beep(620f, 0.16f));
-            public readonly AudioClip Go = Clip("Largada", SoundFactory.Beep(1040f, 0.5f));
+            public readonly AudioClip Rolling = Clip("Pneu na terra", SoundFactory.Rolling()), Skid = Clip("Derrapagem", SoundFactory.Skid()), Wind = Clip("Vento", SoundFactory.Wind()),
+                                      Shift = Clip("Marcha", SoundFactory.Shift()), Crash = Clip("Batida", SoundFactory.Crash()), Turbo = Clip("Turbina", SoundFactory.Turbo()),
+                                      BlowOff = Clip("Alivio", SoundFactory.BlowOff()), Gears = Clip("Engrenagens", SoundFactory.Gears()),
+                                      Beep = Clip("Bipe", SoundFactory.Beep(620f, 0.16f)), Go = Clip("Largada", SoundFactory.Beep(1040f, 0.5f)), Coin = Clip("Moeda", SoundFactory.Beep(1560f, 0.12f));
+            public readonly AudioClip[] Pops = { Clip("Estouro 1", SoundFactory.Pop(1)), Clip("Estouro 2", SoundFactory.Pop(2)), Clip("Estouro 3", SoundFactory.Pop(3)) };
+            readonly Dictionary<string, Voice> voices = new Dictionary<string, Voice>();
 
-            static AudioClip Clip(string name, float[] data)
+            public Voice For(CarSpec spec)
+            {
+                Voice v;
+                if (!voices.TryGetValue(spec.Key, out v)) voices[spec.Key] = v = new Voice(spec);
+                return v;
+            }
+
+            public static AudioClip Clip(string name, float[] data)
             {
                 AudioClip c = AudioClip.Create(name, data.Length, 1, SoundFactory.Rate, false);
                 c.SetData(data, 0);
@@ -29,33 +56,64 @@ namespace RallyCar
 
         CarController car;
         Bank bank;
+        Voice voice;
         bool player;
-        AudioSource off, on, rolling, skid, wind, effects;
+        readonly AudioSource[] off = new AudioSource[3], on = new AudioSource[3];
+        AudioSource rolling, skid, wind, turbo, gears, effects, exhaust;
         int shifts;
-        float load, crashCooldown;
+        float load, crashCooldown, lastThrottle, popTime, dip;
 
         public void Setup(Bank sounds, bool isPlayer)
         {
             car = GetComponent<CarController>();
             bank = sounds;
             player = isPlayer;
-            off = Source(bank.EngineOff, true);
-            on = Source(bank.EngineOn, true);
+            for (int i = 0; i < 3; i++)
+            {
+                // Adversários usam só o laço do meio: três carros com seis laços pesariam no celular.
+                if (!player && i != 1) continue;
+                off[i] = Source(null, true);
+                on[i] = Source(null, true);
+            }
             if (player)
             {
                 rolling = Source(bank.Rolling, true);
                 skid = Source(bank.Skid, true);
                 wind = Source(bank.Wind, true);
+                turbo = Source(bank.Turbo, true);
+                gears = Source(bank.Gears, true);
             }
             effects = Source(null, false);
-            shifts = car.Drivetrain.ShiftCount;
+            exhaust = Source(null, false);
             car.Impact += OnImpact;
+        }
+
+        /// <summary>Troca a voz do motor quando o carro muda.</summary>
+        public void Tune(CarSpec spec)
+        {
+            Voice next = bank.For(spec);
+            shifts = car.Drivetrain.ShiftCount;
+            if (next == voice) return;
+            voice = next;
+            for (int i = 0; i < 3; i++)
+            {
+                if (off[i] == null) continue;
+                Play(off[i], voice.Off[i]);
+                Play(on[i], voice.On[i]);
+            }
+        }
+
+        static void Play(AudioSource s, AudioClip clip)
+        {
+            s.clip = clip;
+            s.volume = 0f;
+            s.Play();
+            s.time = clip.length * Random.value * 0.9f; // evita motores em fase
         }
 
         AudioSource Source(AudioClip clip, bool loop)
         {
             AudioSource s = gameObject.AddComponent<AudioSource>();
-            s.clip = clip;
             s.loop = loop;
             s.playOnAwake = false;
             s.volume = loop ? 0f : 1f;
@@ -63,11 +121,7 @@ namespace RallyCar
             s.minDistance = 7f;
             s.maxDistance = 130f;
             s.dopplerLevel = 0.4f;
-            if (loop)
-            {
-                s.Play();
-                s.time = clip.length * Random.value * 0.9f; // evita motores em fase
-            }
+            if (clip != null) Play(s, clip);
             return s;
         }
 
@@ -78,42 +132,91 @@ namespace RallyCar
             if (crashCooldown > 0f) return;
             crashCooldown = 0.18f;
             effects.pitch = Random.Range(0.88f, 1.12f);
-            effects.PlayOneShot(bank.Crash, Mathf.Clamp01(speed / 12f));
+            effects.PlayOneShot(bank.Crash, Mathf.Clamp01(speed / 12f) * 0.55f);
         }
 
         void Update()
         {
-            if (car == null) return;
-            float dt = Time.deltaTime;
+            if (car == null || voice == null) return;
+            float dt = Time.deltaTime, master = Profile.EngineVolume;
             crashCooldown -= dt;
-            float throttle = car.Engaged ? car.EffectiveThrottle : car.IdleRevs;
-            if (car.Drivetrain.IsShifting) throttle = 0f;
-            load = Mathf.MoveTowards(load, throttle, dt * 7f);
-            float rpm = car.DisplayRpm, pitch = rpm / SoundFactory.EngineRpm;
-            // Corte de giro: o motor "engasga" 14 vezes por segundo.
-            float cut = car.Drivetrain.OnLimiter && Mathf.Repeat(Time.time * 14f, 1f) < 0.45f ? 0.35f : 1f;
-            float strength = (player ? 0.42f : 0.85f) * (0.55f + 0.45f * rpm / Drivetrain.RedlineRpm) * cut;
-            off.pitch = on.pitch = pitch;
-            off.volume = strength * (1f - 0.75f * load);
-            on.volume = strength * load;
+            Drivetrain d = car.Drivetrain;
+            float throttle = car.Engaged ? car.EffectiveThrottle : car.IdleRevs, rpm = car.DisplayRpm, revs = rpm / d.RedlineRpm;
+            if (d.IsShifting) throttle = 0f;
+            load = Mathf.MoveTowards(load, throttle, dt * (throttle > load ? 9f : 6f));
 
-            if (car.Drivetrain.ShiftCount != shifts)
+            if (d.ShiftCount != shifts)
             {
-                shifts = car.Drivetrain.ShiftCount;
+                shifts = d.ShiftCount;
+                dip = 1f;
                 effects.pitch = Random.Range(0.95f, 1.05f);
-                effects.PlayOneShot(bank.Shift, 0.6f);
+                effects.PlayOneShot(bank.Shift, (player ? 0.32f : 0.5f) * master);
+                if (player && car.Spec.Turbo > 0.3f && d.Boost > 0.35f) effects.PlayOneShot(bank.BlowOff, 0.20f * car.Spec.Turbo * master);
             }
-            if (!player) return;
+            dip = Mathf.MoveTowards(dip, 0f, dt * 6f);
 
-            float slide = 0f, grounded = car.GroundedWheels * 0.25f;
-            for (int i = 0; i < 4; i++) slide = Mathf.Max(slide, car.States[i].Slide);
-            float speed = car.SpeedKmh;
-            float k = 1f - Mathf.Exp(-dt * 10f);
-            rolling.volume = Mathf.Lerp(rolling.volume, grounded * Mathf.Clamp01(speed / 90f) * 0.5f, k);
+            // Corte de giro: o motor "engasga" 14 vezes por segundo. Na troca o som afunda e volta.
+            float cut = (d.OnLimiter && Mathf.Repeat(Time.time * 14f, 1f) < 0.45f ? 0.4f : 1f) * (1f - 0.45f * dip);
+            float strength = (player ? 0.76f : 0.80f) * (0.50f + 0.50f * revs) * cut * master;
+            for (int i = 0; i < 3; i++)
+            {
+                if (off[i] == null) continue;
+                float w = player ? Weight(i, rpm) : 1f, pitch = rpm / voice.Rpm[i];
+                off[i].pitch = on[i].pitch = Mathf.Clamp(pitch, 0.2f, 3f);
+                // Potência constante na passagem entre solto e com carga.
+                off[i].volume = strength * w * Mathf.Sqrt(1f - load) * 0.62f;
+                on[i].volume = strength * w * Mathf.Sqrt(load);
+            }
+            if (player) Extras(dt, throttle, revs, master);
+        }
+
+        /// <summary>Peso de cada laço conforme o giro, com passagem de potência constante entre vizinhos.</summary>
+        float Weight(int i, float rpm)
+        {
+            float w = 1f;
+            if (i > 0) w = Mathf.Clamp01((rpm - voice.Rpm[i - 1]) / (voice.Rpm[i] - voice.Rpm[i - 1]));
+            if (i < 2 && rpm > voice.Rpm[i]) w = 1f - Mathf.Clamp01((rpm - voice.Rpm[i]) / (voice.Rpm[i + 1] - voice.Rpm[i]));
+            return Mathf.Sqrt(w);
+        }
+
+        void Extras(float dt, float throttle, float revs, float master)
+        {
+            Drivetrain d = car.Drivetrain;
+            float boost = car.Engaged ? d.Boost : 0f, k = 1f - Mathf.Exp(-dt * 10f), speed = car.SpeedKmh;
+            turbo.volume = boost * boost * 0.055f * car.Spec.Turbo * master;
+            turbo.pitch = 0.45f + 0.85f * boost * (0.6f + 0.4f * revs);
+            gears.volume = Mathf.Lerp(gears.volume, Mathf.Clamp01(speed / 70f) * (0.018f + 0.022f * load) * master, k);
+            gears.pitch = Mathf.Clamp(0.35f + speed / 95f / Mathf.Max(1, Mathf.Abs(d.Gear)) * 1.6f, 0.2f, 3f);
+
+            // Tirou o pé em giro alto: alívio da turbina e estouros no escapamento.
+            if (lastThrottle > 0.6f && throttle < 0.25f && !d.IsShifting)
+            {
+                if (boost > 0.45f && car.Spec.Turbo > 0.3f) effects.PlayOneShot(bank.BlowOff, 0.24f * car.Spec.Turbo * master);
+                if (revs > 0.55f) popTime = 0.75f;
+            }
+            lastThrottle = Mathf.MoveTowards(lastThrottle, throttle, dt * 6f);
+            if (popTime > 0f)
+            {
+                popTime -= dt;
+                if (throttle > 0.3f || revs < 0.35f) popTime = 0f;
+                else if (Random.value < dt * 13f)
+                {
+                    exhaust.pitch = Random.Range(0.8f, 1.2f);
+                    exhaust.PlayOneShot(bank.Pops[Random.Range(0, 3)], Random.Range(0.14f, 0.34f) * master);
+                }
+            }
+
+            float slide = 0f, grounded = car.GroundedWheels * 0.25f, hard = 0f;
+            for (int i = 0; i < 4; i++)
+            {
+                slide = Mathf.Max(slide, car.States[i].Slide);
+                if (car.States[i].Surface == Surface.Asphalt || car.States[i].Surface == Surface.Ice) hard += 0.25f;
+            }
+            rolling.volume = Mathf.Lerp(rolling.volume, grounded * Mathf.Clamp01(speed / 90f) * (0.22f - 0.13f * hard), k);
             rolling.pitch = 0.75f + speed / 260f;
-            skid.volume = Mathf.Lerp(skid.volume, grounded * Mathf.Clamp01((slide - 1.8f) / 9f) * 0.55f, k);
-            skid.pitch = 0.85f + Mathf.Clamp01(slide / 20f) * 0.4f;
-            wind.volume = Mathf.Lerp(wind.volume, 0.08f + Mathf.Clamp01(speed / 170f) * 0.5f, k);
+            skid.volume = Mathf.Lerp(skid.volume, grounded * Mathf.Clamp01((slide - 1.8f) / 9f) * 0.24f, k);
+            skid.pitch = 0.85f + Mathf.Clamp01(slide / 20f) * 0.4f + hard * 0.35f;
+            wind.volume = Mathf.Lerp(wind.volume, 0.03f + Mathf.Clamp01(speed / 170f) * 0.20f, k);
             wind.pitch = 0.8f + speed / 300f;
         }
     }

@@ -1,78 +1,126 @@
+using System.Runtime.InteropServices;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace RallyCar
 {
     /// <summary>
-    /// Item 2: rastros de pneu com mapa de normais. É uma fita circular de quadros colada no chão;
-    /// os mais antigos somem aos poucos e são reaproveitados.
+    /// Rastros de pneu com mapa de normais. É uma fita circular colada no chão, dividida em pedaços:
+    /// só o pedaço que está sendo escrito vai para a placa de vídeo, e os mais antigos somem e são reaproveitados.
     /// </summary>
     public class TireTracks : MonoBehaviour
     {
-        const float Step = 0.55f, HalfWidth = 0.125f;
+        const float Step = 0.55f;
+        const int PerPart = 24, Quads = PerPart * 4;
+        const MeshUpdateFlags Quiet = MeshUpdateFlags.DontRecalculateBounds | MeshUpdateFlags.DontValidateIndices | MeshUpdateFlags.DontNotifyMeshUsers | MeshUpdateFlags.DontResetBoneBounds;
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct Vertex { public Vector3 Position, Normal; public Vector4 Tangent; public Color32 Color; public Vector2 Uv; }
+
+        class Part { public Mesh Mesh; public MeshRenderer Renderer; public readonly Vertex[] Data = new Vertex[Quads * 4]; public bool Dirty, Used; }
 
         CarController car;
-        Mesh mesh;
+        Part[] parts = new Part[0];
         int perWheel;
-        Vector3[] vertices, normals;
-        Vector4[] tangents;
-        Vector2[] uvs;
-        Color32[] colors;
+        /// <summary>Longe da câmera não vale a pena marcar o chão.</summary>
+        public bool Paused;
         readonly int[] next = new int[4];
         readonly bool[] linked = new bool[4];
         readonly Vector3[] lastPoint = new Vector3[4], lastLeft = new Vector3[4], lastRight = new Vector3[4];
         readonly float[] lastAlpha = new float[4], length = new float[4];
-        bool dirty;
 
-        public void Setup(CarController target, Material material, int segmentsPerWheel)
+        public void Setup(CarController target, Material material, int count)
         {
             car = target;
-            perWheel = segmentsPerWheel;
-            int quads = perWheel * 4;
-            vertices = new Vector3[quads * 4];
-            normals = new Vector3[quads * 4];
-            tangents = new Vector4[quads * 4];
-            uvs = new Vector2[quads * 4];
-            colors = new Color32[quads * 4];
-            int[] triangles = new int[quads * 6];
-            for (int i = 0; i < quads; i++)
+            perWheel = count * PerPart;
+            parts = new Part[count];
+            ushort[] triangles = new ushort[Quads * 6];
+            for (int i = 0; i < Quads; i++)
             {
                 int v = i * 4, t = i * 6;
-                triangles[t] = v; triangles[t + 1] = v + 2; triangles[t + 2] = v + 1;
-                triangles[t + 3] = v + 1; triangles[t + 4] = v + 2; triangles[t + 5] = v + 3;
+                triangles[t] = (ushort)v; triangles[t + 1] = (ushort)(v + 2); triangles[t + 2] = (ushort)(v + 1);
+                triangles[t + 3] = (ushort)(v + 1); triangles[t + 4] = (ushort)(v + 2); triangles[t + 5] = (ushort)(v + 3);
             }
-            for (int i = 0; i < vertices.Length; i++) normals[i] = Vector3.up;
-            mesh = new Mesh();
-            mesh.name = "Rastros";
-            mesh.MarkDynamic();
-            mesh.vertices = vertices;
-            mesh.normals = normals;
-            mesh.tangents = tangents;
-            mesh.uv = uvs;
-            mesh.colors32 = colors;
-            mesh.triangles = triangles;
-            mesh.bounds = new Bounds(new Vector3(340f, 0f, 125f), Vector3.one * 3000f);
-            gameObject.AddComponent<MeshFilter>().sharedMesh = mesh;
-            MeshRenderer r = gameObject.AddComponent<MeshRenderer>();
-            r.sharedMaterial = material;
-            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            VertexAttributeDescriptor[] layout =
+            {
+                new VertexAttributeDescriptor(VertexAttribute.Position, VertexAttributeFormat.Float32, 3),
+                new VertexAttributeDescriptor(VertexAttribute.Normal, VertexAttributeFormat.Float32, 3),
+                new VertexAttributeDescriptor(VertexAttribute.Tangent, VertexAttributeFormat.Float32, 4),
+                new VertexAttributeDescriptor(VertexAttribute.Color, VertexAttributeFormat.UNorm8, 4),
+                new VertexAttributeDescriptor(VertexAttribute.TexCoord0, VertexAttributeFormat.Float32, 2)
+            };
+            for (int i = 0; i < count; i++)
+            {
+                Part p = parts[i] = new Part();
+                p.Mesh = new Mesh();
+                p.Mesh.name = "Rastros";
+                p.Mesh.MarkDynamic();
+                p.Mesh.SetVertexBufferParams(p.Data.Length, layout);
+                p.Mesh.SetIndexBufferParams(triangles.Length, IndexFormat.UInt16);
+                p.Mesh.SetIndexBufferData(triangles, 0, 0, triangles.Length, Quiet);
+                p.Mesh.SetSubMesh(0, new SubMeshDescriptor(0, triangles.Length), Quiet);
+                GameObject o = new GameObject("Pedaco");
+                o.transform.SetParent(transform, false);
+                o.AddComponent<MeshFilter>().sharedMesh = p.Mesh;
+                p.Renderer = o.AddComponent<MeshRenderer>();
+                p.Renderer.sharedMaterial = material;
+                p.Renderer.shadowCastingMode = ShadowCastingMode.Off;
+                p.Renderer.lightProbeUsage = LightProbeUsage.Off;
+                p.Renderer.reflectionProbeUsage = ReflectionProbeUsage.Off;
+                p.Renderer.enabled = false;
+            }
         }
 
-        void OnDestroy() { if (mesh != null) Destroy(mesh); }
+        void OnDestroy() { foreach (Part p in parts) if (p.Mesh != null) Destroy(p.Mesh); }
 
         /// <summary>Interrompe a fita, por exemplo quando o carro é recolocado na pista.</summary>
         public void Break() { for (int i = 0; i < 4; i++) linked[i] = false; }
 
+        readonly Color32[] tints = new Color32[8];
+
+        /// <summary>Troca de mapa: apaga tudo e escolhe a cor da marca em cada piso.</summary>
+        public void SetMap(MapInfo map)
+        {
+            for (int i = 0; i < tints.Length; i++)
+            {
+                Surface s = (Surface)i;
+                Color c = s == Surface.Mud ? map.PatchA.linear * 0.6f : s == Surface.Asphalt ? new Color(0.012f, 0.012f, 0.014f) : s == Surface.Grass ? map.LooseA.linear * 0.45f
+                        : (map.Road == Surface.Asphalt ? map.AltA : map.RoadA).linear * 0.62f;
+                if (map.Snow > 0.5f) c = new Color(0.80f, 0.84f, 0.89f);
+                c.a = 1f;
+                tints[i] = c;
+            }
+            Break();
+            foreach (Part p in parts)
+            {
+                System.Array.Clear(p.Data, 0, p.Data.Length);
+                p.Used = p.Dirty = false;
+                p.Renderer.enabled = false;
+            }
+        }
+
         void LateUpdate()
         {
             if (car == null) return;
+            if (Paused) { Break(); return; }
             for (int i = 0; i < 4; i++) Wheel(i);
-            if (!dirty) return;
-            dirty = false;
-            mesh.vertices = vertices;
-            mesh.normals = normals;
-            mesh.tangents = tangents;
-            mesh.uv = uvs;
-            mesh.colors32 = colors;
+            for (int i = 0; i < parts.Length; i++) if (parts[i].Dirty) Upload(parts[i]);
+        }
+
+        static void Upload(Part p)
+        {
+            p.Dirty = false;
+            p.Mesh.SetVertexBufferData(p.Data, 0, 0, p.Data.Length, 0, Quiet);
+            Vector3 min = Vector3.positiveInfinity, max = Vector3.negativeInfinity;
+            for (int i = 0; i < p.Data.Length; i += 4)
+            {
+                if (p.Data[i + 2].Color.a == 0 && p.Data[i].Color.a == 0) continue;
+                min = Vector3.Min(min, p.Data[i].Position);
+                max = Vector3.Max(max, p.Data[i].Position);
+            }
+            p.Used = min.x <= max.x;
+            if (p.Used) p.Mesh.bounds = new Bounds((min + max) * 0.5f, max - min + Vector3.one * 2f);
+            if (p.Renderer.enabled != p.Used) p.Renderer.enabled = p.Used;
         }
 
         void Wheel(int i)
@@ -95,43 +143,74 @@ namespace RallyCar
 
             Vector3 left = lastLeft[i], right = lastRight[i];
             Edge(i, point, move, s.Normal);
-            // No gelo a marca é só um risco; na neve funda é bem marcada.
-            float alpha = s.Surface == Surface.Ice ? 0.22f + Mathf.Clamp01(s.Slide / 8f) * 0.3f : s.Surface == Surface.DeepSnow ? 1f : 0.62f + Mathf.Clamp01(s.Slide / 6f) * 0.38f;
-            int quad = i * perWheel + next[i], v = quad * 4;
-            vertices[v] = left; vertices[v + 1] = right; vertices[v + 2] = lastLeft[i]; vertices[v + 3] = lastRight[i];
+            float alpha = Depth(s.Surface, s.Slide);
+            Part part = parts[next[i] / PerPart];
+            int v = (i * PerPart + next[i] % PerPart) * 4;
             Vector3 across = (lastRight[i] - lastLeft[i]).normalized;
-            for (int k = 0; k < 4; k++)
-            {
-                normals[v + k] = s.Normal;
-                tangents[v + k] = new Vector4(across.x, across.y, across.z, 1f);
-            }
-            uvs[v] = new Vector2(0f, length[i]); uvs[v + 1] = new Vector2(1f, length[i]);
+            Vector4 tangent = new Vector4(across.x, across.y, across.z, 1f);
+            float from = length[i];
+            tint = tints[(int)s.Surface];
             length[i] += d;
-            uvs[v + 2] = new Vector2(0f, length[i]); uvs[v + 3] = new Vector2(1f, length[i]);
+            Set(part.Data, v, left, s.Normal, tangent, 0f, from, lastAlpha[i]);
+            Set(part.Data, v + 1, right, s.Normal, tangent, 1f, from, lastAlpha[i]);
+            Set(part.Data, v + 2, lastLeft[i], s.Normal, tangent, 0f, length[i], alpha);
+            Set(part.Data, v + 3, lastRight[i], s.Normal, tangent, 1f, length[i], alpha);
             if (length[i] > 500f) length[i] -= 500f;
-            Tint(v, lastAlpha[i]); Tint(v + 1, lastAlpha[i]); Tint(v + 2, alpha); Tint(v + 3, alpha);
+            part.Dirty = true;
             lastAlpha[i] = alpha;
             lastPoint[i] = point;
             next[i] = (next[i] + 1) % perWheel;
 
-            // Os próximos a serem reaproveitados vão sumindo.
-            int tail = Mathf.Min(24, perWheel / 4);
-            for (int k = 0; k < tail; k++)
+            // Ao entrar em um pedaço, o seguinte (o mais antigo) já começa a sumir: uma escrita a cada 4 passos.
+            if (next[i] % 4 != 0) return;
+            int old = next[i] / PerPart;
+            if (next[i] % PerPart != 0) old = (old + 1) % parts.Length;
+            Fade(parts[old], i);
+        }
+
+        void Fade(Part p, int wheel)
+        {
+            if (!p.Used) return;
+            for (int q = wheel * PerPart * 4; q < (wheel + 1) * PerPart * 4; q++)
             {
-                int q = (i * perWheel + (next[i] + k) % perWheel) * 4;
-                byte limit = (byte)(255 * (k + 1) / (tail + 1));
-                for (int c = 0; c < 4; c++) if (colors[q + c].a > limit) colors[q + c].a = limit;
+                byte a = p.Data[q].Color.a;
+                p.Data[q].Color.a = (byte)(a > 48 ? a - 48 : 0);
             }
-            dirty = true;
+            p.Dirty = true;
+        }
+
+        /// <summary>Marca funda na neve solta e na lama, um risco no gelo; no asfalto só quando o pneu escorrega.</summary>
+        static float Depth(Surface s, float slide)
+        {
+            switch (s)
+            {
+                case Surface.Ice: return 0.22f + Mathf.Clamp01(slide / 8f) * 0.3f;
+                case Surface.DeepSnow: case Surface.Mud: return 1f;
+                case Surface.PackedSnow: return 0.62f + Mathf.Clamp01(slide / 6f) * 0.38f;
+                case Surface.Dirt: return 0.42f + Mathf.Clamp01(slide / 6f) * 0.45f;
+                case Surface.Grass: return 0.30f + Mathf.Clamp01(slide / 6f) * 0.4f;
+                case Surface.Gravel: return 0.18f + Mathf.Clamp01(slide / 6f) * 0.5f;
+                default: return Mathf.Clamp01((slide - 3f) / 5f) * 0.75f;
+            }
         }
 
         void Edge(int i, Vector3 point, Vector3 direction, Vector3 normal)
         {
-            Vector3 across = Vector3.Cross(normal, direction).normalized * HalfWidth;
+            Vector3 across = Vector3.Cross(normal, direction).normalized * (car.Spec.TyreWidth * 0.54f);
             lastLeft[i] = point - across;
             lastRight[i] = point + across;
         }
 
-        void Tint(int v, float alpha) { colors[v] = new Color32(255, 255, 255, (byte)(255f * alpha)); }
+        Color32 tint;
+
+        void Set(Vertex[] data, int v, Vector3 position, Vector3 normal, Vector4 tangent, float u, float along, float alpha)
+        {
+            data[v].Position = position;
+            data[v].Normal = normal;
+            data[v].Tangent = tangent;
+            data[v].Uv = new Vector2(u, along);
+            tint.a = (byte)(255f * alpha);
+            data[v].Color = tint;
+        }
     }
 }

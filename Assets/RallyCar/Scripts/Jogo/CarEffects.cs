@@ -3,55 +3,66 @@ using UnityEngine;
 namespace RallyCar
 {
     /// <summary>
-    /// Efeitos de um carro: neve levantada por cada roda (item 9), fachos dos faróis (item 10),
-    /// sombra de contato (item 4), rastros (item 2), luz de freio e neve grudada na lataria.
+    /// Aparência e efeitos de um carro: malhas e pintura escolhidas, neve, poeira ou lama levantada por cada roda,
+    /// fachos dos faróis, sombra de contato, rastros, luz de freio e sujeira grudada na lataria.
     /// </summary>
     [RequireComponent(typeof(CarController))]
     public class CarEffects : MonoBehaviour
     {
-        public Renderer[] Painted = new Renderer[0];
+        [Header("Peças (preenchidas por Rally Car > Montar cena)")]
+        public MeshFilter Body;
+        public MeshFilter BodyFar;
+        public MeshFilter[] Wheels = new MeshFilter[4];
+        public MeshFilter[] WheelsFar = new MeshFilter[4];
+        public MeshFilter Cabin;
+        public MeshFilter Steering;
         public GameObject Interior;
+        public LODGroup Levels;
         public Transform ContactShadow;
         public GameObject LightCones;
         public Light HeadLight;
         public Material SnowParticle;
         public Material TrackMaterial;
-        public Color TeamColor = new Color(0.72f, 0.03f, 0.02f);
 
-        static readonly int Cor = Shader.PropertyToID("_Cor");
-        static readonly int Farol = Shader.PropertyToID("_Farol");
-        static readonly int Freio = Shader.PropertyToID("_Freio");
-        static readonly int Sujeira = Shader.PropertyToID("_Sujeira");
+        static readonly int Cor = Shader.PropertyToID("_Cor"), Cor2 = Shader.PropertyToID("_Cor2"), CorRoda = Shader.PropertyToID("_CorRoda"), CorFarol = Shader.PropertyToID("_CorFarol"),
+                            CorBarro = Shader.PropertyToID("_CorBarro"), Adesivo = Shader.PropertyToID("_Adesivo"), Acabamento = Shader.PropertyToID("_Acabamento"),
+                            Farol = Shader.PropertyToID("_Farol"), Freio = Shader.PropertyToID("_Freio"), Sujeira = Shader.PropertyToID("_Sujeira");
+        const float EffectRange = 75f;
 
         CarController car;
         World world;
-        Material paint;
+        CarModels.Set model;
+        Material paint, cone;
         ParticleSystem spray;
+        ParticleSystem.EmitParams emit;
         TireTracks tracks;
-        float amount = 1f, brake, dirt = 0.25f;
+        bool player;
+        float amount = 1f, brake, dirt = 0.25f, shownBrake = -1f, shownDirt = -1f;
+        Color dust = Color.white, mud = new Color(0.20f, 0.14f, 0.10f, 1f);
         readonly float[] debt = new float[4];
 
-        public void Setup(World scenery, bool player)
+        public void Setup(World scenery, bool isPlayer)
         {
             car = GetComponent<CarController>();
             world = scenery;
-            // Cada carro tem a sua cópia do material, com a cor da equipe.
-            foreach (Renderer r in Painted)
+            player = isPlayer;
+            // Cada carro tem a sua cópia do material, com as cores escolhidas.
+            paint = new Material(Body.GetComponent<Renderer>().sharedMaterial);
+            paint.SetFloat(Farol, 2.6f);
+            Body.GetComponent<Renderer>().sharedMaterial = paint;
+            BodyFar.GetComponent<Renderer>().sharedMaterial = paint;
+            for (int i = 0; i < 4; i++)
             {
-                if (r == null) continue;
-                if (paint == null) paint = new Material(r.sharedMaterial);
-                r.sharedMaterial = paint;
+                Wheels[i].GetComponent<Renderer>().sharedMaterial = paint;
+                WheelsFar[i].GetComponent<Renderer>().sharedMaterial = paint;
             }
-            if (paint != null)
-            {
-                paint.SetColor(Cor, TeamColor);
-                paint.SetFloat(Farol, 2.6f);
-            }
-            if (HeadLight != null) HeadLight.gameObject.SetActive(false);
-            spray = MakeSpray(player ? 420 : 160);
-            GameObject t = new GameObject("Rastros " + name);
-            tracks = t.AddComponent<TireTracks>();
-            tracks.Setup(car, TrackMaterial, player ? 260 : 90);
+            Renderer[] cones = LightCones.GetComponentsInChildren<Renderer>(true);
+            cone = new Material(cones[0].sharedMaterial);
+            foreach (Renderer r in cones) r.sharedMaterial = cone;
+            HeadLight.gameObject.SetActive(false);
+            spray = MakeSpray(player ? 420 : 130);
+            tracks = new GameObject("Rastros").AddComponent<TireTracks>();
+            tracks.Setup(car, TrackMaterial, player ? 11 : 3);
             car.Impact += OnImpact;
         }
 
@@ -59,18 +70,66 @@ namespace RallyCar
         {
             if (car != null) car.Impact -= OnImpact;
             if (paint != null) Destroy(paint);
+            if (cone != null) Destroy(cone);
             if (tracks != null) Destroy(tracks.gameObject);
+            CarModels.Release(model);
         }
 
-        /// <param name="particles">Fator de quantidade de neve: 0,4 no Baixo, 1 no Alto.</param>
+        /// <summary>Veste o carro com as malhas e as cores escolhidas.</summary>
+        public void Dress(CarSpec spec, CarLook look)
+        {
+            CarModels.Set next = CarModels.Take(spec, look);
+            CarModels.Release(model);
+            model = next;
+            Body.sharedMesh = model.Body;
+            BodyFar.sharedMesh = model.BodyFar;
+            for (int i = 0; i < 4; i++)
+            {
+                Wheels[i].sharedMesh = i % 2 == 0 ? model.WheelLeft : model.WheelRight;
+                WheelsFar[i].sharedMesh = i % 2 == 0 ? model.WheelLeftFar : model.WheelRightFar;
+            }
+            Cabin.sharedMesh = model.Interior;
+            Steering.sharedMesh = model.Steering;
+            Steering.transform.localPosition = spec.SteeringPivot;
+            Levels.RecalculateBounds();
+
+            Color light = CarLook.LightColors[look.Light];
+            paint.SetColor(Cor, CarLook.Paints[look.Paint]);
+            paint.SetColor(Cor2, CarLook.Paints[look.DecalColor]);
+            paint.SetColor(CorRoda, CarLook.Rims[look.Rim]);
+            paint.SetColor(CorFarol, light);
+            paint.SetFloat(Adesivo, look.Decal);
+            paint.SetFloat(Acabamento, look.Finish);
+            cone.SetColor(Cor, light);
+            HeadLight.color = light;
+            float nose = spec.Keys[spec.Keys.Length - 1][0], height = spec.Cabin[6] + spec.Lift - 0.27f;
+            HeadLight.transform.localPosition = new Vector3(0f, height + 0.2f, nose);
+            for (int i = 0; i < LightCones.transform.childCount; i++)
+                LightCones.transform.GetChild(i).localPosition = new Vector3((i == 0 ? -1f : 1f) * (spec.Open ? 0.30f : 0.55f), height, nose - 0.12f);
+        }
+
+        /// <summary>Cor da poeira e do que gruda na lataria neste mapa.</summary>
+        public void SetMap(MapInfo map)
+        {
+            dust = map.Dust;
+            mud = map.PatchA;
+            paint.SetColor(CorBarro, map.Snow > 0.5f ? new Color(0.915f, 0.934f, 0.957f, 1f) : Color.Lerp(map.PatchB, map.Dust, 0.35f));
+            dirt = map.Snow > 0.5f ? 0.25f : 0.12f;
+            tracks.SetMap(map);
+        }
+
+        /// <param name="particles">Fator de quantidade: 0,4 no Baixo, 1 no Alto.</param>
         public void SetQuality(float particles, bool cones, bool realLight)
         {
             amount = particles;
-            if (LightCones != null) LightCones.SetActive(cones);
-            if (HeadLight != null) HeadLight.gameObject.SetActive(realLight);
+            LightCones.SetActive(cones);
+            HeadLight.gameObject.SetActive(realLight && player);
         }
 
-        public void ShowInterior(bool visible) { if (Interior != null) Interior.SetActive(visible); }
+        public void ShowInterior(bool visible) { if (Interior.activeSelf != visible) Interior.SetActive(visible); }
+
+        /// <summary>Na garagem o carro aparece lavado.</summary>
+        public void Wash() { dirt = 0f; }
 
         public void OnPlaced()
         {
@@ -80,7 +139,7 @@ namespace RallyCar
 
         ParticleSystem MakeSpray(int max)
         {
-            GameObject o = new GameObject("Neve das rodas");
+            GameObject o = new GameObject("Poeira das rodas");
             o.transform.SetParent(transform, false);
             ParticleSystem p = o.AddComponent<ParticleSystem>();
             p.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
@@ -90,6 +149,7 @@ namespace RallyCar
             main.gravityModifier = 0.42f;
             main.playOnAwake = false;
             main.startSpeed = 0f;
+            main.startSize = 1f;
             ParticleSystem.EmissionModule emission = p.emission;
             emission.enabled = false; // emitimos à mão, roda por roda
             ParticleSystem.ShapeModule shape = p.shape;
@@ -120,62 +180,80 @@ namespace RallyCar
         void OnImpact(float speed, Vector3 point)
         {
             int n = Mathf.RoundToInt(Mathf.Clamp(speed * 1.6f, 4f, 24f) * amount);
-            for (int i = 0; i < n; i++) Puff(point, Random.onUnitSphere * speed * 0.35f + Vector3.up * 2f, Random.Range(0.4f, 1.1f), 0.7f);
+            for (int i = 0; i < n; i++) Puff(point, Random.onUnitSphere * speed * 0.35f + Vector3.up * 2f, Random.Range(0.4f, 1.1f), dust, 0.7f, 1f);
         }
 
-        void Puff(Vector3 position, Vector3 velocity, float size, float alpha)
+        void Puff(Vector3 position, Vector3 velocity, float size, Color color, float alpha, float life)
         {
-            ParticleSystem.EmitParams e = new ParticleSystem.EmitParams();
-            e.position = position;
-            e.velocity = velocity;
-            e.startSize = size;
-            e.startLifetime = Random.Range(0.45f, 1.0f);
-            e.rotation = Random.value * 360f;
-            e.startColor = new Color(0.95f, 0.97f, 1f, alpha);
-            spray.Emit(e, 1);
+            color.a = alpha;
+            emit.position = position;
+            emit.velocity = velocity;
+            emit.startSize = size;
+            emit.startLifetime = Random.Range(0.45f, 1.0f) * life;
+            emit.rotation = Random.value * 360f;
+            emit.startColor = color;
+            spray.Emit(emit, 1);
         }
 
         void Update()
         {
-            if (car == null) return;
+            if (car == null || model == null) return;
             float dt = Time.deltaTime;
-            for (int i = 0; i < 4; i++) Spray(i, dt);
+            bool close = player || world.Eye == null || (world.Eye.transform.position - transform.position).sqrMagnitude < EffectRange * EffectRange;
+            tracks.Paused = !close;
+            bool muddy = false;
+            for (int i = 0; i < 4; i++)
+            {
+                if (close) Spray(i, dt);
+                muddy |= car.States[i].Grounded && car.States[i].Surface == Surface.Mud;
+            }
 
             float target = car.EffectiveBrake > 0.05f && car.Drivetrain.Gear >= 0 ? 5f : 0.4f;
             brake = Mathf.MoveTowards(brake, target, dt * 40f);
-            dirt = Mathf.MoveTowards(dirt, 0.9f, dt * 0.004f * Mathf.Clamp01(car.SpeedKmh / 60f));
-            if (paint != null)
-            {
-                paint.SetFloat(Freio, brake);
-                paint.SetFloat(Sujeira, dirt);
-            }
-            Contact();
+            dirt = Mathf.MoveTowards(dirt, 0.9f, dt * (muddy ? 0.03f : 0.004f) * Mathf.Clamp01(car.SpeedKmh / 60f));
+            // Só mexe no material quando o valor muda de verdade.
+            if (Mathf.Abs(brake - shownBrake) > 0.01f) { shownBrake = brake; paint.SetFloat(Freio, brake); }
+            if (Mathf.Abs(dirt - shownDirt) > 0.004f) { shownDirt = dirt; paint.SetFloat(Sujeira, dirt); }
+            if (close) Contact(); else if (ContactShadow.gameObject.activeSelf) ContactShadow.gameObject.SetActive(false);
         }
 
-        /// <summary>Quantidade de neve proporcional ao que cada pneu escorrega e à velocidade.</summary>
+        /// <summary>Quantidade proporcional ao que cada pneu escorrega e à velocidade; cor e peso mudam com o piso.</summary>
         void Spray(int i, float dt)
         {
             CarController.WheelState s = car.States[i];
             if (!s.Grounded) { debt[i] = 0f; return; }
-            float speed = Mathf.Abs(car.ForwardSpeed), soft = s.Surface == Surface.Ice ? 0.15f : s.Surface == Surface.DeepSnow ? 1.7f : 1f;
-            float rate = (Mathf.Clamp01((speed - 5f) / 30f) * 20f + Mathf.Clamp01((s.Slide - 1f) / 10f) * 55f) * soft * amount;
+            float speed = Mathf.Abs(car.ForwardSpeed), soft, dense = 1f, life = 1f;
+            Color color = dust;
+            bool clods = false;
+            switch (s.Surface)
+            {
+                case Surface.Ice: soft = 0.15f; break;
+                case Surface.DeepSnow: soft = 1.7f; break;
+                case Surface.Dirt: soft = 1.25f; dense = 0.85f; life = 1.7f; break;   // poeira fina demora a baixar
+                case Surface.Gravel: soft = 0.85f; dense = 0.7f; life = 1.3f; break;
+                case Surface.Mud: soft = 1.5f; color = mud; dense = 1.25f; life = 0.8f; clods = true; break;
+                case Surface.Grass: soft = 0.45f; dense = 0.7f; break;
+                case Surface.Asphalt: soft = 0f; color = new Color(0.80f, 0.81f, 0.83f, 1f); dense = 0.55f; life = 1.6f; break; // só fumaça de pneu
+                default: soft = 1f; break;
+            }
+            float rate = (Mathf.Clamp01((speed - 5f) / 30f) * 20f * soft + Mathf.Clamp01((s.Slide - (s.Surface == Surface.Asphalt ? 3.5f : 1f)) / 10f) * 55f * Mathf.Max(soft, 0.5f)) * amount;
             debt[i] = Mathf.Min(debt[i] + rate * dt, 6f);
+            if (debt[i] < 1f) return;
             Vector3 back = car.Body.GetPointVelocity(s.Point);
-            Vector3 thrown = -transform.forward * Mathf.Clamp(car.Wheels[i].rpm * 0.0346f - car.ForwardSpeed, -6f, 9f) * 0.5f;
+            Vector3 thrown = -transform.forward * Mathf.Clamp(car.Wheels[i].rpm * 0.105f * car.Spec.WheelRadius - car.ForwardSpeed, -6f, 9f) * 0.5f;
             while (debt[i] >= 1f)
             {
                 debt[i] -= 1f;
                 Vector3 v = back * Random.Range(0.25f, 0.55f) + thrown + Vector3.up * Random.Range(0.8f, 2.6f) + Random.insideUnitSphere * 0.9f;
-                // Dois tamanhos na proporção 1:2: grãos e nuvens.
-                bool cloud = Random.value < 0.4f;
-                Puff(s.Point + Random.insideUnitSphere * 0.12f, v, cloud ? 0.9f : 0.45f, cloud ? 0.34f : 0.62f);
+                // Dois tamanhos na proporção 1:2: grãos e nuvens. Lama sai em pelotas.
+                bool cloud = Random.value < 0.4f && !clods;
+                Puff(s.Point + Random.insideUnitSphere * 0.12f, clods ? v * 1.35f : v, clods ? Random.Range(0.12f, 0.34f) : cloud ? 0.9f : 0.45f, color, Mathf.Min(1f, (cloud ? 0.34f : 0.62f) * dense), life);
             }
         }
 
         /// <summary>Sombra de contato: fica no chão sob o carro e some quando ele salta.</summary>
         void Contact()
         {
-            if (ContactShadow == null) return;
             Vector3 p = transform.position;
             Vector3 f = transform.forward, r = transform.right;
             float front = Ground(p + f * 1.5f), rear = Ground(p - f * 1.5f), left = Ground(p - r * 0.8f), right = Ground(p + r * 0.8f);
@@ -183,13 +261,13 @@ namespace RallyCar
             Vector3 up = Vector3.Cross(along, across).normalized;
             float ground = (front + rear + left + right) * 0.25f, height = p.y - ground;
             bool visible = height < 0.9f && transform.up.y > 0.4f;
-            ContactShadow.gameObject.SetActive(visible);
+            if (ContactShadow.gameObject.activeSelf != visible) ContactShadow.gameObject.SetActive(visible);
             if (!visible) return;
             ContactShadow.SetPositionAndRotation(new Vector3(p.x, ground, p.z) + up * 0.035f, Quaternion.LookRotation(along, up));
-            float grow = 1f + Mathf.Max(0f, height) * 0.5f;
-            ContactShadow.localScale = new Vector3(2.35f * grow, 1f, 4.7f * grow);
+            float grow = 1f + Mathf.Max(0f, height) * 0.5f, length = car.Spec.Keys[car.Spec.Keys.Length - 1][0] - car.Spec.Keys[0][0];
+            ContactShadow.localScale = new Vector3(car.Spec.HalfTrack * 2.98f * grow, 1f, length * 1.12f * grow);
         }
 
-        float Ground(Vector3 p) { return world.Meshes.GroundHeight(p.x, p.z); }
+        float Ground(Vector3 p) { return world.Tiles.GroundHeight(p.x, p.z); }
     }
 }

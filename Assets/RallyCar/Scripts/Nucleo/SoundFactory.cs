@@ -3,40 +3,161 @@ using UnityEngine;
 namespace RallyCar
 {
     /// <summary>
-    /// Sons sintetizados: nada é baixado. Os laços são montados com períodos inteiros ou com emenda cruzada,
+    /// Sons sintetizados na hora: nada é baixado. Os laços são montados com períodos inteiros ou com emenda cruzada,
     /// para repetir sem estalo.
     /// </summary>
     public static class SoundFactory
     {
         public const int Rate = 22050;
-        /// <summary>Giro em que os laços do motor foram gravados; o tom é ajustado por RPM / EngineRpm.</summary>
-        public const float EngineRpm = 3000f;
+        /// <summary>Laço de motor e o giro exato em que foi gravado; o tom é ajustado por RPM / Rpm.</summary>
+        public class EngineLoop { public float[] Data; public float Rpm; }
 
-        /// <summary>Motor de 4 cilindros. "load" = 0 sem acelerador (abafado), 1 com carga (rouco).</summary>
-        public static float[] Engine(float load)
+        /// <summary>
+        /// Motor montado como no carro de verdade: cada queima solta um pulso de pressão que passa pelo escapamento,
+        /// e o escapamento ressoa sempre nas mesmas frequências, em qualquer giro. É isso que dá corpo ao som.
+        /// </summary>
+        /// <param name="load">0 = sem acelerador (abafado); 1 = carga total (aberto e rouco).</param>
+        public static EngineLoop Engine(CarSpec spec, float rpm, float load)
         {
-            // 3000 rpm = 25 ciclos de 2 voltas por segundo; 1 segundo tem 25 ciclos inteiros.
+            // Número inteiro de ciclos de duas voltas, para o laço fechar sem estalo.
+            int cycles = Mathf.Max(6, Mathf.RoundToInt(rpm / 120f * 0.75f));
+            int n = Mathf.RoundToInt(cycles * 120f / rpm * Rate);
+            float exact = cycles * 120f * Rate / n;
+            int fires = cycles * spec.Cylinders;
+            float[] dry = new float[n];
+            float decay = Mathf.Lerp(260f, 150f, load) * (0.7f + rpm / 9000f), hiss = Mathf.Lerp(0.10f, 0.55f, load);
+            for (int f = 0; f < fires; f++)
+            {
+                int cylinder = f % spec.Cylinders;
+                // Cilindros diferentes entre si: força e instante. "Rough" separa o borbulhar de um V8 do canto de um seis em linha.
+                float force = 1f + (Noise.Hash(cylinder, 61) - 0.5f) * 1.1f * spec.Rough + (Noise.Hash(f, 62) - 0.5f) * 0.16f;
+                float shift = (Noise.Hash(cylinder, 63) - 0.5f) * 0.42f * spec.Rough;
+                float start = (f + 0.5f + shift) * n / fires;
+                int from = Mathf.CeilToInt(start), length = Mathf.Min(n, (int)(Rate * 7f / decay));
+                for (int k = 0; k < length; k++)
+                {
+                    float t = (from + k - start) / Rate, e = Mathf.Exp(-t * decay) * Mathf.Clamp01(t * Mathf.Lerp(2500f, 6000f, load));
+                    float noise = Noise.Hash(f * 997 + k, 64) - 0.5f;
+                    // Pressão e, logo depois, a onda de retorno.
+                    dry[(from + k) % n] += force * e * (Mathf.Cos(t * decay * 1.9f) + noise * hiss);
+                }
+            }
+            // Escapamento e carroceria: ressonâncias fixas em hertz, mais graves em motor grande.
+            float size = 1f / spec.Depth;
+            float[] hertz = { 88f * size, 178f * size, 395f * size, 820f * size, 1750f }, gain = { 1.35f, 1.0f, 0.62f, Mathf.Lerp(0.16f, 0.42f, load), Mathf.Lerp(0.03f, 0.22f, load) };
+            float[] wet = new float[n];
+            for (int i = 0; i < n; i++) wet[i] = dry[i] * Mathf.Lerp(0.22f, 0.55f, load);
+            for (int r = 0; r < hertz.Length; r++) Resonate(dry, wet, hertz[r], r < 2 ? 2.2f : 3.2f, gain[r]);
+            // Saturação leve: soma harmônicos e segura os picos, como um escapamento no limite.
+            float scale = Drive(wet, Mathf.Lerp(0.9f, 1.7f, load));
+            float low = 0f, cut = Mathf.Lerp(0.30f, 0.85f, load);
+            for (int pass = 0; pass < 2; pass++)
+                for (int i = 0; i < n; i++)
+                {
+                    float x = wet[i] * scale;
+                    x = x / Mathf.Sqrt(1f + x * x);
+                    low += (x - low) * cut;
+                    if (pass == 1) dry[i] = low;
+                }
+            return new EngineLoop { Data = Level(dry, 0.30f, 0.92f), Rpm = exact };
+        }
+
+        /// <summary>Filtro ressonante aplicado em círculo: duas passagens, para o começo já ouvir o fim do laço.</summary>
+        static void Resonate(float[] from, float[] into, float hertz, float q, float gain)
+        {
+            float w = 6.2831853f * hertz / Rate, alpha = Mathf.Sin(w) / (2f * q), a0 = 1f + alpha;
+            float b = alpha / a0, a1 = -2f * Mathf.Cos(w) / a0, a2 = (1f - alpha) / a0;
+            float x1 = 0f, x2 = 0f, y1 = 0f, y2 = 0f;
+            for (int pass = 0; pass < 2; pass++)
+                for (int i = 0; i < from.Length; i++)
+                {
+                    float x = from[i], y = b * (x - x2) - a1 * y1 - a2 * y2;
+                    x2 = x1; x1 = x; y2 = y1; y1 = y;
+                    if (pass == 1) into[i] += y * gain * q;
+                }
+        }
+
+        /// <summary>Fator que leva o volume médio do sinal até "level".</summary>
+        static float Drive(float[] a, float level)
+        {
+            float sum = 0f;
+            for (int i = 0; i < a.Length; i++) sum += a[i] * a[i];
+            return level / Mathf.Sqrt(Mathf.Max(sum / a.Length, 1e-9f));
+        }
+
+        /// <summary>Iguala o volume médio (o que se ouve) e garante um teto de pico, sem cortar a onda.</summary>
+        static float[] Level(float[] a, float rms, float peak)
+        {
+            float mean = 0f, max = 1e-6f;
+            for (int i = 0; i < a.Length; i++) mean += a[i];
+            mean /= a.Length;
+            for (int i = 0; i < a.Length; i++) { a[i] -= mean; max = Mathf.Max(max, Mathf.Abs(a[i])); }
+            float k = Mathf.Min(Drive(a, rms), peak / max);
+            for (int i = 0; i < a.Length; i++) a[i] *= k;
+            return a;
+        }
+
+        /// <summary>Assobio da turbina: agudo com ar por cima.</summary>
+        public static float[] Turbo()
+        {
             int n = Rate;
             float[] a = new float[n];
-            const int cycles = 25;
-            float[] phase = new float[41], gain = new float[41];
-            for (int h = 1; h <= 40; h++)
-            {
-                phase[h] = Noise.Hash(h, 7) * 6.2832f;
-                // A 4ª harmônica do ciclo é a queima dos cilindros; as meias ordens dão o "ronco" irregular.
-                float g = h % 4 == 0 ? 1f : h % 2 == 0 ? 0.42f : 0.20f;
-                gain[h] = g / Mathf.Pow(h * 0.25f + 0.6f, Mathf.Lerp(1.55f, 0.85f, load));
-            }
+            float low = 0f, band = 0f;
+            for (int pass = 0; pass < 2; pass++)
+                for (int i = 0; i < n; i++)
+                {
+                    float t = (float)i / n, w = Noise.Hash(i, 71) * 2f - 1f;
+                    low += (w - low) * 0.55f;
+                    band += (low - band) * 0.25f;
+                    float whistle = Mathf.Sin(6.2831853f * 2600f * t + 1.2f * Mathf.Sin(6.2831853f * 7f * t)) + 0.35f * Mathf.Sin(6.2831853f * 3900f * t);
+                    a[i] = whistle * 0.5f + (low - band) * 0.9f;
+                }
+            return Normalize(a, 0.7f);
+        }
+
+        /// <summary>Alívio da turbina ao soltar o acelerador: sopro que desce em ondas.</summary>
+        public static float[] BlowOff()
+        {
+            int n = Rate * 45 / 100;
+            float[] a = new float[n];
+            float low = 0f, base1 = 0f;
             for (int i = 0; i < n; i++)
             {
-                float t = (float)i / n, s = 0f;
-                for (int h = 1; h <= 40; h++) s += gain[h] * Mathf.Sin(6.2831853f * h * cycles * t + phase[h]);
-                // Explosão de ar a cada queima, com chiado do escapamento.
-                float beat = Mathf.Repeat(t * cycles * 4f, 1f);
-                s += (Noise.Hash(i, 3) - 0.5f) * Mathf.Exp(-beat * 6f) * Mathf.Lerp(0.25f, 1.5f, load);
-                a[i] = Shape(s * Mathf.Lerp(0.30f, 0.52f, load));
+                float t = (float)i / Rate, w = Noise.Hash(i, 72) * 2f - 1f;
+                low += (w - low) * Mathf.Lerp(0.75f, 0.18f, Mathf.Clamp01(t * 3.2f));
+                base1 += (low - base1) * 0.06f;
+                float flutter = 0.72f + 0.28f * Mathf.Sin(6.2831853f * 24f * t);
+                a[i] = (low - base1) * Mathf.Clamp01(t * 140f) * Mathf.Exp(-t * 7.5f) * flutter * Mathf.Clamp01((n - i) / 400f);
             }
             return Normalize(a, 0.8f);
+        }
+
+        /// <summary>Estouro no escapamento ao tirar o pé em giro alto.</summary>
+        public static float[] Pop(int seed)
+        {
+            int n = Rate * 16 / 100;
+            float[] a = new float[n];
+            float low = 0f, hertz = 95f + Noise.Hash(seed, 73) * 60f;
+            for (int i = 0; i < n; i++)
+            {
+                float t = (float)i / Rate, w = Noise.Hash(i, 80 + seed) * 2f - 1f;
+                low += (w - low) * 0.45f;
+                a[i] = (Mathf.Sin(6.2831853f * hertz * t * (1f - t * 1.5f)) * Mathf.Exp(-t * 34f) * 1.2f + low * Mathf.Exp(-t * 60f) * 1.4f) * Mathf.Clamp01(t * 2500f) * Mathf.Clamp01((n - i) / 300f);
+            }
+            return Normalize(a, 0.9f);
+        }
+
+        /// <summary>Zunido das engrenagens de competição: acompanha a velocidade, não o giro.</summary>
+        public static float[] Gears()
+        {
+            int n = Rate / 2;
+            float[] a = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                float t = (float)i / n * 6.2831853f;
+                a[i] = Mathf.Sin(t * 210f + 0.4f * Mathf.Sin(t * 15f)) + 0.5f * Mathf.Sin(t * 420f + 1f) + 0.22f * Mathf.Sin(t * 630f + 2f);
+            }
+            return Normalize(a, 0.6f);
         }
 
         /// <summary>Neve sendo pisada pelos pneus: chiado grave com grãos.</summary>

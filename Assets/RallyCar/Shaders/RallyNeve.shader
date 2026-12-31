@@ -1,6 +1,6 @@
 Shader "RallyCar/Neve"
 {
-    // Neve do campo, neve batida da estrada e placas de gelo.
+    // Chão de todos os mapas: neve, terra, grama, cascalho, lama e asfalto. As cores vêm da ficha do mapa (MapInfo.cs).
     // Itens 1 (ruído procedural), 2 (mapa de normais), 3 (mapa de rugosidade) e 8 (luz dentro da neve).
     Properties
     {
@@ -8,6 +8,14 @@ Shader "RallyCar/Neve"
         [NoScaleOffset] _GeloMapa ("Gelo: normal XY, trinca B, rugosidade A", 2D) = "grey" {}
         _CorInterna ("Cor da luz dentro da neve", Color) = (0.45, 0.68, 1, 1)
         _Relevo ("Forca do relevo", Range(0, 2)) = 1
+        _SoltaA ("Chao solto, fundo", Color) = (0.906, 0.930, 0.963, 1)
+        _SoltaB ("Chao solto, topo", Color) = (0.978, 0.982, 0.989, 1)
+        _BatidaA ("Pista, sulco", Color) = (0.765, 0.797, 0.839, 1)
+        _BatidaB ("Pista, topo", Color) = (0.925, 0.940, 0.958, 1)
+        _PlacaA ("Gelo ou lama, fundo", Color) = (0.397, 0.496, 0.557, 1)
+        _PlacaB ("Gelo ou lama, claro", Color) = (0.767, 0.832, 0.872, 1)
+        _Neve ("1 = neve e gelo, 0 = terra e lama", Range(0, 1)) = 1
+        _Asfalto ("1 = asfalto com faixas", Range(0, 1)) = 0
     }
     SubShader
     {
@@ -15,8 +23,8 @@ Shader "RallyCar/Neve"
         HLSLINCLUDE
         #include "RallyComum.hlsl"
         CBUFFER_START(UnityPerMaterial)
-            half4 _CorInterna;
-            half _Relevo;
+            half4 _CorInterna, _SoltaA, _SoltaB, _BatidaA, _BatidaB, _PlacaA, _PlacaB;
+            half _Relevo, _Neve, _Asfalto;
         CBUFFER_END
         TEXTURE2D(_NeveMapa); SAMPLER(sampler_NeveMapa);
         TEXTURE2D(_GeloMapa); SAMPLER(sampler_GeloMapa);
@@ -73,34 +81,41 @@ Shader "RallyCar/Neve"
 
                 // O gelo aparece primeiro nos sulcos: a borda segue o relevo, não um degradê liso.
                 half mascara = saturate((gelo - 0.5 + (sulco.b - 0.5) * 0.9) * 4.0 + 0.5) * step(0.02, gelo);
-                half2 nxy = lerp(lerp(solta, pisada, batida), (vidro.xy - 0.5) * 0.35, mascara) * _Relevo;
+                half2 poca = lerp((medio.xy - 0.5) * 0.5, (vidro.xy - 0.5) * 0.35, _Neve);
+                pisada = lerp(pisada, (grao.xy - 0.5) * 0.55, _Asfalto);
+                half2 nxy = lerp(lerp(solta, pisada, batida), poca, mascara) * _Relevo;
 
                 half3 N = normalize(i.normalWS);
                 half3 T = normalize(cross(N, half3(0, 0, 1))), B = cross(T, N);
                 N = normalize(N + T * nxy.x + B * nxy.y);
 
                 half altura = fino.b * 0.45 + medio.b * 0.35 + grande.b * 0.2;
-                half3 corSolta = lerp(half3(0.80, 0.85, 0.92), half3(0.95, 0.96, 0.975), altura);
-                half3 corBatida = lerp(half3(0.55, 0.60, 0.67), half3(0.84, 0.87, 0.91), saturate(sulco.b * 1.25 + (grao.b - 0.5) * 0.5));
-                half3 corGelo = lerp(half3(0.13, 0.21, 0.27), half3(0.55, 0.66, 0.73), saturate(vidro.b * 0.9 + 0.12));
-                half3 albedo = lerp(lerp(corSolta, corBatida, batida), corGelo, mascara);
+                half3 corSolta = lerp(_SoltaA.rgb, _SoltaB.rgb, saturate(altura + (grande.b - 0.5) * 0.9 * (1.0 - _Neve)));
+                half trilha = lerp(saturate(sulco.b * 1.25 + (grao.b - 0.5) * 0.5), grao.b, _Asfalto);
+                half3 corBatida = lerp(_BatidaA.rgb, _BatidaB.rgb, trilha);
+                half3 corPlaca = lerp(_PlacaA.rgb, _PlacaB.rgb, lerp(medio.b, saturate(vidro.b * 0.9 + 0.12), _Neve));
+                half3 albedo = lerp(lerp(corSolta, corBatida, batida), corPlaca, mascara);
 
-                // Rugosidade: neve fosca, estrada semi-polida, gelo espelhado.
+                // Rugosidade: neve fosca, estrada semi-polida, gelo espelhado, lama molhada, terra seca sem brilho.
                 half liso = lerp(lerp(0.22, 0.30 + 0.28 * (1.0 - sulco.b), batida), 1.0 - vidro.a * 0.55, mascara);
+                liso = lerp(lerp(lerp(0.08, 0.14 + 0.16 * _Asfalto, batida), 0.62 + 0.2 * (1.0 - medio.b), mascara), liso, _Neve);
                 ao *= lerp(0.78 + 0.22 * altura, 1.0, mascara);
+
+                // Faixas pintadas, com borda suavizada pelo tamanho do ponto na tela.
+                float2 w = fwidth(i.uv) + 0.004;
+                half eixo = saturate((0.09 - abs(i.uv.x)) / w.x + 0.5) * saturate((0.22 - abs(frac(i.uv.y / 9.0) - 0.5)) * 9.0 / w.y + 0.5);
+                half borda = saturate((0.08 - abs(abs(i.uv.x) - 5.35)) / w.x + 0.5);
+                half tinta = _Asfalto * step(0.9, batida) * (0.55 + 0.45 * grao.b) * saturate(1.0 - dist / 420.0);
+                albedo = lerp(albedo, lerp(half3(0.62, 0.62, 0.60), half3(0.75, 0.45, 0.06), eixo), max(eixo, borda) * tinta);
 
                 InputData dados = MontarInput(i.positionWS, N, V, i.positionCS);
                 SurfaceData sup = MontarSuperficie(albedo, 0.0, liso, ao);
-                half3 cor = UniversalFragmentPBR(dados, sup).rgb;
+                Light sol;
+                half3 cor = Iluminar(dados, sup, SombraPronta(p), sol);
 
             #if !defined(RALLY_LEVE)
                 // Espalhamento interno: a luz contorna o relevo, atravessa cristas contra o sol e azula a sombra.
-                #if defined(MAIN_LIGHT_CALCULATE_SHADOWS)
-                Light sol = GetMainLight(dados.shadowCoord);
-                #else
-                Light sol = GetMainLight();
-                #endif
-                half ndl = dot(N, sol.direction), neve = 1.0 - mascara;
+                half ndl = dot(N, sol.direction), neve = (1.0 - mascara) * _Neve;
                 half envolve = saturate((ndl + 0.42) / 1.42) - saturate(ndl);
                 half contra = pow(saturate(dot(V, -normalize(sol.direction + N * 0.35))), 5.0);
                 half3 dentro = _CorInterna.rgb * sol.color * neve;

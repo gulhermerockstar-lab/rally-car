@@ -14,6 +14,7 @@ namespace RallyCar.EditorTools
             PlayerSettings.colorSpace = ColorSpace.Linear;
             PlayerSettings.runInBackground = false;
             PlayerSettings.SplashScreen.show = false;
+            PlayerSettings.SplashScreen.showUnityLogo = false; // tira a imagem de 2,7 MB do pacote
             PlayerSettings.stripEngineCode = true;
             Time.fixedDeltaTime = 0.02f;
             Time.maximumDeltaTime = 0.1f; // aparelho lento: o jogo desacelera em vez de travar em passos de física

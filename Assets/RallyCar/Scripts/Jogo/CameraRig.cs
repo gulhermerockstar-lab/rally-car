@@ -11,8 +11,10 @@ namespace RallyCar
         public CameraView View { get; private set; }
         /// <summary>Ligado no menu e depois da chegada.</summary>
         public bool Orbit;
-
-        static readonly Vector3 BonnetEye = new Vector3(0f, 1.12f, 0.72f);
+        /// <summary>Na garagem o carro fica à direita dos menus: desloca o centro da tela, de -1 a 1.</summary>
+        public float Shift;
+        /// <summary>Quanto o dedo já girou o carro na garagem, em graus.</summary>
+        public float Spin;
 
         Camera cam;
         CarController car;
@@ -30,6 +32,9 @@ namespace RallyCar
             car.Impact += OnImpact;
             Snap();
         }
+
+        /// <summary>Troca de mapa: o cenário é o mesmo objeto, mas o carro muda de lugar.</summary>
+        public void SetView(int view) { SetView((CameraView)Mathf.Clamp(view, 0, 2)); }
 
         void OnDestroy() { if (car != null) car.Impact -= OnImpact; }
         void OnImpact(float speed, Vector3 point) { bump = Mathf.Max(bump, Mathf.Clamp01(speed / 14f)); }
@@ -51,11 +56,12 @@ namespace RallyCar
             heading = new Vector3(f.x, 0f, f.z).normalized;
             distance = 5.6f;
             bump = 0f;
+            world.ReviewAll();
         }
 
         void LateUpdate()
         {
-            if (car == null) return;
+            if (car == null || car.Spec == null || world.Tiles == null || !car.gameObject.activeInHierarchy) return;
             float dt = Time.deltaTime;
             Transform t = car.transform;
             float speed = car.SpeedKmh, fov;
@@ -72,12 +78,16 @@ namespace RallyCar
 
             if (Orbit)
             {
-                orbitAngle += dt * 9f;
+                orbitAngle += Spin == 0f ? Time.unscaledDeltaTime * 9f : Spin;
+                Spin = 0f;
                 Vector3 center = t.position + Vector3.up * 0.75f;
-                Vector3 p = center + Quaternion.Euler(0f, orbitAngle, 0f) * new Vector3(0f, 0.75f, 6.4f);
-                p.y = Mathf.Max(p.y, world.Meshes.GroundHeight(p.x, p.z) + 0.5f);
-                transform.SetPositionAndRotation(p, Quaternion.LookRotation(center - p));
+                Vector3 p = center + Quaternion.Euler(0f, orbitAngle, 0f) * new Vector3(0f, 0.75f, 5.6f + (car.Spec.Keys[car.Spec.Keys.Length - 1][0] - car.Spec.Keys[0][0]) * 0.2f);
+                p.y = Mathf.Max(p.y, world.Tiles.GroundHeight(p.x, p.z) + 0.5f);
                 fov = 42f;
+                Quaternion q = Quaternion.LookRotation(center - p);
+                // Metade do ângulo de visão horizontal vezes o deslocamento pedido.
+                float half = Mathf.Atan(Mathf.Tan(fov * 0.5f * Mathf.Deg2Rad) * cam.aspect) * Mathf.Rad2Deg;
+                transform.SetPositionAndRotation(p, Quaternion.AngleAxis(-half * Shift, Vector3.up) * q);
             }
             else if (View == CameraView.Chase)
             {
@@ -87,9 +97,9 @@ namespace RallyCar
                 Vector3 forward = new Vector3(t.forward.x, 0f, t.forward.z).normalized;
                 Vector3 want = v.magnitude > 4f && car.ForwardSpeed > 0f ? Vector3.Slerp(forward, v.normalized, 0.45f) : forward;
                 heading = Vector3.Slerp(heading, want, 1f - Mathf.Exp(-dt * 6.5f)).normalized;
-                distance = Mathf.Lerp(distance, 5.2f + speed * 0.0075f, 1f - Mathf.Exp(-dt * 3f));
-                Vector3 p = t.position - heading * distance + Vector3.up * 1.95f;
-                p.y = Mathf.Max(p.y, world.Meshes.GroundHeight(p.x, p.z) + 0.8f);
+                distance = Mathf.Lerp(distance, 5.2f + Mathf.Max(0f, -2.08f - car.Spec.Keys[0][0]) + speed * 0.0075f, 1f - Mathf.Exp(-dt * 3f));
+                Vector3 p = t.position - heading * distance + Vector3.up * (1.95f + (car.Spec.Cabin[7] + car.Spec.Lift - 1.425f) * 0.8f);
+                p.y = Mathf.Max(p.y, world.Tiles.GroundHeight(p.x, p.z) + 0.8f);
                 Vector3 look = t.position + Vector3.up * 0.95f + heading * 3f - p;
                 transform.SetPositionAndRotation(p + shake, Quaternion.LookRotation(look));
                 fov = 58f + Mathf.Clamp01(speed / 170f) * 16f;
@@ -97,7 +107,7 @@ namespace RallyCar
             else
             {
                 bool bonnet = View == CameraView.Bonnet;
-                Vector3 eye = t.TransformPoint(bonnet ? BonnetEye : CarMeshes.DriverEye);
+                Vector3 eye = t.TransformPoint(bonnet ? car.Spec.BonnetEye : car.Spec.DriverEye);
                 // Olha um pouco para dentro da curva, como um piloto.
                 float turn = Mathf.Clamp(car.Wheels[0].steerAngle * 0.22f, -7f, 7f);
                 Quaternion q = t.rotation * Quaternion.Euler(bonnet ? 4f : 3f, turn, 0f);

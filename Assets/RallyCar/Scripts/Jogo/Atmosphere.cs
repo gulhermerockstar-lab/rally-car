@@ -23,6 +23,18 @@ namespace RallyCar
 
         void OnEnable() { Apply(); }
 
+        /// <summary>Usa as cores do mapa.</summary>
+        public void Apply(MapInfo map)
+        {
+            Fog = map.Fog;
+            FogNearSun = map.FogSun;
+            FogDensity = map.FogDensity;
+            bounce = Mathf.Lerp(0.45f, 1f, map.Snow); // terra e grama devolvem menos luz que a neve
+            Apply();
+        }
+
+        float bounce = 1f;
+
         public void Apply()
         {
             Shader.SetGlobalVector(NevoaCor, new Vector4(Fog.r, Fog.g, Fog.b, FogDensity));
@@ -40,7 +52,7 @@ namespace RallyCar
             RenderSettings.fog = false; // a neblina é feita nos shaders do jogo
             RenderSettings.ambientMode = AmbientMode.Trilight;
             RenderSettings.ambientSkyColor = SkyModel.Ambient(Vector3.up).gamma;
-            RenderSettings.ambientGroundColor = SkyModel.Ambient(Vector3.down).gamma;
+            RenderSettings.ambientGroundColor = (SkyModel.Ambient(Vector3.down) * bounce).gamma;
             Vector3 side = new Vector3(SkyModel.SunDirection.x, 0f, SkyModel.SunDirection.z).normalized;
             Color horizon = (SkyModel.Ambient(side) + SkyModel.Ambient(-side)) * 0.5f;
             RenderSettings.ambientEquatorColor = horizon.gamma;

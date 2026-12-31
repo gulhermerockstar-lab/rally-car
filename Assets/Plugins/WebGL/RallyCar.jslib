@@ -3,8 +3,16 @@ mergeInto(LibraryManager.library, {
   RallyIsTouch: function () {
     return (navigator.maxTouchPoints > 0 && window.matchMedia("(pointer: coarse)").matches) ? 1 : 0;
   },
-  RallyFullscreen: function () {
-    if (window.rallyFullscreen) window.rallyFullscreen();
+  // Ao começar a corrida, só no celular.
+  RallyEnterRace: function () {
+    if (window.rallyEnterRace) window.rallyEnterRace();
+  },
+  RallyToggleFullscreen: function () {
+    if (window.rallyToggleFullscreen) window.rallyToggleFullscreen();
+  },
+  // 0 = não permitido, 1 = disponível, 2 = ligada, 3 = aberto pelo ícone da tela de início.
+  RallyScreenMode: function () {
+    return window.rallyScreenMode ? window.rallyScreenMode() : 0;
   },
   // Margem segura de um lado, como fração da tela. 0 = esquerda, 1 = direita, 2 = baixo, 3 = cima.
   RallyInset: function (side) {

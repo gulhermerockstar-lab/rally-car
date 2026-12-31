@@ -37,12 +37,26 @@ namespace RallyCar.EditorTools
             if (Application.isBatchMode) EditorApplication.Exit(ok ? 0 : 1);
         }
 
+        /// <summary>
+        /// Código otimizado para velocidade com LTO. A opção fica no módulo Web e não é gravada no projeto; por reflexão,
+        /// o projeto também compila em um Editor sem esse módulo.
+        /// </summary>
+        static void FastCode()
+        {
+            Type t = Type.GetType("UnityEditor.WebGL.UserBuildSettings, UnityEditor.WebGL.Extensions");
+            System.Reflection.PropertyInfo p = t == null ? null : t.GetProperty("codeOptimization");
+            if (p == null) { Debug.LogWarning("Rally Car: não achei a opção de otimização do código Web; o build segue com a padrão."); return; }
+            p.SetValue(null, Enum.Parse(p.PropertyType, "RuntimeSpeedLTO"));
+            Debug.Log("Rally Car: otimização do código Web = " + p.GetValue(null));
+        }
+
         static bool Make(string folder)
         {
             // Em linha de comando remonta sempre, para o resultado vir direto do código.
             if (Application.isBatchMode || !File.Exists(SceneBuilder.ScenePath)) SceneBuilder.Build();
             else ProjectSetup.Apply();
 
+            FastCode();
             BuildPlayerOptions o = new BuildPlayerOptions();
             o.scenes = new[] { SceneBuilder.ScenePath };
             o.locationPathName = folder;

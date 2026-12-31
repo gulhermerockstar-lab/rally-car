@@ -1,13 +1,17 @@
+using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace RallyCar
 {
     /// <summary>
-    /// Constrói o cenário por código (terreno, estrada, lago, floresta, pedras, montanhas e placas).
-    /// Nada disso é baixado: as malhas nascem no aparelho. Também aparece no Editor, sem ser salvo na cena.
+    /// Constrói o cenário por código e decide, a cada quadro, o que precisa existir e o que precisa ser desenhado:
+    /// ladrilhos perto do jogador completos e longe simplificados (LOD), o que está atrás de morro ou prédio escondido
+    /// (occlusion culling), árvores desenhadas em lote (GPU instancing) e, no mundo aberto, ladrilhos carregados
+    /// conforme o carro anda, reaproveitando objetos e malhas (streaming com pooling).
     /// </summary>
-    [ExecuteAlways]
+    [ExecuteAlways, DefaultExecutionOrder(50)] // depois da câmera
     public class World : MonoBehaviour
     {
         /// <summary>Camada "Water", que já existe em todo projeto Unity.</summary>
@@ -17,95 +21,554 @@ namespace RallyCar
         public Material Snow;
         public Material Lake;
         public Material Trees;
+        public Material Cards;
         public Material Rocks;
         public Material Mountains;
         public Material Props;
+        public Material City;
+        public Texture2D Branch, Leaves;
         public PhysicsMaterial Ground;
 
+        public MapInfo Map { get; private set; }
         public TrackLayout Track { get; private set; }
-        public WorldMeshes Meshes { get; private set; }
+        public WorldTiles Tiles { get; private set; }
         public Renderer LakeRenderer { get; private set; }
+        public bool Streaming { get; private set; }
+        /// <summary>Quem precisa de chão sólido por perto: os carros.</summary>
+        public readonly List<Transform> Anchors = new List<Transform>();
+        public Camera Eye;
+
+        // Ajustados pela qualidade.
+        int treeDetail = 1;
+        float treeNear = 45f, treeFar = 110f, treeShadow = 70f, view = 1f;
+
+        /// <summary>Uma malha do cenário, com a versão de perto e a de longe.</summary>
+        class Piece
+        {
+            public GameObject Holder;
+            public MeshFilter Filter;
+            public MeshRenderer Renderer;
+            public MeshCollider Solid;
+            public Mesh Near, Far;
+            public Bounds Box;
+            public float Swap = 260f, Range = float.MaxValue;
+            public bool Active, Card, Fixed;
+        }
+
+        class Place
+        {
+            public WorldTiles.Tile Data;
+            public Piece Ground, Cards, Rocks, City;
+            public GameObject Trunks;
+            public Matrix4x4[] Trees;
+            public Vector4[] Spheres;
+            public Bounds Box;
+            public bool Loaded;
+        }
+
+        /// <summary>Lista fixa de árvores do mesmo modelo, desenhada em uma chamada só.</summary>
+        class Batch
+        {
+            public const int Max = 400;
+            public Mesh Mesh;
+            public readonly Matrix4x4[] Items = new Matrix4x4[Max];
+            public int Count;
+            public void Add(ref Matrix4x4 m) { if (Count < Max) Items[Count++] = m; }
+        }
+
+        const float LoadRange = 300f, UnloadRange = 400f;
+
+        static readonly int SombraMapa = Shader.PropertyToID("_SombraMapa"), SombraArea = Shader.PropertyToID("_SombraArea"), SombraMista = Shader.PropertyToID("_SombraMista");
 
         readonly List<Object> created = new List<Object>();
+        readonly List<Piece> pieces = new List<Piece>();
+        readonly Stack<Piece> pool = new Stack<Piece>();
+        readonly Plane[] planes = new Plane[6];
+        Place[] places = new Place[0];
+        Batch[] near = new Batch[0], middle = new Batch[0], shadow = new Batch[0];
+        Batch card;
+        Material ground, alternate, treeMaterial, cardMaterial;
         Transform root;
+        int next;
 
-        void OnEnable() { if (!Application.isPlaying) Build(0); }
+        void OnEnable() { if (!Application.isPlaying) Build(MapInfo.All[0]); }
         void OnDisable() { Clear(); }
 
-        /// <param name="detail">0 = árvores simples (celular), 1 = completas.</param>
-        public void Build(int detail)
+        /// <summary>Constrói de uma vez, sem pausas.</summary>
+        public void Build(MapInfo map)
+        {
+            IEnumerator e = Load(map, null);
+            while (e.MoveNext()) { }
+        }
+
+        /// <param name="tier">Baixa: árvores mais simples e sombra em tempo real só dos carros.</param>
+        public void SetQuality(QualityTier tier)
+        {
+            bool low = tier == QualityTier.Low, high = tier == QualityTier.High;
+            int detail = low ? 1 : 2;
+            treeNear = low ? 32f : high ? 60f : 45f;
+            treeFar = low ? 75f : high ? 150f : 110f;
+            treeShadow = low ? 0f : high ? 105f : 75f;
+            view = low ? 0.7f : 1f;
+            Shader.SetGlobalFloat(SombraMista, low ? 0f : 1f);
+            if (detail == treeDetail || Map == null) { treeDetail = detail; return; }
+            treeDetail = detail;
+            for (int i = 0; i < near.Length; i++) Vegetation.Tree(Map.Trees, i, treeDetail, Map.Leaf).Fill(near[i].Mesh);
+        }
+
+        // ------------------------------------------------------------ carregamento
+        /// <summary>Monta o mapa aos poucos, para a tela de carregamento continuar viva. "progress" vai de 0 a 1.</summary>
+        public IEnumerator Load(MapInfo map, System.Action<float> progress)
         {
             Clear();
-            Track = new TrackLayout();
-            Meshes = new WorldMeshes(Track, detail);
+            Map = map;
+            Track = new TrackLayout(map);
+            yield return Report(progress, 0.12f);
+            Tiles = new WorldTiles(Track);
+            Streaming = Tiles.Tiles.Length > 64;
+            yield return Report(progress, 0.35f);
+
             GameObject holder = new GameObject("Cenario (gerado)");
             holder.hideFlags = HideFlags.DontSave;
             root = holder.transform;
             root.SetParent(transform, false);
+            Paint();
+            UploadShade();
 
-            foreach (MeshBuilder m in Meshes.Terrain) Add("Terreno", m, Snow, true, true);
-            foreach (MeshBuilder m in Meshes.Road) Add("Estrada", m, Snow, false, true);
-            foreach (MeshBuilder m in Meshes.Forest) Add("Floresta", m, Trees, true, false);
-            Add("Pedras", Meshes.Rocks, Rocks, true, true);
-            Add("Montanhas", Meshes.Mountains, Mountains, false, false);
-            Add("Placas", Meshes.Props, Props, true, false);
-            LakeRenderer = Add("Lago", Meshes.Lake, Lake, false, true).GetComponent<Renderer>();
-            LakeRenderer.gameObject.layer = WaterLayer;
-            if (Application.isPlaying) AddColliders();
+            Piece mountains = Fixed("Montanhas", Tiles.Mountains(), Copy(Mountains, m => { m.SetColor("_TopoCor", map.Mountain); m.SetFloat("_NeveTopo", map.MountainCover); }), false);
+            mountains.Fixed = true;
+            if (map.Lake)
+            {
+                Piece lake = Fixed("Lago", Tiles.Lake(), Lake, true);
+                LakeRenderer = lake.Renderer;
+                lake.Holder.layer = WaterLayer;
+                lake.Fixed = true; // o reflexo cuida da visibilidade dele
+            }
+            MeshBuilder streets = Tiles.Streets();
+            if (streets != null) Fixed("Ruas", streets, ground, true);
+            yield return Report(progress, 0.42f);
+
+            // Estradas ficam sempre prontas: são leves e todos os carros dependem delas.
+            for (int p = -1; p < Track.Extra.Length; p++)
+            {
+                RoadPath path = p < 0 ? (RoadPath)Track : Track.Extra[p];
+                int chunks = WorldTiles.ChunksOf(path);
+                for (int c = 0; c < chunks; c++)
+                {
+                    Surface s = p < 0 ? Track.ChunkSurface(c) : Track.Extra[p].Surface;
+                    Piece road = Fixed("Estrada", Tiles.Road(path, c, false), s == map.Road ? ground : alternate, true);
+                    road.Far = Keep(Tiles.Road(path, c, true).ToMesh("Estrada longe"));
+                    road.Swap = 170f;
+                    if (c % 12 == 11) yield return Report(progress, 0.42f + 0.18f * c / chunks);
+                }
+            }
+            for (int i = 0; i < Track.Checkpoints.Length; i++)
+            {
+                Fixed("Portico", Signs.GateMesh(Track, i), Props, false).Range = 520f;
+                if (Application.isPlaying) Towers(Track.At(Track.Checkpoints[i]));
+            }
+            for (float d = 0f; d < Track.Length; d += 100f)
+            {
+                MeshBuilder signs = Signs.Roadside(Track, d, Mathf.Min(d + 100f, Track.Length));
+                if (signs.Vertices.Count > 0) Fixed("Placas", signs, Props, false).Range = 300f;
+            }
+            yield return Report(progress, 0.65f);
+
+            MakeTrees();
+            places = new Place[Tiles.Tiles.Length];
+            for (int i = 0; i < places.Length; i++)
+            {
+                places[i] = MakePlace(Tiles.Tiles[i]);
+                if (!Streaming && Application.isPlaying) Raise(places[i]);
+                if (i % 8 == 7) yield return Report(progress, 0.65f + 0.35f * i / places.Length);
+            }
+            yield return Report(progress, 1f);
         }
 
-        GameObject Add(string name, MeshBuilder data, Material material, bool shadows, bool solid)
+        static object Report(System.Action<float> progress, float value) { if (progress != null) progress(value); return null; }
+
+        /// <summary>Cópias dos materiais com as cores do mapa.</summary>
+        void Paint()
         {
-            Mesh mesh = data.ToMesh(name);
-            created.Add(mesh);
-            GameObject o = new GameObject(name);
-            o.hideFlags = HideFlags.DontSave;
-            o.transform.SetParent(root, false);
-            o.AddComponent<MeshFilter>().sharedMesh = mesh;
-            MeshRenderer r = o.AddComponent<MeshRenderer>();
-            r.sharedMaterial = material;
-            r.shadowCastingMode = shadows ? UnityEngine.Rendering.ShadowCastingMode.On : UnityEngine.Rendering.ShadowCastingMode.Off;
-            if (solid && Application.isPlaying)
+            ground = Copy(Snow, m => Floor(m, Map.RoadA, Map.RoadB, Map.Road == Surface.Asphalt));
+            alternate = Map.AltA.a > 0f ? Copy(Snow, m => Floor(m, Map.AltA, Map.AltB, false)) : ground;
+            treeMaterial = Copy(Trees, m =>
             {
-                MeshCollider c = o.AddComponent<MeshCollider>();
-                c.sharedMesh = mesh;
-                c.sharedMaterial = Ground;
+                m.SetTexture("_BaseMap", Map.Trees == TreeKind.Round || Map.Trees == TreeKind.Dry ? Leaves : Branch);
+                m.SetFloat("_Folha", Map.Leaf.a > 0f ? 1f : 0f);
+            });
+            cardMaterial = Cards;
+        }
+
+        void Floor(Material m, Color a, Color b, bool asphalt)
+        {
+            m.SetColor("_SoltaA", Map.LooseA);
+            m.SetColor("_SoltaB", Map.LooseB);
+            m.SetColor("_BatidaA", a);
+            m.SetColor("_BatidaB", b);
+            m.SetColor("_PlacaA", Map.PatchA);
+            m.SetColor("_PlacaB", Map.PatchB);
+            m.SetFloat("_Neve", Map.Snow);
+            m.SetFloat("_Asfalto", asphalt ? 1f : 0f);
+        }
+
+        Material Copy(Material source, System.Action<Material> change)
+        {
+            Material m = new Material(source);
+            change(m);
+            created.Add(m);
+            return m;
+        }
+
+        /// <summary>Sombra do cenário fixo, calculada no carregamento: um byte por ponto de 1,2 m.</summary>
+        void UploadShade()
+        {
+            Texture2D t = new Texture2D(Tiles.ShadeWidth, Tiles.ShadeHeight, TextureFormat.R8, false, true);
+            t.wrapMode = TextureWrapMode.Clamp;
+            t.LoadRawTextureData(Tiles.Shade);
+            t.Apply(false, true);
+            created.Add(t);
+            Shader.SetGlobalTexture(SombraMapa, t);
+            Shader.SetGlobalVector(SombraArea, new Vector4(Map.Center.x - Map.HalfX, Map.Center.y - Map.HalfZ, 0.5f / Map.HalfX, 0.5f / Map.HalfZ));
+        }
+
+        Mesh Keep(Mesh m) { created.Add(m); return m; }
+
+        Piece Fixed(string label, MeshBuilder data, Material material, bool solid)
+        {
+            Piece p = Take(label, material);
+            p.Near = Keep(data.ToMesh(label));
+            Show(p, solid);
+            return p;
+        }
+
+        // ------------------------------------------------------------ peças e reaproveitamento
+        Piece Take(string label, Material material)
+        {
+            Piece p;
+            if (pool.Count > 0) { p = pool.Pop(); p.Holder.name = label; }
+            else
+            {
+                p = new Piece();
+                p.Holder = new GameObject(label);
+                p.Holder.hideFlags = HideFlags.DontSave;
+                p.Holder.transform.SetParent(root, false);
+                p.Filter = p.Holder.AddComponent<MeshFilter>();
+                p.Renderer = p.Holder.AddComponent<MeshRenderer>();
+                p.Renderer.shadowCastingMode = ShadowCastingMode.Off;
+                p.Renderer.lightProbeUsage = LightProbeUsage.Off;
+                p.Renderer.reflectionProbeUsage = ReflectionProbeUsage.Off;
+                p.Renderer.motionVectorGenerationMode = MotionVectorGenerationMode.ForceNoMotion;
+                p.Renderer.allowOcclusionWhenDynamic = false;
+            }
+            p.Renderer.sharedMaterial = material;
+            p.Swap = 260f;
+            p.Range = float.MaxValue;
+            p.Far = null;
+            p.Card = p.Fixed = false;
+            p.Active = true;
+            p.Renderer.forceRenderingOff = false;
+            p.Holder.SetActive(true);
+            pieces.Add(p);
+            return p;
+        }
+
+        void Show(Piece p, bool solid)
+        {
+            p.Filter.sharedMesh = p.Near != null ? p.Near : p.Far;
+            p.Box = p.Filter.sharedMesh.bounds;
+            if (!solid || !Application.isPlaying) { if (p.Solid != null) p.Solid.enabled = false; return; }
+            if (p.Solid == null)
+            {
+                p.Solid = p.Holder.AddComponent<MeshCollider>();
+                p.Solid.sharedMaterial = Ground;
+                p.Solid.cookingOptions = MeshColliderCookingOptions.CookForFasterSimulation | MeshColliderCookingOptions.UseFastMidphase;
+            }
+            p.Solid.sharedMesh = null;
+            p.Solid.sharedMesh = p.Near;
+            p.Solid.enabled = true;
+        }
+
+        /// <summary>Guarda a peça para o próximo ladrilho; a malha continua com ela.</summary>
+        void Give(Piece p)
+        {
+            if (p == null) return;
+            pieces.Remove(p);
+            p.Active = false;
+            if (p.Solid != null) p.Solid.enabled = false;
+            p.Holder.SetActive(false);
+            pool.Push(p);
+        }
+
+        Piece Streamed(string label, MeshBuilder data, Material material, float range)
+        {
+            if (data == null) return null;
+            Piece p = Take(label, material);
+            p.Range = range;
+            // A malha de longe pertence ao ladrilho; a de perto acompanha a peça reaproveitada.
+            p.Far = null;
+            if (p.Near == null) p.Near = Keep(data.ToMesh(label)); else data.Fill(p.Near);
+            Show(p, true);
+            return p;
+        }
+
+        // ------------------------------------------------------------ ladrilhos
+        Place MakePlace(WorldTiles.Tile tile)
+        {
+            Place o = new Place { Data = tile };
+            Vector2 c = Tiles.TileCenter(tile);
+            float high = Vegetation.HeightOf(Map.Trees) * 1.7f;
+            o.Box = new Bounds(new Vector3(c.x, (tile.Low + tile.High + high) * 0.5f, c.y), new Vector3(WorldTiles.TileSize, tile.High - tile.Low + high, WorldTiles.TileSize));
+            // Terreno: a versão de longe existe sempre; a de perto entra quando o ladrilho é carregado.
+            Piece g = Take("Terreno", ground);
+            g.Near = null;
+            g.Far = Keep(Tiles.Terrain(tile, 2).ToMesh("Terreno longe"));
+            Show(g, false);
+            o.Ground = g;
+            // Prédios e casas ficam sempre: fazem parte do horizonte e são poucas malhas.
+            MeshBuilder city = Tiles.City(tile);
+            if (city != null)
+            {
+                o.City = Fixed("Predios", city, City, true);
+                o.City.Renderer.shadowCastingMode = ShadowCastingMode.On;
+            }
+            MeshBuilder cards = Tiles.Cards(tile);
+            if (cards == null) return o;
+            o.Cards = Take("Arvores ao longe", cardMaterial);
+            o.Cards.Near = Keep(cards.ToMesh("Arvores ao longe"));
+            o.Cards.Card = true;
+            Show(o.Cards, false);
+            o.Trees = new Matrix4x4[tile.Trees.Count];
+            o.Spheres = new Vector4[tile.Trees.Count];
+            for (int i = 0; i < o.Trees.Length; i++)
+            {
+                WorldTiles.Tree t = tile.Trees[i];
+                o.Trees[i] = Matrix4x4.TRS(t.Position, Quaternion.Euler(0f, t.Yaw * Mathf.Rad2Deg, 0f), t.Scale);
+                float h = Vegetation.HeightOf(Map.Trees) * t.Scale.y * 0.5f;
+                o.Spheres[i] = new Vector4(t.Position.x, t.Position.y + h, t.Position.z, h + 1f);
             }
             return o;
         }
 
-        /// <summary>Troncos perto da pista e torres dos pórticos: formas simples, baratas no celular.</summary>
-        void AddColliders()
+        readonly Stack<Mesh> spare = new Stack<Mesh>();
+
+        /// <summary>Completa o ladrilho: relevo fino, pedras, prédios e tudo que é sólido.</summary>
+        void Raise(Place o)
         {
-            GameObject trunks = new GameObject("Troncos");
-            trunks.transform.SetParent(root, false);
-            foreach (WorldMeshes.Tree t in Meshes.Trees)
+            if (o.Loaded) return;
+            o.Loaded = true;
+            MeshBuilder data = Tiles.Terrain(o.Data, 1);
+            if (spare.Count > 0) { o.Ground.Near = spare.Pop(); data.Fill(o.Ground.Near); }
+            else o.Ground.Near = Keep(data.ToMesh("Terreno"));
+            Show(o.Ground, true);
+            o.Rocks = Streamed("Pedras", Tiles.Rocks(o.Data), rockMaterial, 420f);
+            Trunks(o);
+        }
+
+        /// <summary>Volta para a versão de longe e devolve as peças para o estoque.</summary>
+        void Lower(Place o)
+        {
+            if (!o.Loaded) return;
+            o.Loaded = false;
+            if (o.Ground.Solid != null) { o.Ground.Solid.sharedMesh = null; o.Ground.Solid.enabled = false; }
+            spare.Push(o.Ground.Near);
+            o.Ground.Near = null;
+            Show(o.Ground, false);
+            Give(o.Rocks);
+            o.Rocks = null;
+            if (o.Trunks != null) Kill(o.Trunks);
+            o.Trunks = null;
+        }
+
+        void Trunks(Place o)
+        {
+            foreach (WorldTiles.Tree t in o.Data.Trees)
             {
-                if (!t.NearRoad) continue;
-                CapsuleCollider c = trunks.AddComponent<CapsuleCollider>();
+                if (!t.NearRoad && !Streaming) continue;
+                if (o.Trunks == null)
+                {
+                    o.Trunks = new GameObject("Troncos");
+                    o.Trunks.transform.SetParent(root, false);
+                }
+                CapsuleCollider c = o.Trunks.AddComponent<CapsuleCollider>();
                 c.center = t.Position + Vector3.up * 2f;
-                c.radius = 0.24f * t.Scale;
+                c.radius = 0.24f * t.Scale.x;
                 c.height = 5f;
                 c.sharedMaterial = Ground;
             }
-            for (int i = 0; i < Track.Checkpoints.Length; i++)
+        }
+
+        void Towers(RoadPath.Sample s)
+        {
+            for (int side = -1; side <= 1; side += 2)
             {
-                TrackLayout.Sample s = Track.At(Track.Checkpoints[i]);
-                for (int side = -1; side <= 1; side += 2)
-                {
-                    GameObject tower = new GameObject("Torre");
-                    tower.transform.SetParent(root, false);
-                    tower.transform.SetPositionAndRotation(s.Position + s.Right * (side * WorldMeshes.GateHalfWidth) + Vector3.up * 2.5f, Quaternion.LookRotation(s.Forward));
-                    BoxCollider c = tower.AddComponent<BoxCollider>();
-                    c.size = new Vector3(0.7f, 5.4f, 0.7f);
-                    c.sharedMaterial = Ground;
-                }
+                GameObject tower = new GameObject("Torre");
+                tower.transform.SetParent(root, false);
+                tower.transform.SetPositionAndRotation(s.Position + s.Right * (side * Signs.GateHalfWidth) + Vector3.up * 2.5f, Quaternion.LookRotation(s.Forward));
+                BoxCollider c = tower.AddComponent<BoxCollider>();
+                c.size = new Vector3(0.7f, 5.4f, 0.7f);
+                c.sharedMaterial = Ground;
             }
         }
 
+        /// <summary>Garante chão sólido em volta de um ponto, já. Usado ao recolocar um carro na pista.</summary>
+        public void Require(Vector3 p, float margin)
+        {
+            if (!Streaming) return;
+            for (int k = 0; k < 4; k++) Raise(places[Tiles.TileIndex(p.x + (k % 2 * 2 - 1) * margin, p.z + (k / 2 * 2 - 1) * margin)]);
+        }
+
+        void Stream(Vector3 eye)
+        {
+            for (int i = 0; i < Anchors.Count; i++) if (Anchors[i] != null) Require(Anchors[i].position, 22f);
+            // No máximo um ladrilho novo por quadro: o trabalho fica diluído e não trava.
+            Place best = null;
+            float bestDistance = LoadRange * LoadRange;
+            for (int i = 0; i < places.Length; i++)
+            {
+                Place o = places[i];
+                float d = Flat(o.Box, eye);
+                if (!o.Loaded) { if (d < bestDistance) { bestDistance = d; best = o; } }
+                else if (d > UnloadRange * UnloadRange && !Anchored(o)) Lower(o);
+            }
+            if (best != null) Raise(best);
+        }
+
+        bool Anchored(Place o)
+        {
+            for (int i = 0; i < Anchors.Count; i++) if (Anchors[i] != null && Flat(o.Box, Anchors[i].position) < 60f * 60f) return true;
+            return false;
+        }
+
+        /// <summary>Distância ao quadrado até a caixa, sem contar a altura.</summary>
+        static float Flat(Bounds b, Vector3 p)
+        {
+            float x = Mathf.Max(0f, Mathf.Abs(p.x - b.center.x) - b.extents.x), z = Mathf.Max(0f, Mathf.Abs(p.z - b.center.z) - b.extents.z);
+            return x * x + z * z;
+        }
+
+        // ------------------------------------------------------------ o que desenhar
+        void LateUpdate()
+        {
+            if (!Application.isPlaying || places.Length == 0 || places[places.Length - 1] == null || Eye == null) return;
+            Vector3 eye = Eye.transform.position;
+            if (Streaming) Stream(eye);
+            // Um lote de peças por quadro: em poucos quadros todas são revistas.
+            int batch = Mathf.Min(32, pieces.Count);
+            for (int i = 0; i < batch; i++)
+            {
+                next = next + 1 < pieces.Count ? next + 1 : 0;
+                Review(pieces[next], eye);
+            }
+            DrawTrees(eye);
+        }
+
+        /// <summary>Revê tudo de uma vez, por exemplo quando a câmera muda de lugar.</summary>
+        public void ReviewAll()
+        {
+            if (Eye == null || Tiles == null) return;
+            Vector3 eye = Eye.transform.position;
+            for (int i = 0; i < pieces.Count; i++) Review(pieces[i], eye);
+        }
+
+        void Review(Piece p, Vector3 eye)
+        {
+            if (p.Fixed) return;
+            float d = Mathf.Sqrt(Flat(p.Box, eye));
+            bool off = d > p.Range * view || d > 40f && Tiles.Hidden(eye, p.Box.min, p.Box.max);
+            if (p.Card) { p.Active = !off; return; } // quem liga é DrawTrees
+            if (p.Renderer.forceRenderingOff != off) p.Renderer.forceRenderingOff = off;
+            if (p.Far == null || p.Near == null) return;
+            Mesh want = d < p.Swap * view ? p.Near : p.Far;
+            if (p.Filter.sharedMesh != want) p.Filter.sharedMesh = want;
+        }
+
+        Material rockMaterial;
+
+        void MakeTrees()
+        {
+            rockMaterial = Copy(Rocks, m => { m.SetColor("_TopoCor", Map.RockTop); m.SetFloat("_NeveTopo", Map.RockCover); });
+            near = new Batch[Vegetation.Variants];
+            middle = new Batch[Vegetation.Variants];
+            shadow = new Batch[Vegetation.Variants];
+            for (int i = 0; i < Vegetation.Variants; i++)
+            {
+                near[i] = new Batch { Mesh = Keep(Vegetation.Tree(Map.Trees, i, treeDetail, Map.Leaf).ToMesh("Arvore")) };
+                middle[i] = new Batch { Mesh = Keep(Vegetation.Tree(Map.Trees, i, 0, Map.Leaf).ToMesh("Arvore simples")) };
+                shadow[i] = new Batch { Mesh = middle[i].Mesh };
+            }
+            MeshBuilder one = new MeshBuilder();
+            Vegetation.Card(one, Map.Trees, Vector3.zero, 0f, Vector3.one);
+            card = new Batch { Mesh = Keep(one.ToMesh("Cartao")) };
+        }
+
+        void DrawTrees(Vector3 eye)
+        {
+            GeometryUtility.CalculateFrustumPlanes(Eye, planes);
+            card.Count = 0;
+            for (int i = 0; i < near.Length; i++) near[i].Count = middle[i].Count = shadow[i].Count = 0;
+            float range = treeFar + 40f;
+            Vector3 sun = SkyModel.SunDirection;
+            for (int k = 0; k < places.Length; k++)
+            {
+                Place o = places[k];
+                if (o.Cards == null) continue;
+                bool far = Flat(o.Box, eye) > range * range, off = !far || !o.Cards.Active;
+                if (o.Cards.Renderer.forceRenderingOff != off) o.Cards.Renderer.forceRenderingOff = off;
+                if (far) continue;
+                for (int i = 0; i < o.Trees.Length; i++)
+                {
+                    Vector4 s = o.Spheres[i];
+                    float dx = s.x - eye.x, dz = s.z - eye.z, d = Mathf.Sqrt(dx * dx + dz * dz);
+                    int variant = o.Data.Trees[i].Variant;
+                    // Quem está fora da tela mas do lado do sol ainda pode fazer sombra no que aparece.
+                    if (d < treeShadow && (d < treeShadow * 0.6f || dx * sun.x + dz * sun.z > 0f)) shadow[variant].Add(ref o.Trees[i]);
+                    if (Outside(s)) continue;
+                    (d < treeNear ? near[variant] : d < treeFar ? middle[variant] : card).Add(ref o.Trees[i]);
+                }
+            }
+            Bounds all = new Bounds(eye, Vector3.one * 900f);
+            for (int i = 0; i < near.Length; i++)
+            {
+                Draw(near[i], treeMaterial, ShadowCastingMode.Off, all);
+                Draw(middle[i], treeMaterial, ShadowCastingMode.Off, all);
+                Draw(shadow[i], treeMaterial, ShadowCastingMode.ShadowsOnly, all);
+            }
+            Draw(card, cardMaterial, ShadowCastingMode.Off, all);
+        }
+
+        bool Outside(Vector4 s)
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                Vector3 n = planes[i].normal;
+                if (n.x * s.x + n.y * s.y + n.z * s.z + planes[i].distance < -s.w) return true;
+            }
+            return false;
+        }
+
+        static void Draw(Batch b, Material material, ShadowCastingMode mode, Bounds area)
+        {
+            if (b.Count == 0) return;
+            RenderParams p = new RenderParams(material);
+            p.worldBounds = area;
+            p.shadowCastingMode = mode;
+            p.receiveShadows = true;
+            p.lightProbeUsage = LightProbeUsage.Off;
+            Graphics.RenderMeshInstanced(p, b.Mesh, 0, b.Items, b.Count);
+        }
+
+        // ------------------------------------------------------------ limpeza
         void Clear()
         {
-            if (root != null) Kill(root.gameObject);
+            pieces.Clear();
+            pool.Clear();
+            spare.Clear();
+            places = new Place[0];
+            near = middle = shadow = new Batch[0];
+            LakeRenderer = null;
+            next = 0;
+            if (root != null) { root.gameObject.SetActive(false); Kill(root.gameObject); }
             root = null;
             foreach (Object o in created) if (o != null) Kill(o);
             created.Clear();

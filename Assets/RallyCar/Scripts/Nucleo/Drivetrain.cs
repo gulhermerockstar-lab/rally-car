@@ -8,15 +8,12 @@ namespace RallyCar
     public class Drivetrain
     {
         public const float IdleRpm = 1000f;
-        public const float RedlineRpm = 7200f;
         public const int TopGear = 6;
 
-        const float ReverseRatio = -3.4f, FinalDrive = 4.7f, ShiftTime = 0.16f;
-        const float UpshiftRpm = 6500f, DownshiftRpm = 3300f;
+        const float ReverseRatio = -3.4f, ShiftTime = 0.16f;
         const float RadToRpm = 60f / (2f * Mathf.PI);
 
-        static readonly float[] Ratios = { 0f, 3.2f, 2.25f, 1.7f, 1.33f, 1.08f, 0.9f };
-        // Curva de torque de um 2.0 turbo de rally (Nm).
+        // Curva de torque de um 2.0 turbo de rally (Nm), para o giro de corte de 7200; cada carro estica e multiplica.
         static readonly float[] CurveRpm = { 0f, 1000f, 2000f, 3000f, 4000f, 5000f, 6000f, 7000f, 7600f };
         static readonly float[] CurveNm = { 120f, 210f, 310f, 400f, 430f, 420f, 380f, 320f, 230f };
 
@@ -31,7 +28,24 @@ namespace RallyCar
 
         float shiftTimer, shiftCooldown;
 
-        public Drivetrain() { Reset(); }
+        float[] ratios = { 0f, 3.2f, 2.25f, 1.7f, 1.33f, 1.08f, 0.9f };
+        float finalDrive = 4.7f, strength = 1f;
+
+        /// <summary>Giro de corte do motor.</summary>
+        public float RedlineRpm { get; private set; }
+        /// <summary>Pressão da turbina, de 0 a 1: enche com o acelerador e o giro. Usada no som.</summary>
+        public float Boost { get; private set; }
+
+        public Drivetrain() { RedlineRpm = 7200f; Reset(); }
+
+        public void Configure(CarSpec spec)
+        {
+            ratios = spec.Ratios;
+            finalDrive = spec.FinalDrive;
+            strength = spec.Torque;
+            RedlineRpm = spec.Redline;
+            Reset();
+        }
 
         public void Reset()
         {
@@ -39,9 +53,10 @@ namespace RallyCar
             Rpm = IdleRpm;
             shiftTimer = shiftCooldown = 0f;
             OnLimiter = false;
+            Boost = 0f;
         }
 
-        public float Ratio { get { return (Gear < 0 ? ReverseRatio : Ratios[Gear]) * FinalDrive; } }
+        public float Ratio { get { return (Gear < 0 ? ReverseRatio : ratios[Gear]) * finalDrive; } }
 
         public void ShiftUp() { SetGear(Gear + 1); }
         public void ShiftDown() { SetGear(Gear - 1); }
@@ -66,6 +81,7 @@ namespace RallyCar
             shiftCooldown = Mathf.Max(0f, shiftCooldown - dt);
             if (Mode == GearboxMode.Automatic && Gear >= 1 && shiftCooldown <= 0f) AutoShift(speed, wheelRadius);
 
+            Boost = Mathf.MoveTowards(Boost, IsShifting ? 0f : throttle * Mathf.Clamp01((Rpm - 1800f) / (RedlineRpm * 0.42f)), dt * (throttle > 0.1f ? 1.6f : 5f));
             float ratio = Ratio, driven = wheelOmega * ratio * RadToRpm;
             bool open = IsShifting || Gear == 0;
             float target;
@@ -76,22 +92,24 @@ namespace RallyCar
             OnLimiter = !open && driven > RedlineRpm;
             if (open) return 0f;
             if (OnLimiter) return -EngineBrake(driven) * ratio;
-            float torque = TorqueAt(Rpm) * throttle;
+            float torque = TorqueAt(Rpm) * strength * throttle;
             if (driven > IdleRpm) torque -= EngineBrake(driven) * (1f - throttle);
             return torque * ratio;
         }
 
         void AutoShift(float speed, float wheelRadius)
         {
-            float roadRpm = Mathf.Abs(speed) / wheelRadius * RadToRpm * FinalDrive;
-            if (Gear < TopGear && roadRpm * Ratios[Gear] > UpshiftRpm) ShiftUp();
-            else if (Gear > 1 && roadRpm * Ratios[Gear] < DownshiftRpm && roadRpm * Ratios[Gear - 1] < UpshiftRpm - 700f) ShiftDown();
+            float roadRpm = Mathf.Abs(speed) / wheelRadius * RadToRpm * finalDrive;
+            float upshift = RedlineRpm * 0.903f, downshift = RedlineRpm * 0.458f;
+            if (Gear < TopGear && roadRpm * ratios[Gear] > upshift) ShiftUp();
+            else if (Gear > 1 && roadRpm * ratios[Gear] < downshift && roadRpm * ratios[Gear - 1] < upshift - 700f) ShiftDown();
         }
 
-        static float EngineBrake(float rpm) { return 25f + 45f * Mathf.Clamp01(rpm / RedlineRpm); }
+        float EngineBrake(float rpm) { return 25f + 45f * Mathf.Clamp01(rpm / RedlineRpm); }
 
-        public static float TorqueAt(float rpm)
+        public float TorqueAt(float rpm)
         {
+            rpm *= 7200f / RedlineRpm;
             for (int i = 1; i < CurveRpm.Length; i++)
                 if (rpm <= CurveRpm[i]) return Mathf.Lerp(CurveNm[i - 1], CurveNm[i], (rpm - CurveRpm[i - 1]) / (CurveRpm[i] - CurveRpm[i - 1]));
             return CurveNm[CurveNm.Length - 1];

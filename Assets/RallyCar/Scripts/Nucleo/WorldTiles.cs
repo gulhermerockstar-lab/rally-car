@@ -1,0 +1,730 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace RallyCar
+{
+    /// <summary>
+    /// Dados e malhas do cenário, em ladrilhos de 156 m que podem ser criados e descartados um a um.
+    /// Não depende da cena: a classe World decide o que existe em cada momento.
+    /// Cor do vértice no chão: R = gelo ou lama, G = oclusão ambiente, B = pista batida.
+    /// Cor do vértice no resto: RGB = cor, A = oclusão ambiente.
+    /// </summary>
+    public class WorldTiles
+    {
+        public const float TileSize = 156f, Cell = 6f;
+        public const int CellsPerTile = 26;
+        /// <summary>Tamanho de um ponto do mapa de sombras calculado no carregamento.</summary>
+        public const float ShadeTexel = 1.21875f;
+
+        public struct Tree { public Vector3 Position; public Vector3 Scale; public float Yaw; public int Variant; public bool NearRoad; }
+        public struct Rock { public Vector3 Position; public Vector3 Scale; public float Yaw, Shade; public int Shape; public bool Fine; }
+        public struct Building { public Vector3 Center, Size; public bool House; public Color Color; public int Seed; }
+
+        public class Tile
+        {
+            public int X, Z;
+            public readonly List<Tree> Trees = new List<Tree>();
+            public readonly List<Rock> Rocks = new List<Rock>();
+            public readonly List<Building> Buildings = new List<Building>();
+            public float Low, High;
+        }
+
+        public readonly TrackLayout Track;
+        public readonly MapInfo Map;
+        public readonly Tile[] Tiles;
+        public readonly int Columns, Rows;
+        public readonly int ShadeWidth, ShadeHeight;
+        /// <summary>Luz do sol que chega ao chão: 255 = pleno sol, 0 = sombra. Calculada uma vez no carregamento.</summary>
+        public readonly byte[] Shade;
+
+        readonly int cols, rows;
+        readonly float originX, originZ;
+        readonly float[] heights;
+        float[] roofs; // topo dos prédios em cada célula, para esconder o que está atrás
+
+        public WorldTiles(TrackLayout track)
+        {
+            Track = track;
+            Map = track.Map;
+            Columns = Map.TilesX;
+            Rows = Map.TilesZ;
+            cols = Columns * CellsPerTile + 1;
+            rows = Rows * CellsPerTile + 1;
+            originX = Map.Center.x - Map.HalfX;
+            originZ = Map.Center.y - Map.HalfZ;
+            heights = new float[cols * rows];
+            for (int i = 0; i < heights.Length; i++) heights[i] = float.MaxValue; // ainda não calculada
+            Tiles = new Tile[Columns * Rows];
+            for (int i = 0; i < Tiles.Length; i++) Tiles[i] = new Tile { X = i % Columns, Z = i / Columns };
+            PlanCity();
+            PlanTrees();
+            PlanRocks();
+            for (int i = 0; i < Tiles.Length; i++) Limits(Tiles[i]);
+            ShadeWidth = Columns * 128;
+            ShadeHeight = Rows * 128;
+            Shade = BakeSun();
+        }
+
+        // ------------------------------------------------------------ relevo
+        float X(int i) { return originX + i * Cell; }
+        float Z(int j) { return originZ + j * Cell; }
+
+        /// <summary>Altura em um ponto da grade, calculada só quando alguém pergunta.</summary>
+        float Height(int i, int j)
+        {
+            i = Mathf.Clamp(i, 0, cols - 1);
+            j = Mathf.Clamp(j, 0, rows - 1);
+            float h = heights[j * cols + i];
+            if (h < float.MaxValue) return h;
+            float lateral;
+            return heights[j * cols + i] = Track.TerrainHeight(X(i), Z(j), out lateral);
+        }
+
+        public Vector2 TileCenter(Tile t) { return new Vector2(originX + (t.X + 0.5f) * TileSize, originZ + (t.Z + 0.5f) * TileSize); }
+        public int TileIndex(float x, float z)
+        {
+            return Mathf.Clamp((int)((x - originX) / TileSize), 0, Columns - 1) + Columns * Mathf.Clamp((int)((z - originZ) / TileSize), 0, Rows - 1);
+        }
+        public bool Inside(float x, float z, float margin)
+        {
+            return x > originX + margin && z > originZ + margin && x < originX + Columns * TileSize - margin && z < originZ + Rows * TileSize - margin;
+        }
+
+        void Limits(Tile t)
+        {
+            t.Low = float.MaxValue;
+            t.High = float.MinValue;
+            for (int j = 0; j <= CellsPerTile; j += 2)
+                for (int i = 0; i <= CellsPerTile; i += 2)
+                {
+                    float h = Height(t.X * CellsPerTile + i, t.Z * CellsPerTile + j);
+                    t.Low = Mathf.Min(t.Low, h);
+                    t.High = Mathf.Max(t.High, h);
+                }
+        }
+
+        /// <param name="stride">1 = perto; 2 = longe, com um quarto dos triângulos.</param>
+        public MeshBuilder Terrain(Tile t, int stride)
+        {
+            MeshBuilder m = new MeshBuilder();
+            int n = CellsPerTile / stride + 1;
+            for (int j = 0; j < n; j++)
+                for (int i = 0; i < n; i++) Ground(m, t.X * CellsPerTile + i * stride, t.Z * CellsPerTile + j * stride, stride, 0f);
+            Grid(m, n, n);
+            // Saia em volta: tampa a fresta entre ladrilhos com detalhes diferentes.
+            for (int side = 0; side < 4; side++)
+            {
+                int start = m.Vertices.Count;
+                for (int k = 0; k < n; k++)
+                {
+                    int i = side == 0 ? k : side == 1 ? n - 1 : side == 2 ? n - 1 - k : 0, j = side == 0 ? 0 : side == 1 ? k : side == 2 ? n - 1 : n - 1 - k;
+                    Ground(m, t.X * CellsPerTile + i * stride, t.Z * CellsPerTile + j * stride, stride, 0f);
+                    Ground(m, t.X * CellsPerTile + i * stride, t.Z * CellsPerTile + j * stride, stride, 4f);
+                    if (k == n - 1) continue;
+                    int v = start + k * 2;
+                    m.Triangles.Add(v); m.Triangles.Add(v + 2); m.Triangles.Add(v + 1);
+                    m.Triangles.Add(v + 1); m.Triangles.Add(v + 2); m.Triangles.Add(v + 3);
+                }
+            }
+            return m;
+        }
+
+        void Ground(MeshBuilder m, int gi, int gj, int stride, float drop)
+        {
+            float h = Height(gi, gj);
+            Vector3 n = new Vector3(Height(gi - stride, gj) - Height(gi + stride, gj), 2f * Cell * stride, Height(gi, gj - stride) - Height(gi, gj + stride));
+            // Vales ficam um pouco mais escuros: oclusão ambiente do relevo.
+            float around = (Height(gi - 2, gj) + Height(gi + 2, gj) + Height(gi, gj - 2) + Height(gi, gj + 2)) * 0.25f;
+            float x = X(gi), z = Z(gj);
+            m.Vertex(new Vector3(x, h - drop, z), n / n.magnitude, new Vector2(x, z), new Color(0f, Mathf.Clamp(1f - (around - h) * 0.09f, 0.62f, 1f), 0f, 1f));
+        }
+
+        /// <summary>Altura da malha do terreno, igual à dos triângulos que aparecem de perto.</summary>
+        public float MeshHeight(float x, float z)
+        {
+            float fx = Mathf.Clamp((x - originX) / Cell, 0f, cols - 1.001f), fz = Mathf.Clamp((z - originZ) / Cell, 0f, rows - 1.001f);
+            int i = (int)fx, j = (int)fz;
+            fx -= i; fz -= j;
+            float b = Height(i + 1, j), c = Height(i, j + 1);
+            if (fx + fz <= 1f) { float a = Height(i, j); return a + (b - a) * fx + (c - a) * fz; }
+            float d = Height(i + 1, j + 1);
+            return d + (c - d) * (1f - fx) + (b - d) * (1f - fz);
+        }
+
+        /// <summary>Chão visível em qualquer ponto: estrada, rua, calçada, lago ou terreno.</summary>
+        public float GroundHeight(float x, float z)
+        {
+            float distance, lateral, road, h = MeshHeight(x, z);
+            if (Track.HasCity && Track.CityDistance(x, z) < 0f) h = Track.CityLevel + (Track.OnBlock(x, z) ? TrackLayout.Curb : StreetDrop);
+            for (int i = 0; i < Track.Extra.Length; i++)
+            {
+                Track.Extra[i].Project(x, z, out distance, out lateral, out road);
+                if (Mathf.Abs(lateral) < TrackLayout.RoadMeshHalfWidth) h = Mathf.Max(h, road + Track.RoadProfile(lateral));
+            }
+            Track.Project(x, z, out distance, out lateral, out road);
+            if (Mathf.Abs(lateral) < TrackLayout.RoadMeshHalfWidth) h = Mathf.Max(h, road + Track.RoadProfile(lateral));
+            if (Map.Lake && TrackLayout.LakeDistance(x, z) < 1.1f) h = Mathf.Max(h, Track.LakeLevel);
+            return h;
+        }
+
+        /// <summary>As ruas da cidade ficam um pouco abaixo da pista de corrida, que passa por cima delas.</summary>
+        public const float StreetDrop = -0.10f;
+
+        static void Grid(MeshBuilder m, int columns, int lines)
+        {
+            for (int j = 0; j < lines - 1; j++)
+                for (int i = 0; i < columns - 1; i++)
+                {
+                    int a = j * columns + i, b = a + 1, c = a + columns, d = c + 1;
+                    m.Triangles.Add(a); m.Triangles.Add(c); m.Triangles.Add(b);
+                    m.Triangles.Add(b); m.Triangles.Add(c); m.Triangles.Add(d);
+                }
+        }
+
+        // ------------------------------------------------------------ estradas
+        static readonly float[] Across = { -10.5f, -9.6f, -8.8f, -8.1f, -7.3f, -6.4f, -5.4f, -4f, -2.6f, -1.3f, 0f, 1.3f, 2.6f, 4f, 5.4f, 6.4f, 7.3f, 8.1f, 8.8f, 9.6f, 10.5f };
+        static readonly float[] AcrossFar = { -10.5f, -8.8f, -7.3f, -5.4f, 0f, 5.4f, 7.3f, 8.8f, 10.5f };
+
+        public static int ChunksOf(RoadPath path) { int n = path.Closed ? path.Samples.Length : path.Samples.Length - 1; return (n + TrackLayout.ChunkSamples - 1) / TrackLayout.ChunkSamples; }
+
+        /// <summary>Um pedaço de cerca de 96 m de estrada, com a versão simples para longe.</summary>
+        public MeshBuilder Road(RoadPath path, int chunk, bool far)
+        {
+            MeshBuilder m = new MeshBuilder();
+            float[] across = far ? AcrossFar : Across;
+            int start = chunk * TrackLayout.ChunkSamples, count = path.Closed ? path.Samples.Length : path.Samples.Length - 1;
+            int length = Mathf.Min(TrackLayout.ChunkSamples, count - start), stride = far ? 4 : 1, lines = 0;
+            for (int r = 0; r <= length; r = r < length && r + stride > length ? length : r + stride)
+            {
+                int i = start + r;
+                float distance = i * path.Step - path.Start;
+                for (int c = 0; c < across.Length; c++)
+                {
+                    float lateral = across[c], d = Mathf.Abs(lateral);
+                    Vector3 along = RoadPoint(path, i + 1, lateral) - RoadPoint(path, i - 1, lateral), side = RoadPoint(path, i, lateral + 0.4f) - RoadPoint(path, i, lateral - 0.4f);
+                    Vector3 n = Vector3.Cross(along, side);
+                    float packed = 1f - Noise.SmoothStep(5.2f, 7f, d + 0.6f * Noise.Smooth(distance / 5f, lateral));
+                    float ao = 1f - 0.22f * Noise.SmoothStep(5f, 6.4f, d) * (1f - Noise.SmoothStep(6.4f, 8f, d)) * Mathf.Min(1f, Map.Berm * 1.6f);
+                    float patch = path == Track ? Track.RoadPatch(Mathf.Repeat(distance, path.Length), lateral) : 0f;
+                    m.Vertex(RoadPoint(path, i, lateral), n / n.magnitude, new Vector2(lateral, distance), new Color(patch, ao, packed, 1f));
+                }
+                lines++;
+            }
+            Grid(m, across.Length, lines);
+            return m;
+        }
+
+        Vector3 RoadPoint(RoadPath path, int i, float lateral)
+        {
+            int n = path.Samples.Length;
+            i = path.Closed ? (i % n + n) % n : Mathf.Clamp(i, 0, n - 1);
+            RoadPath.Sample s = path.Samples[i];
+            // Barranco irregular, como neve ou terra empurrada pela máquina.
+            float d = Mathf.Abs(lateral), lump = Noise.SmoothStep(6.2f, 7.4f, d) * (1f - Noise.SmoothStep(8.9f, 9.6f, d)) * Mathf.Min(1f, Map.Berm * 1.4f);
+            Vector3 p = s.Position + s.Right * lateral;
+            p.y += Track.RoadProfile(lateral) + lump * 0.22f * Noise.Smooth(i * 0.42f, lateral * 0.8f + 30f);
+            return p;
+        }
+
+        // ------------------------------------------------------------ lago e montanhas
+        public MeshBuilder Lake()
+        {
+            MeshBuilder m = new MeshBuilder();
+            const int rings = 10, sectors = 48;
+            Vector3 center = new Vector3(TrackLayout.LakeCenter.x, Track.LakeLevel, TrackLayout.LakeCenter.y);
+            for (int r = 0; r <= rings; r++)
+                for (int s = 0; s <= sectors; s++)
+                {
+                    float a = s * 2f * Mathf.PI / sectors, k = 1.3f * r / rings;
+                    Vector3 p = center + new Vector3(Mathf.Sin(a) * TrackLayout.LakeRadius.x * k, 0f, Mathf.Cos(a) * TrackLayout.LakeRadius.y * k);
+                    // R = neve soprada sobre o gelo perto da margem.
+                    m.Vertex(p, Vector3.up, new Vector2(p.x, p.z), new Color(Noise.SmoothStep(0.74f, 0.98f, TrackLayout.LakeDistance(p.x, p.z)), 1f, 0f, 1f));
+                }
+            Grid(m, sectors + 1, rings + 1);
+            return m;
+        }
+
+        public MeshBuilder Mountains()
+        {
+            MeshBuilder m = new MeshBuilder();
+            const int sectors = 180, rings = 18;
+            float size = Mathf.Max(Map.HalfX, Map.HalfZ) / 624f;
+            Vector3[] p = new Vector3[(sectors + 1) * (rings + 1)];
+            for (int r = 0; r <= rings; r++)
+            {
+                float t = r / (float)rings, radius = 560f * size + 1250f * Mathf.Pow(t, 1.25f);
+                for (int s = 0; s <= sectors; s++)
+                {
+                    float a = (s % sectors) * 2f * Mathf.PI / sectors;
+                    float x = Map.Center.x + Mathf.Sin(a) * radius, z = Map.Center.y + Mathf.Cos(a) * radius;
+                    float lift = Noise.SmoothStep(0f, 0.62f, t);
+                    float range = 0.55f + 0.45f * Noise.Smooth(Mathf.Sin(a) * 1.7f + 4f + Map.Offset, Mathf.Cos(a) * 1.7f + 8f);
+                    float y = -8f + 26f * Noise.Smooth(x / 160f, z / 160f) * (1f - lift) + lift * range * (90f + 420f * Mathf.Pow(Noise.Ridged(x / 520f + 3f, z / 520f, 5), 1.7f));
+                    p[r * (sectors + 1) + s] = new Vector3(x, y - (t > 0.9f ? 160f * (t - 0.9f) / 0.1f : 0f), z);
+                }
+            }
+            for (int r = 0; r <= rings; r++)
+                for (int s = 0; s <= sectors; s++)
+                {
+                    int i = r * (sectors + 1) + s;
+                    Vector3 across = p[r * (sectors + 1) + (s + 1) % sectors] - p[r * (sectors + 1) + (s + sectors - 1) % sectors];
+                    Vector3 outward = p[Mathf.Min(r + 1, rings) * (sectors + 1) + s] - p[Mathf.Max(r - 1, 0) * (sectors + 1) + s];
+                    Vector3 n = Vector3.Cross(outward, across);
+                    m.Vertex(p[i], n / n.magnitude, new Vector2(p[i].x, p[i].z), new Color(0.27f, 0.28f, 0.32f, 1f));
+                }
+            Grid(m, sectors + 1, rings + 1);
+            return m;
+        }
+
+        // ------------------------------------------------------------ plantio
+        float ExtraDistance(float x, float z)
+        {
+            float best = 9999f, d, l, h;
+            for (int i = 0; i < Track.Extra.Length; i++) { Track.Extra[i].Project(x, z, out d, out l, out h); best = Mathf.Min(best, Mathf.Abs(l)); }
+            return best;
+        }
+
+        void PlanTrees()
+        {
+            const float step = 8.5f;
+            float spanX = Columns * TileSize - 28f, spanZ = Rows * TileSize - 28f;
+            int across = (int)(spanX / step), down = (int)(spanZ / step);
+            for (int j = 0; j < down; j++)
+                for (int i = 0; i < across; i++)
+                {
+                    float x = originX + 14f + (i + Noise.Hash(i, j)) * step, z = originZ + 14f + (j + Noise.Hash(i + 977, j)) * step;
+                    // O sorteio mais barato vem primeiro: a maioria dos pontos nem consulta a estrada.
+                    float density = Noise.Smooth(x / 85f + 11f, z / 85f) * 0.62f + Noise.Smooth(x / 30f, z / 30f + 6f) * 0.3f;
+                    float chance = Mathf.Clamp01(0.10f + density * 0.95f) * Map.TreeDensity, luck = Noise.Hash(i, j + 4211);
+                    if (luck > chance * 0.62f) continue;
+                    float distance, lateral, road;
+                    Track.Project(x, z, out distance, out lateral, out road);
+                    float d = Mathf.Abs(lateral), extra = ExtraDistance(x, z);
+                    if (d < 13f || extra < 12.5f || Map.Lake && TrackLayout.LakeDistance(x, z) < 1.25f || Track.CityDistance(x, z) < 8f) continue;
+                    // Bosques separados por campo aberto; mais árvores perto da pista, menos no fundo.
+                    if (luck > chance * (d < 60f ? 0.62f : d < 150f ? 0.42f : 0.27f)) continue;
+                    if (NearHouse(x, z)) continue;
+                    float scale = 0.72f + 0.75f * Noise.Hash(i + 5, j + 99);
+                    Tiles[TileIndex(x, z)].Trees.Add(new Tree
+                    {
+                        Position = new Vector3(x, MeshHeight(x, z) - 0.25f, z), Variant = (int)(Noise.Hash(i + 31, j + 7) * 3.99f), Yaw = Noise.Hash(i, j + 17) * 6.28f,
+                        Scale = new Vector3(scale, scale * (0.9f + 0.3f * Noise.Hash(i + 3, j)), scale), NearRoad = d < 48f
+                    });
+                }
+        }
+
+        void PlanRocks()
+        {
+            const float step = 25f;
+            int across = (int)(Columns * TileSize / step), down = (int)(Rows * TileSize / step);
+            for (int j = 0; j < down; j++)
+                for (int i = 0; i < across; i++)
+                {
+                    float x = originX + (i + Noise.Hash(i + 400, j)) * step, z = originZ + (j + Noise.Hash(i, j + 400)) * step;
+                    float distance, lateral, road;
+                    Track.Project(x, z, out distance, out lateral, out road);
+                    float d = Mathf.Abs(lateral), lake = Map.Lake ? TrackLayout.LakeDistance(x, z) : 9f;
+                    bool shore = lake > 1.02f && lake < 1.3f;
+                    if (d < 14.5f || lake < 1.02f || Noise.Hash(i + 9, j + 900) > (shore ? 0.75f : Map.RockChance)) continue;
+                    if (ExtraDistance(x, z) < 14f || Track.CityDistance(x, z) < 10f || NearHouse(x, z)) continue;
+                    float size = 0.6f + 1.9f * Mathf.Pow(Noise.Hash(i + 70, j), 2f);
+                    Tiles[TileIndex(x, z)].Rocks.Add(new Rock
+                    {
+                        Position = new Vector3(x, MeshHeight(x, z) - size * 0.15f, z), Yaw = Noise.Hash(i, j) * 6.28f, Shape = (i * 7 + j) % 6, Shade = 0.85f + 0.3f * Noise.Hash(i + 1, j + 1),
+                        Scale = new Vector3(size, size * (0.6f + 0.5f * Noise.Hash(i + 2, j)), size * (0.8f + 0.5f * Noise.Hash(i, j + 3))), Fine = d < 45f || shore
+                    });
+                }
+        }
+
+        MeshBuilder[] fineRocks, plainRocks;
+
+        /// <summary>Pedras do ladrilho em uma malha só; nulo quando não há nenhuma.</summary>
+        public MeshBuilder Rocks(Tile t)
+        {
+            if (t.Rocks.Count == 0) return null;
+            if (fineRocks == null)
+            {
+                fineRocks = new MeshBuilder[6];
+                plainRocks = new MeshBuilder[6];
+                for (int i = 0; i < 6; i++) { fineRocks[i] = Vegetation.Rock(i, true); plainRocks[i] = Vegetation.Rock(i, false); }
+            }
+            MeshBuilder m = new MeshBuilder();
+            foreach (Rock r in t.Rocks) m.Append((r.Fine ? fineRocks : plainRocks)[r.Shape], r.Position, r.Yaw, r.Scale, r.Shade);
+            return m;
+        }
+
+        /// <summary>Todas as árvores do ladrilho como cartões; nulo quando não há nenhuma.</summary>
+        public MeshBuilder Cards(Tile t)
+        {
+            if (t.Trees.Count == 0) return null;
+            MeshBuilder m = new MeshBuilder();
+            foreach (Tree k in t.Trees) Vegetation.Card(m, Map.Trees, k.Position, k.Yaw, k.Scale);
+            return m;
+        }
+
+        // ------------------------------------------------------------ cidade e casas
+        static readonly Color[] Walls =
+        {
+            new Color(0.62f, 0.55f, 0.48f, 1f), new Color(0.50f, 0.30f, 0.24f, 1f), new Color(0.70f, 0.68f, 0.63f, 1f), new Color(0.42f, 0.46f, 0.50f, 1f), new Color(0.66f, 0.52f, 0.36f, 1f), new Color(0.36f, 0.42f, 0.40f, 1f)
+        };
+        readonly List<Vector3> houses = new List<Vector3>();
+
+        bool NearHouse(float x, float z)
+        {
+            for (int i = 0; i < houses.Count; i++) if ((houses[i].x - x) * (houses[i].x - x) + (houses[i].z - z) * (houses[i].z - z) < 14f * 14f) return true;
+            return false;
+        }
+
+        /// <summary>O quarteirão do parque não tem prédios.</summary>
+        static bool IsPark(int bx, int bz) { return bx == 3 && bz == 1; }
+
+        void PlanCity()
+        {
+            roofs = new float[0];
+            if (!Track.HasCity) return;
+            roofs = new float[(cols - 1) * (rows - 1)];
+            float middle = Map.CityBlocks * 0.5f;
+            for (int bz = 0; bz < Map.CityBlocks; bz++)
+                for (int bx = 0; bx < Map.CityBlocks; bx++)
+                {
+                    if (IsPark(bx, bz)) continue;
+                    float x0 = Map.CityMin.x + bx * MapInfo.Street + 12f, z0 = Map.CityMin.y + bz * MapInfo.Street + 12f;
+                    float far = Mathf.Max(Mathf.Abs(bx + 0.5f - middle), Mathf.Abs(bz + 0.5f - middle)) / middle; // 0 no centro, 1 na borda
+                    for (int k = 0; k < 16; k++)
+                    {
+                        int u = k % 4, v = k / 4, seed = bx * 64 + bz * 1024 + k;
+                        if (u > 0 && u < 3 && v > 0 && v < 3 || Noise.Hash(seed, 5) > 0.93f) continue;
+                        float w = 14.5f + 3.2f * Noise.Hash(seed, 1), l = 14.5f + 3.2f * Noise.Hash(seed, 2);
+                        int floors = 2 + (int)((1f - 0.72f * far) * 11f * Mathf.Pow(Noise.Hash(seed, 3), 1.4f));
+                        float h = floors * 3.2f + 0.9f;
+                        // Encosta na calçada, sem recuo.
+                        float cx = x0 + (u == 0 ? w * 0.5f : u == 3 ? 72f - w * 0.5f : u * 18f + 9f), cz = z0 + (v == 0 ? l * 0.5f : v == 3 ? 72f - l * 0.5f : v * 18f + 9f);
+                        Add(new Building { Center = new Vector3(cx, Track.CityLevel + h * 0.5f, cz), Size = new Vector3(w, h, l), Color = Walls[(int)(Noise.Hash(seed, 4) * 5.99f)], Seed = seed });
+                    }
+                }
+            // Casas de sítio espalhadas pelo campo, com a porta para a estrada.
+            for (int k = 0; k < 60 && houses.Count < 16; k++)
+            {
+                RoadPath path = k % 3 == 2 && Track.Extra.Length > 0 ? (RoadPath)Track.Extra[k / 3 % Track.Extra.Length] : Track;
+                RoadPath.Sample s = path.At((k + 0.5f * Noise.Hash(k, 61)) / 60f * path.Length);
+                float side = Noise.Hash(k, 62) < 0.5f ? -1f : 1f, away = 25f + 16f * Noise.Hash(k, 63);
+                Vector3 p = s.Position + s.Right * (side * away);
+                float d, l, h;
+                Track.Project(p.x, p.z, out d, out l, out h);
+                if (Mathf.Abs(l) < 22f || ExtraDistance(p.x, p.z) < 22f || Track.CityDistance(p.x, p.z) < 40f || !Inside(p.x, p.z, 40f)) continue;
+                float low = 9999f, high = -9999f;
+                for (int c = 0; c < 4; c++) { float g = MeshHeight(p.x + (c % 2 * 2 - 1) * 6f, p.z + (c / 2 * 2 - 1) * 5f); low = Mathf.Min(low, g); high = Mathf.Max(high, g); }
+                if (high - low > 1.6f || NearHouse(p.x, p.z)) continue;
+                houses.Add(p);
+                bool turned = Mathf.Abs(s.Right.x) > 0.7f;
+                Add(new Building { Center = new Vector3(p.x, high + 1.3f, p.z), Size = new Vector3(turned ? 8f : 11f, 3.8f, turned ? 11f : 8f), House = true, Color = Walls[k % 5], Seed = k });
+            }
+        }
+
+        void Add(Building b)
+        {
+            Tiles[TileIndex(b.Center.x, b.Center.z)].Buildings.Add(b);
+            if (b.House) return;
+            // Só células totalmente dentro do prédio contam para esconder o que está atrás.
+            int i0 = Mathf.CeilToInt((b.Center.x - b.Size.x * 0.5f - originX) / Cell), i1 = Mathf.FloorToInt((b.Center.x + b.Size.x * 0.5f - originX) / Cell);
+            int j0 = Mathf.CeilToInt((b.Center.z - b.Size.z * 0.5f - originZ) / Cell), j1 = Mathf.FloorToInt((b.Center.z + b.Size.z * 0.5f - originZ) / Cell);
+            for (int j = j0; j < j1; j++) for (int i = i0; i < i1; i++) roofs[j * (cols - 1) + i] = b.Center.y + b.Size.y * 0.5f;
+        }
+
+        /// <summary>Prédios, calçadas e postes que pertencem ao ladrilho; UV em janelas (x) e andares (y), negativo = parede lisa.</summary>
+        public MeshBuilder City(Tile t)
+        {
+            MeshBuilder m = new MeshBuilder();
+            foreach (Building b in t.Buildings) if (b.House) House(m, b); else Tower(m, b);
+            if (Track.HasCity)
+                for (int bz = 0; bz < Map.CityBlocks; bz++)
+                    for (int bx = 0; bx < Map.CityBlocks; bx++)
+                    {
+                        float x = Map.CityMin.x + (bx + 0.5f) * MapInfo.Street, z = Map.CityMin.y + (bz + 0.5f) * MapInfo.Street;
+                        if (Tiles[TileIndex(x, z)] == t) Block(m, x, z, IsPark(bx, bz));
+                    }
+            return m.Vertices.Count == 0 ? null : m;
+        }
+
+        /// <summary>Pontos do contorno de um quarteirão, com cantos redondos, em sentido horário visto de cima.</summary>
+        static List<Vector3> Outline(float x, float z, float half, float radius, float y)
+        {
+            List<Vector3> o = new List<Vector3>();
+            for (int c = 0; c < 4; c++)
+            {
+                float sx = c == 0 || c == 1 ? 1f : -1f, sz = c == 0 || c == 3 ? 1f : -1f;
+                for (int k = 0; k <= 5; k++)
+                {
+                    float a = (c * 90f + k * 18f) * Mathf.Deg2Rad;
+                    o.Add(new Vector3(x + sx * (half - radius) + Mathf.Sin(a) * radius, y, z + sz * (half - radius) + Mathf.Cos(a) * radius));
+                }
+            }
+            return o;
+        }
+
+        static readonly Color Pavement = new Color(0.55f, 0.54f, 0.52f, 1f), Lawn = new Color(0.36f, 0.44f, 0.20f, 1f), Steel = new Color(0.20f, 0.21f, 0.23f, 1f);
+        static readonly Vector2 Plain = new Vector2(-1f, -1f);
+
+        void Block(MeshBuilder m, float x, float z, bool park)
+        {
+            const float half = MapInfo.Street * 0.5f - MapInfo.StreetHalf;
+            float top = Track.CityLevel + TrackLayout.Curb;
+            m.Uv = Plain;
+            List<Vector3> edge = Outline(x, z, half, TrackLayout.BlockCorner, top);
+            Vector3 center = new Vector3(x, top, z), down = Vector3.down * 0.6f;
+            for (int i = 0; i < edge.Count; i++)
+            {
+                Vector3 a = edge[i], b = edge[(i + 1) % edge.Count];
+                m.Triangle(center, a, b, Pavement);
+                m.Quad(a + down, a, b, b + down, new Color(0.66f, 0.65f, 0.62f, 0.8f));
+            }
+            if (park)
+            {
+                List<Vector3> lawn = Outline(x, z, half - 4f, 9f, top + 0.05f);
+                for (int i = 0; i < lawn.Count; i++) m.Triangle(center + Vector3.up * 0.05f, lawn[i], lawn[(i + 1) % lawn.Count], Lawn);
+                m.Cylinder(center, center + Vector3.up * 0.7f, 5f, 5f, 16, Pavement, new Color(0.25f, 0.42f, 0.50f, 1f));
+                m.Cylinder(center, center + Vector3.up * 2.4f, 0.7f, 0.4f, 8, Pavement, Pavement);
+            }
+            for (int k = 0; k < 8; k++)
+            {
+                // Dois postes por lado, com o braço para a rua.
+                float a = (k / 2) * Mathf.PI * 0.5f, along = k % 2 == 0 ? -16f : 16f;
+                Vector3 outward = new Vector3(Mathf.Sin(a), 0f, Mathf.Cos(a)), side = new Vector3(outward.z, 0f, -outward.x);
+                Vector3 p = center + outward * (half - 0.7f) + side * along, h = p + Vector3.up * 6.2f;
+                m.Cylinder(p, h, 0.08f, 0.05f, 5, Steel, Steel);
+                m.Cylinder(h, h + outward * 1.6f + Vector3.up * 0.25f, 0.04f, 0.04f, 4, Steel, Steel);
+                m.Box(h + outward * 1.7f + Vector3.up * 0.2f, new Vector3(0.28f, 0.10f, 0.6f), side, Vector3.up, outward, new Color(0.9f, 0.88f, 0.8f, 1f));
+            }
+        }
+
+        void Tower(MeshBuilder m, Building b)
+        {
+            Vector3 lo = b.Center - b.Size * 0.5f, hi = b.Center + b.Size * 0.5f;
+            Vector3 a = new Vector3(lo.x, lo.y, lo.z), c = new Vector3(hi.x, lo.y, lo.z), d = new Vector3(hi.x, lo.y, hi.z), e = new Vector3(lo.x, lo.y, hi.z);
+            Wall(m, c, a, b); Wall(m, d, c, b); Wall(m, e, d, b); Wall(m, a, e, b);
+            m.Uv = Plain;
+            float roof = hi.y - 0.7f;
+            Color top = new Color(0.36f, 0.35f, 0.34f, 0.85f);
+            m.Quad(new Vector3(lo.x, roof, lo.z), new Vector3(lo.x, roof, hi.z), new Vector3(hi.x, roof, hi.z), new Vector3(hi.x, roof, lo.z), top);
+            // Mureta por dentro e casa de máquinas: quebram a silhueta de caixa.
+            float x0 = lo.x + 0.3f, x1 = hi.x - 0.3f, z0 = lo.z + 0.3f, z1 = hi.z - 0.3f, y = hi.y;
+            Vector3[] outer = { new Vector3(lo.x, y, lo.z), new Vector3(lo.x, y, hi.z), new Vector3(hi.x, y, hi.z), new Vector3(hi.x, y, lo.z) };
+            Vector3[] inner = { new Vector3(x0, y, z0), new Vector3(x0, y, z1), new Vector3(x1, y, z1), new Vector3(x1, y, z0) };
+            Vector3 drop = Vector3.down * 0.7f;
+            for (int i = 0; i < 4; i++)
+            {
+                int n = (i + 1) % 4;
+                m.Quad(outer[i], outer[n], inner[n], inner[i], b.Color);
+                m.Quad(inner[i], inner[n], inner[n] + drop, inner[i] + drop, b.Color);
+            }
+            float w = 3f + 2f * Noise.Hash(b.Seed, 21), px = (Noise.Hash(b.Seed, 22) - 0.5f) * (b.Size.x - w - 2f), pz = (Noise.Hash(b.Seed, 23) - 0.5f) * (b.Size.z - w - 2f);
+            m.Box(new Vector3(b.Center.x + px, roof + 1.3f, b.Center.z + pz), new Vector3(w, 2.6f, w), new Color(b.Color.r * 0.8f, b.Color.g * 0.8f, b.Color.b * 0.8f, 1f));
+        }
+
+        /// <summary>Parede com janelas: "from" e "to" são os pés da parede vistos de fora, da direita para a esquerda.</summary>
+        static void Wall(MeshBuilder m, Vector3 from, Vector3 to, Building b)
+        {
+            Vector3 along = to - from, up = Vector3.up * b.Size.y, n = Vector3.Cross(Vector3.up, along).normalized * -1f;
+            float windows = Mathf.Max(1, Mathf.RoundToInt(along.magnitude / 2.6f)), floors = (b.Size.y - 0.9f) / 3.2f + 0.28f, shift = (b.Seed * 17 % 64) * 16f;
+            Color low = new Color(b.Color.r, b.Color.g, b.Color.b, 0.72f);
+            int v = m.Vertex(to, n, new Vector2(shift, 0f), low);
+            m.Vertex(to + up, n, new Vector2(shift, floors), b.Color);
+            m.Vertex(from + up, n, new Vector2(shift + windows, floors), b.Color);
+            m.Vertex(from, n, new Vector2(shift + windows, 0f), low);
+            m.Triangles.Add(v); m.Triangles.Add(v + 1); m.Triangles.Add(v + 2); m.Triangles.Add(v); m.Triangles.Add(v + 2); m.Triangles.Add(v + 3);
+        }
+
+        void House(MeshBuilder m, Building b)
+        {
+            Vector3 lo = b.Center - b.Size * 0.5f, hi = b.Center + b.Size * 0.5f;
+            m.Uv = Plain;
+            Color wall = new Color(Mathf.Min(1f, b.Color.r * 1.25f), Mathf.Min(1f, b.Color.g * 1.25f), Mathf.Min(1f, b.Color.b * 1.25f), 1f), tile = new Color(0.48f, 0.22f, 0.13f, 1f), wood = new Color(0.25f, 0.16f, 0.10f, 1f), glass = new Color(0.10f, 0.13f, 0.16f, 1f);
+            m.Box(b.Center, b.Size, wall);
+            // Telhado de duas águas com beiral.
+            float over = 0.6f, ridge = hi.y + 2.1f;
+            bool alongX = b.Size.x > b.Size.z;
+            Vector3 u = alongX ? Vector3.right : Vector3.forward, s = alongX ? Vector3.forward : Vector3.right * -1f;
+            float hu = (alongX ? b.Size.x : b.Size.z) * 0.5f + over, hs = (alongX ? b.Size.z : b.Size.x) * 0.5f + over;
+            Vector3 o = new Vector3(b.Center.x, hi.y - 0.25f, b.Center.z), t = new Vector3(b.Center.x, ridge, b.Center.z);
+            m.Quad(o - u * hu - s * hs, t - u * hu, t + u * hu, o + u * hu - s * hs, tile);
+            m.Quad(o + u * hu + s * hs, t + u * hu, t - u * hu, o - u * hu + s * hs, tile);
+            for (int k = -1; k <= 1; k += 2)
+            {
+                Vector3 e = u * (k * (hu - over)), c = new Vector3(b.Center.x, hi.y - 0.2f, b.Center.z) + e, w = s * (hs - over);
+                Vector3 peak = t + e - Vector3.up * 0.25f;
+                if (k > 0) m.Triangle(c - w, peak, c + w, wall); else m.Triangle(c + w, peak, c - w, wall);
+                // Porta e janelas nas duas frentes.
+                Vector3 f = s * (k * (hs - over + 0.03f)), q = new Vector3(b.Center.x, lo.y, b.Center.z) + f;
+                m.Box(q + Vector3.up * 1.7f, new Vector3(1.1f, 2.4f, 0.08f), u, Vector3.up, s, wood);
+                m.Box(q + u * 2.8f + Vector3.up * 2.1f, new Vector3(1.4f, 1.1f, 0.08f), u, Vector3.up, s, glass);
+                m.Box(q - u * 2.8f + Vector3.up * 2.1f, new Vector3(1.4f, 1.1f, 0.08f), u, Vector3.up, s, glass);
+            }
+            m.Box(t + u * (hu * 0.5f) + Vector3.up * 0.1f, new Vector3(0.7f, 1.6f, 0.7f), new Color(0.40f, 0.28f, 0.22f, 1f));
+        }
+
+        /// <summary>Asfalto das ruas da cidade; UV.x = distância até o centro da rua, para as faixas.</summary>
+        public MeshBuilder Streets()
+        {
+            if (!Track.HasCity) return null;
+            MeshBuilder m = new MeshBuilder();
+            float y = Track.CityLevel + StreetDrop, w = MapInfo.StreetHalf, size = MapInfo.Street;
+            // Vai até a curva das esquinas por baixo das calçadas.
+            const float deep = 4.5f;
+            for (int j = 0; j <= Map.CityBlocks; j++)
+                for (int i = 0; i <= Map.CityBlocks; i++)
+                {
+                    float x = Map.CityMin.x + i * size, z = Map.CityMin.y + j * size, cut = w + deep;
+                    Flat(m, x - cut, z - cut, x + cut, z + cut, y, 0);
+                    if (i < Map.CityBlocks) Flat(m, x + cut, z - w - 0.2f, x + size - cut, z + w + 0.2f, y, 1);
+                    if (j < Map.CityBlocks) Flat(m, x - w - 0.2f, z + cut, x + w + 0.2f, z + size - cut, y, 2);
+                }
+            return m;
+        }
+
+        static void Flat(MeshBuilder m, float x0, float z0, float x1, float z1, float y, int way)
+        {
+            Color c = new Color(0f, 1f, 1f, 1f);
+            float half = MapInfo.StreetHalf + 0.2f;
+            // Esquina sem faixas: UV longe do centro.
+            Vector2 a = way == 0 ? new Vector2(4f, z0) : way == 1 ? new Vector2(-half, x0) : new Vector2(-half, z0), b = way == 0 ? new Vector2(4f, z1) : way == 1 ? new Vector2(half, x0) : new Vector2(-half, z1);
+            Vector2 d = way == 0 ? new Vector2(4f, z1) : way == 1 ? new Vector2(half, x1) : new Vector2(half, z1), e = way == 0 ? new Vector2(4f, z0) : way == 1 ? new Vector2(-half, x1) : new Vector2(half, z0);
+            int v = m.Vertex(new Vector3(x0, y, z0), Vector3.up, a, c);
+            m.Vertex(new Vector3(x0, y, z1), Vector3.up, b, c);
+            m.Vertex(new Vector3(x1, y, z1), Vector3.up, d, c);
+            m.Vertex(new Vector3(x1, y, z0), Vector3.up, e, c);
+            m.Triangles.Add(v); m.Triangles.Add(v + 1); m.Triangles.Add(v + 2); m.Triangles.Add(v); m.Triangles.Add(v + 2); m.Triangles.Add(v + 3);
+        }
+
+        // ------------------------------------------------------------ oclusão
+        /// <summary>
+        /// Verdadeiro quando o relevo ou os prédios tapam a caixa inteira vista de "eye".
+        /// Testa nove pontos do topo da caixa; se um aparece, a caixa aparece.
+        /// </summary>
+        public bool Hidden(Vector3 eye, Vector3 min, Vector3 max)
+        {
+            if (eye.x > min.x - 20f && eye.x < max.x + 20f && eye.z > min.z - 20f && eye.z < max.z + 20f) return false;
+            for (int k = 0; k < 9; k++)
+            {
+                Vector3 p = new Vector3(min.x + (max.x - min.x) * (k % 3) * 0.5f, max.y, min.z + (max.z - min.z) * (k / 3) * 0.5f);
+                if (!Blocked(eye, p)) return false;
+            }
+            return true;
+        }
+
+        bool Blocked(Vector3 a, Vector3 b)
+        {
+            float dx = b.x - a.x, dz = b.z - a.z, length = Mathf.Sqrt(dx * dx + dz * dz);
+            int steps = Mathf.Min(90, (int)(length / 9f));
+            for (int s = 2; s < steps - 1; s++)
+            {
+                float t = s / (float)steps, x = a.x + dx * t, z = a.z + dz * t, y = a.y + (b.y - a.y) * t;
+                int i = (int)((x - originX) / Cell), j = (int)((z - originZ) / Cell);
+                if (i < 0 || j < 0 || i >= cols - 1 || j >= rows - 1) continue;
+                if (heights[j * cols + i] < float.MaxValue && heights[j * cols + i] - 1.5f > y) return true;
+                if (roofs.Length > 0 && roofs[j * (cols - 1) + i] - 0.5f > y) return true;
+            }
+            return false;
+        }
+
+        // ------------------------------------------------------------ sombras pré-calculadas
+        byte[] BakeSun()
+        {
+            Vector3 sun = SkyModel.SunDirection;
+            float flat = Mathf.Sqrt(sun.x * sun.x + sun.z * sun.z), slope = sun.y / flat, sx = sun.x / flat, sz = sun.z / flat;
+            // Relevo: um raio até o sol em pontos a cada 12 m.
+            int w = (cols - 1) / 2 + 1, h = (rows - 1) / 2 + 1;
+            float[] coarse = new float[w * h];
+            for (int j = 0; j < h; j++)
+                for (int i = 0; i < w; i++)
+                {
+                    float from = Height(i * 2, j * 2) + 0.4f, lit = 1f;
+                    for (int s = 1; s <= 16 && lit > 0f; s++)
+                    {
+                        float t = s * 12f;
+                        int a = Mathf.RoundToInt(i + sx * s), b = Mathf.RoundToInt(j + sz * s);
+                        if (a < 0 || b < 0 || a >= w || b >= h) break;
+                        lit = Mathf.Min(lit, 1f - Mathf.Clamp01((Height(a * 2, b * 2) - from - t * slope) / 2.5f));
+                    }
+                    coarse[j * w + i] = lit;
+                }
+            byte[] map = new byte[ShadeWidth * ShadeHeight];
+            for (int y = 0; y < ShadeHeight; y++)
+            {
+                float fy = Mathf.Min((y + 0.5f) * ShadeTexel / (2f * Cell), h - 1.001f);
+                int j = (int)fy;
+                fy -= j;
+                for (int x = 0; x < ShadeWidth; x++)
+                {
+                    float fx = Mathf.Min((x + 0.5f) * ShadeTexel / (2f * Cell), w - 1.001f);
+                    int i = (int)fx;
+                    fx -= i;
+                    float a = coarse[j * w + i], b = coarse[j * w + i + 1], c = coarse[(j + 1) * w + i], d = coarse[(j + 1) * w + i + 1];
+                    map[y * ShadeWidth + x] = (byte)(255f * ((a + (b - a) * fx) * (1f - fy) + (c + (d - c) * fx) * fy));
+                }
+            }
+
+            float treeHeight = Vegetation.HeightOf(Map.Trees);
+            foreach (Tile tile in Tiles)
+            {
+                foreach (Tree t in tile.Trees)
+                {
+                    float top = treeHeight * t.Scale.y;
+                    for (float s = 0.6f; s < top / slope * 1.15f; s += ShadeTexel)
+                    {
+                        float x = t.Position.x - sx * s, z = t.Position.z - sz * s;
+                        int gi = Mathf.Clamp((int)((x - originX) / (2f * Cell) + 0.5f), 0, w - 1), gj = Mathf.Clamp((int)((z - originZ) / (2f * Cell) + 0.5f), 0, h - 1);
+                        // Altura da árvore que a luz atravessa para chegar neste ponto do chão.
+                        float cut = (Height(gi * 2, gj * 2) + s * slope - t.Position.y) / top;
+                        if (cut > 1f) break;
+                        float r = Vegetation.Shape(Map.Trees, cut) * t.Scale.x;
+                        if (r <= 0f) continue;
+                        int reach = Mathf.CeilToInt(r / ShadeTexel);
+                        for (int k = -reach; k <= reach; k++)
+                        {
+                            float cover = Mathf.Clamp01((r - Mathf.Abs(k * ShadeTexel)) / ShadeTexel + 0.5f) * 0.88f;
+                            Darken(map, x - sz * k * ShadeTexel, z + sx * k * ShadeTexel, 1f - cover);
+                        }
+                    }
+                }
+                foreach (Building b in tile.Buildings)
+                {
+                    float top = b.Center.y + b.Size.y * 0.5f, ground = b.Center.y - b.Size.y * 0.5f, reach = (top - ground) / slope;
+                    float x0 = b.Center.x - b.Size.x * 0.5f, x1 = x0 + b.Size.x, z0 = b.Center.z - b.Size.z * 0.5f, z1 = z0 + b.Size.z;
+                    for (float z = Mathf.Min(z0, z0 - sz * reach); z < Mathf.Max(z1, z1 - sz * reach); z += ShadeTexel)
+                        for (float x = Mathf.Min(x0, x0 - sx * reach); x < Mathf.Max(x1, x1 - sx * reach); x += ShadeTexel)
+                        {
+                            // Distância até entrar no prédio andando na direção do sol.
+                            float tx0 = (x0 - x) / sx, tx1 = (x1 - x) / sx, tz0 = (z0 - z) / sz, tz1 = (z1 - z) / sz;
+                            float enter = Mathf.Max(0f, Mathf.Max(Mathf.Min(tx0, tx1), Mathf.Min(tz0, tz1))), leave = Mathf.Min(Mathf.Max(tx0, tx1), Mathf.Max(tz0, tz1));
+                            if (leave < enter) continue;
+                            Darken(map, x, z, Mathf.Clamp01((enter * slope - (top - ground)) * 0.6f + 1f - Mathf.Clamp01((leave - enter) / 1.5f)));
+                        }
+                }
+            }
+            return Blur(map);
+        }
+
+        void Darken(byte[] map, float x, float z, float keep)
+        {
+            int i = (int)((x - originX) / ShadeTexel), j = (int)((z - originZ) / ShadeTexel);
+            if (i < 0 || j < 0 || i >= ShadeWidth || j >= ShadeHeight) return;
+            int k = j * ShadeWidth + i;
+            map[k] = (byte)Mathf.Min((int)map[k], (int)(255f * keep));
+        }
+
+        byte[] Blur(byte[] a)
+        {
+            byte[] o = new byte[a.Length];
+            for (int y = 0; y < ShadeHeight; y++)
+            {
+                int up = Mathf.Min(y + 1, ShadeHeight - 1) * ShadeWidth, mid = y * ShadeWidth, down = Mathf.Max(y - 1, 0) * ShadeWidth;
+                for (int x = 0; x < ShadeWidth; x++)
+                {
+                    int l = Mathf.Max(x - 1, 0), r = Mathf.Min(x + 1, ShadeWidth - 1);
+                    o[mid + x] = (byte)((a[mid + x] * 4 + (a[mid + l] + a[mid + r] + a[up + x] + a[down + x]) * 2 + a[up + l] + a[up + r] + a[down + l] + a[down + r]) / 16);
+                }
+            }
+            return o;
+        }
+    }
+}

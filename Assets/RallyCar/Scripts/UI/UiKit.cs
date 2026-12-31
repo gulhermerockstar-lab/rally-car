@@ -105,6 +105,26 @@ namespace RallyCar
             return t;
         }
 
+        /// <summary>Sombra para textos sobre o cenário.</summary>
+        public static void Shade(Text t)
+        {
+            Shadow s = t.gameObject.AddComponent<Shadow>();
+            s.effectColor = new Color(0.02f, 0.04f, 0.08f, 0.55f);
+            s.effectDistance = new Vector2(0f, -5f);
+        }
+
+        /// <summary>Barra arrastável com o preenchimento.</summary>
+        public SlideBar Slider(RectTransform r, Action<float, bool> moved)
+        {
+            Box(r, Panel, new Color(1f, 1f, 1f, 0.16f), true);
+            RectTransform level = Fill("Nivel", r);
+            Box(level, Panel, Paper, false);
+            SlideBar b = r.gameObject.AddComponent<SlideBar>();
+            b.Level = level;
+            b.Moved = moved;
+            return b;
+        }
+
         /// <summary>Botão com texto; devolve o texto para poder trocar o rótulo.</summary>
         public Text Button(RectTransform r, string text, int size, Color back, Color front, Action click)
         {

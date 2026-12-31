@@ -47,7 +47,9 @@ Shader "RallyCar/Rastro"
                 #else
                 Light sol = GetMainLight();
                 #endif
-                half3 albedo = lerp(half3(0.42, 0.49, 0.58), half3(0.80, 0.84, 0.89), m.b) * i.cor.rgb;
+                sol.shadowAttenuation = min(sol.shadowAttenuation, SombraPronta(i.positionWS.xz));
+                // A cor do chão marcado vem no vértice, já em espaço linear; o fundo do sulco é mais escuro.
+                half3 albedo = lerp(half3(0.53, 0.58, 0.65), half3(1, 1, 1), m.b) * i.cor.rgb;
                 half3 cor = albedo * (SampleSH(N) * (0.55 + 0.45 * m.b) + sol.color * sol.shadowAttenuation * saturate(dot(N, sol.direction)));
                 half borda = smoothstep(0.0, 0.10, i.uv.x) * smoothstep(1.0, 0.90, i.uv.x);
                 return half4(AplicarNevoa(cor, i.positionWS), i.cor.a * _Forca * borda * (0.55 + 0.45 * (1.0 - m.b)));

@@ -7,12 +7,28 @@
   var root = document.documentElement;
   var request = root.requestFullscreen || root.webkitRequestFullscreen;
 
-  // Chamada pelo botão JOGAR e pelo jogo ao iniciar a corrida. Só funciona logo depois de um toque.
-  window.rallyFullscreen = function () {
-    if (!touch || !request || document.fullscreenElement || document.webkitFullscreenElement) return;
-    Promise.resolve(request.call(root, { navigationUI: "hide" })).then(function () {
-      if (screen.orientation && screen.orientation.lock) return screen.orientation.lock("landscape");
-    }).catch(function () { /* iPhone não permite: o aviso "Gire o celular" resolve */ });
+  function active() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
+  function lock() {
+    // Só funciona em tela cheia e só no Android; nos outros o aviso "Gire o celular" resolve.
+    if (touch && screen.orientation && screen.orientation.lock) return screen.orientation.lock("landscape").catch(function () {});
+  }
+  // O navegador só permite tela cheia logo depois de um toque. Se recusar, tenta de novo quando o dedo soltar.
+  function enter(again) {
+    if (!request || active()) return;
+    var p;
+    try { p = request.call(root, { navigationUI: "hide" }); } catch (e) { p = Promise.reject(e); }
+    Promise.resolve(p).then(lock).catch(function () {
+      if (!again) return;
+      var once = function () { window.removeEventListener("pointerup", once, true); window.removeEventListener("keyup", once, true); enter(false); };
+      window.addEventListener("pointerup", once, true);
+      window.addEventListener("keyup", once, true);
+    });
+  }
+  window.rallyScreenMode = function () { return active() ? 2 : installed ? 3 : request ? 1 : 0; };
+  window.rallyEnterRace = function () { if (touch && !installed) enter(false); };
+  window.rallyToggleFullscreen = function () {
+    if (active()) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    else enter(true);
   };
 
   function hint(text) { $("dica").textContent = text; $("dica").hidden = false; }
@@ -30,12 +46,12 @@
       $("barra").hidden = true;
       $("jogar").hidden = false;
       $("jogar").focus({ preventScroll: true });
-      if (touch && !request && !installed) hint("Para jogar em tela cheia no iPhone: toque em Compartilhar e depois em Adicionar à Tela de Início.");
+      if (touch && !request && !installed) hint("Tela cheia no iPhone: toque em Compartilhar e depois em Adicionar à Tela de Início. Abra o jogo pelo ícone novo.");
     }
   };
 
   $("jogar").addEventListener("click", function () {
-    window.rallyFullscreen();
+    window.rallyEnterRace();
     $("inicio").hidden = true;
     canvas.focus();
   });

@@ -175,6 +175,35 @@ namespace RallyCar
             }
         }
 
+        /// <summary>Punhado de folhas em cinza: a cor vem do vértice, então serve para qualquer árvore.</summary>
+        public static Color[] Leaves(int size)
+        {
+            Color[] map = new Color[size * size];
+            for (int i = 0; i < map.Length; i++) map[i] = new Color(0.62f, 0.62f, 0.62f, 0f);
+            const int count = 230;
+            for (int i = 0; i < count; i++)
+            {
+                float a = i * 2.39996f, r = 0.44f * Mathf.Sqrt((i + 0.5f) / count) * (0.75f + 0.35f * Noise.Hash(i, 71));
+                float cx = 0.5f + Mathf.Sin(a) * r, cy = 0.5f + Mathf.Cos(a) * r, turn = a + 1.2f * (Noise.Hash(i, 72) - 0.5f);
+                float length = 0.050f + 0.022f * Noise.Hash(i, 73), width = length * 0.46f, tone = 0.42f + 0.52f * Noise.Hash(i, 74);
+                float s = Mathf.Sin(turn), c = Mathf.Cos(turn);
+                int reach = Mathf.CeilToInt(length * size), px = (int)(cx * size), py = (int)(cy * size);
+                for (int y = Mathf.Max(0, py - reach); y <= Mathf.Min(size - 1, py + reach); y++)
+                    for (int x = Mathf.Max(0, px - reach); x <= Mathf.Min(size - 1, px + reach); x++)
+                    {
+                        float dx = (x + 0.5f) / size - cx, dy = (y + 0.5f) / size - cy;
+                        float u = (dx * s + dy * c) / length, v = (dx * c - dy * s) / width;
+                        if (u * u + Mathf.Abs(v) > 1f) continue;
+                        float k = tone * (Mathf.Abs(v) < 0.10f ? 0.80f : v > 0f ? 1.08f : 0.94f);
+                        map[y * size + x] = new Color(k, k, k, 1f);
+                    }
+            }
+            // Canto do tronco: opaco e neutro.
+            for (int y = 0; y < size * 3 / 100 + 1; y++)
+                for (int x = size * 45 / 100; x < size * 55 / 100; x++) map[y * size + x] = new Color(0.9f, 0.9f, 0.9f, 1f);
+            return map;
+        }
+
         /// <summary>Nuvem macia e irregular de neve em pó (forma no alfa).</summary>
         public static Color[] Puff(int size)
         {

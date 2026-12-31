@@ -13,7 +13,7 @@ half3 AplicarNevoa(half3 cor, float3 positionWS)
 {
     float3 v = positionWS - _WorldSpaceCameraPos;
     float d = length(v);
-    half f = 1.0 - exp2(-pow(d * _NevoaCor.a, 1.5));
+    half f = 1.0 - exp2(-pow(abs(d * _NevoaCor.a), 1.5));
     half s = saturate(dot(v / max(d, 0.001), _NevoaSolDir.xyz));
     return lerp(cor, lerp(_NevoaCor.rgb, _NevoaSolCor.rgb, s * s * s), f);
 }
@@ -29,6 +29,17 @@ float Aleatorio(float2 p)
 }
 
 half3 NormalDoMapa(half2 xy) { return half3(xy, sqrt(saturate(1.0 - dot(xy, xy)))); }
+
+// Sombra do cenário fixo, calculada uma vez no carregamento (World.cs). Vale onde a sombra em tempo real não chega.
+TEXTURE2D(_SombraMapa);
+float4 _SombraArea;    // xy = canto do mapa, zw = 1 / tamanho
+half _SombraMista;     // 0 = em tempo real só os carros fazem sombra; 1 = as árvores próximas também
+
+half SombraPronta(float2 xz)
+{
+    float2 uv = (xz - _SombraArea.xy) * _SombraArea.zw;
+    return SAMPLE_TEXTURE2D(_SombraMapa, sampler_LinearClamp, uv).r;
+}
 
 InputData MontarInput(float3 positionWS, half3 normalWS, half3 viewWS, float4 positionCS)
 {
@@ -56,5 +67,30 @@ SurfaceData MontarSuperficie(half3 albedo, half metal, half liso, half ao)
     s.alpha = 1.0;
     s.normalTS = half3(0, 0, 1);
     return s;
+}
+
+/// Iluminação do jogo: sol com sombra mista (tempo real perto, pronta longe), céu, reflexo e o farol do jogador.
+/// Faz a mesma conta do UniversalFragmentPBR, sem os recursos que o jogo não usa.
+half3 Iluminar(InputData d, SurfaceData s, half pronta, out Light sol)
+{
+    BRDFData b;
+    half alfa = 1.0;
+    InitializeBRDFData(s.albedo, s.metallic, s.specular, s.smoothness, alfa, b);
+    AmbientOcclusionFactor ao = CreateAmbientOcclusionFactor(d, s);
+    sol = GetMainLight();
+    sol.shadowAttenuation = pronta;
+#if defined(MAIN_LIGHT_CALCULATE_SHADOWS)
+    half longe = GetMainLightShadowFade(d.positionWS), real = MainLightRealtimeShadow(d.shadowCoord);
+    // Com as árvores na sombra em tempo real, ela substitui a pronta; sem elas, as duas se somam.
+    sol.shadowAttenuation = lerp(min(lerp(real, 1.0, longe), pronta), lerp(real, pronta, longe), _SombraMista);
+#endif
+    sol.color *= ao.directAmbientOcclusion;
+    half3 cor = GlobalIllumination(b, d.bakedGI, ao.indirectAmbientOcclusion, d.normalWS, d.viewDirectionWS);
+    cor += LightingPhysicallyBased(b, sol, d.normalWS, d.viewDirectionWS);
+#if defined(_ADDITIONAL_LIGHTS)
+    uint luzes = GetAdditionalLightsCount();
+    for (uint k = 0u; k < luzes; k++) cor += LightingPhysicallyBased(b, GetAdditionalLight(k, d.positionWS), d.normalWS, d.viewDirectionWS);
+#endif
+    return cor;
 }
 #endif

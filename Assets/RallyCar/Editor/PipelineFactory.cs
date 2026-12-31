@@ -20,6 +20,20 @@ namespace RallyCar.EditorTools
             return all;
         }
 
+        /// <summary>Cópia dos dados de pós-processamento sem as texturas de granulado e de SMAA, que o jogo não usa: 2,8 MB a menos.</summary>
+        static PostProcessData Effects()
+        {
+            string path = AssetFactory.Folder + "/PosProcessamento.asset";
+            PostProcessData source = AssetDatabase.LoadAssetAtPath<PostProcessData>("Packages/com.unity.render-pipelines.universal/Runtime/Data/PostProcessData.asset");
+            if (source == null) throw new Exception("PostProcessData do URP não encontrado. Confira o pacote Universal RP no Package Manager.");
+            PostProcessData copy = AssetFactory.Save(UnityEngine.Object.Instantiate(source), path);
+            copy.textures.filmGrainTex = new Texture2D[0];
+            copy.textures.smaaAreaTex = null;
+            copy.textures.smaaSearchTex = null;
+            EditorUtility.SetDirty(copy);
+            return copy;
+        }
+
         static UniversalRenderPipelineAsset Asset(int tier)
         {
             string folder = AssetFactory.Folder;
@@ -30,8 +44,7 @@ namespace RallyCar.EditorTools
                 renderer = ScriptableObject.CreateInstance<UniversalRendererData>();
                 AssetDatabase.CreateAsset(renderer, rendererPath);
             }
-            renderer.postProcessData = AssetDatabase.LoadAssetAtPath<PostProcessData>("Packages/com.unity.render-pipelines.universal/Runtime/Data/PostProcessData.asset");
-            if (renderer.postProcessData == null) throw new Exception("PostProcessData do URP não encontrado. Confira o pacote Universal RP no Package Manager.");
+            renderer.postProcessData = Effects();
             renderer.renderingMode = RenderingMode.Forward;
             // Sem textura intermediária quando não precisa: economiza banda no celular.
             renderer.intermediateTextureMode = IntermediateTextureMode.Auto;
@@ -51,12 +64,12 @@ namespace RallyCar.EditorTools
             Set(s, "m_SupportsHDR", true);
             Set(s, "m_MSAA", low ? 1 : high ? 4 : 2);
             Set(s, "m_RenderScale", low ? 0.80f : 1f);
-            // Item 6: sombras suaves da floresta na estrada.
+            // Sombra em tempo real só perto do carro: a do cenário fixo já vem calculada (World.UploadShade).
             Set(s, "m_MainLightRenderingMode", 1);
             Set(s, "m_MainLightShadowsSupported", true);
             Set(s, "m_MainLightShadowmapResolution", low ? 1024 : 2048);
-            Set(s, "m_ShadowDistance", low ? 60f : high ? 150f : 95f);
-            Set(s, "m_ShadowCascadeCount", low ? 1 : high ? 4 : 2);
+            Set(s, "m_ShadowDistance", low ? 28f : high ? 70f : 45f);
+            Set(s, "m_ShadowCascadeCount", low ? 1 : 2);
             Set(s, "m_Cascade2Split", 0.28f);
             Set(s, "m_SoftShadowsSupported", true);
             Set(s, "m_SoftShadowQuality", low ? 1 : high ? 3 : 2);

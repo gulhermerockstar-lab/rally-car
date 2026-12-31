@@ -6,7 +6,9 @@ Shader "RallyCar/Objeto"
         [MainTexture] _BaseMap ("Textura", 2D) = "white" {}
         [NoScaleOffset] _DetalheMapa ("Relevo (normal XY, altura B)", 2D) = "grey" {}
         _Liso ("Lisura", Range(0, 1)) = 0.25
-        _NeveTopo ("Neve em cima", Range(0, 1)) = 0
+        _NeveTopo ("Cobertura em cima", Range(0, 1)) = 0
+        _TopoCor ("Cor da cobertura: neve, grama ou terra", Color) = (0.945, 0.958, 0.977, 1)
+        _Folha ("1 = textura em cinza, cor pelo vertice", Range(0, 1)) = 0
         _Detalhe ("Forca do relevo", Range(0, 2)) = 0
         _DetalheEscala ("Repeticoes por metro", Float) = 0.5
         _Translucido ("Luz que atravessa a folhagem", Range(0, 1)) = 0
@@ -22,7 +24,8 @@ Shader "RallyCar/Objeto"
         #include "RallyComum.hlsl"
         CBUFFER_START(UnityPerMaterial)
             float4 _BaseMap_ST;
-            half _Liso, _NeveTopo, _Detalhe, _DetalheEscala, _Translucido, _Cutoff;
+            half4 _TopoCor;
+            half _Folha, _Liso, _NeveTopo, _Detalhe, _DetalheEscala, _Translucido, _Cutoff;
         CBUFFER_END
         TEXTURE2D(_BaseMap); SAMPLER(sampler_BaseMap);
         TEXTURE2D(_DetalheMapa); SAMPLER(sampler_DetalheMapa);
@@ -42,6 +45,8 @@ Shader "RallyCar/Objeto"
             #pragma multi_compile _ _ADDITIONAL_LIGHTS
             #pragma multi_compile_fragment _ _SCREEN_SPACE_OCCLUSION
             #pragma multi_compile_fragment _ RALLY_LEVE
+            #pragma multi_compile_instancing
+            #pragma instancing_options assumeuniformscaling nolightprobe nolightmap
 
             struct Entrada { float4 positionOS : POSITION; float3 normalOS : NORMAL; float2 uv : TEXCOORD0; half4 cor : COLOR; UNITY_VERTEX_INPUT_INSTANCE_ID };
             struct Saida { float4 positionCS : SV_POSITION; float3 positionWS : TEXCOORD0; half3 normalWS : TEXCOORD1; float2 uv : TEXCOORD2; half4 cor : COLOR; };
@@ -72,27 +77,31 @@ Shader "RallyCar/Objeto"
                 {
                     // Projeção em três eixos: relevo de pedra sem precisar de UV.
                     float3 q = i.positionWS * _DetalheEscala;
-                    half3 w = pow(abs(N), 4.0);
+                    half3 w = N * N;
+                    w *= w;
                     w /= w.x + w.y + w.z;
                     half3 x = SAMPLE_TEXTURE2D(_DetalheMapa, sampler_DetalheMapa, q.yz).xyz, y = SAMPLE_TEXTURE2D(_DetalheMapa, sampler_DetalheMapa, q.xz).xyz, z = SAMPLE_TEXTURE2D(_DetalheMapa, sampler_DetalheMapa, q.yx).xyz;
                     altura = x.z * w.x + y.z * w.y + z.z * w.z;
                     half3 d = half3(0, x.x - 0.5, x.y - 0.5) * w.x + half3(y.x - 0.5, 0, y.y - 0.5) * w.y + half3(z.y - 0.5, z.x - 0.5, 0) * w.z;
                     N = normalize(N + d * _Detalhe * 2.0);
                 }
-                half3 albedo = base.rgb * CorVertice(i.cor.rgb) * (0.65 + 0.7 * altura);
+                half cinza = 0.45 + 0.9 * dot(base.rgb, half3(0.333, 0.333, 0.333));
+                half3 albedo = lerp(base.rgb, cinza.xxx, _Folha) * CorVertice(i.cor.rgb) * (0.65 + 0.7 * altura);
                 half topo = smoothstep(0.42, 0.62, N.y + (altura - 0.5) * 0.6) * _NeveTopo;
-                albedo = lerp(albedo, half3(0.88, 0.91, 0.95), topo);
+                albedo = lerp(albedo, _TopoCor.rgb, topo);
 
                 InputData dados = MontarInput(i.positionWS, N, V, i.positionCS);
                 SurfaceData sup = MontarSuperficie(albedo, 0.0, lerp(_Liso, 0.25, topo), i.cor.a);
-                half3 cor = UniversalFragmentPBR(dados, sup).rgb;
+                Light sol;
+            #if defined(_ALPHATEST_ON)
+                // Árvore na sombra de um morro ou no meio do bosque: olha o chão um pouco à frente, fora da própria sombra.
+                half pronta = lerp(1.0, SombraPronta(i.positionWS.xz + _NevoaSolDir.xz * 3.5), 0.65);
+            #else
+                half pronta = SombraPronta(i.positionWS.xz);
+            #endif
+                half3 cor = Iluminar(dados, sup, pronta, sol);
                 if (_Translucido > 0.0)
                 {
-                    #if defined(MAIN_LIGHT_CALCULATE_SHADOWS)
-                    Light sol = GetMainLight(dados.shadowCoord);
-                    #else
-                    Light sol = GetMainLight();
-                    #endif
                     half contra = pow(saturate(dot(V, -sol.direction)), 6.0);
                     cor += albedo * sol.color * (contra * 1.6 + 0.18) * _Translucido * sol.shadowAttenuation * i.cor.a;
                 }
@@ -111,6 +120,8 @@ Shader "RallyCar/Objeto"
             #pragma vertex VertSombra
             #pragma fragment FragVazio
             #pragma shader_feature_local _ALPHATEST_ON
+            #pragma multi_compile_instancing
+            #pragma instancing_options assumeuniformscaling nolightprobe nolightmap
             #include "RallyPassos.hlsl"
             ENDHLSL
         }
@@ -125,6 +136,8 @@ Shader "RallyCar/Objeto"
             #pragma vertex VertProfundidade
             #pragma fragment FragVazio
             #pragma shader_feature_local _ALPHATEST_ON
+            #pragma multi_compile_instancing
+            #pragma instancing_options assumeuniformscaling nolightprobe nolightmap
             #include "RallyPassos.hlsl"
             ENDHLSL
         }
