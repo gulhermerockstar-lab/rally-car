@@ -44,6 +44,8 @@ namespace RallyCar
         /// <summary>Passeio livre: sem voltas nem posição; os adversários seguem treinando no circuito.</summary>
         public bool Free { get; private set; }
         public MapInfo Map { get { return MapInfo.All[loaded]; } }
+        /// <summary>Mapa que está sendo carregado; online ele pode não ser o escolhido no menu.</summary>
+        public int Going { get; private set; }
         public int Laps { get { return Versus ? Net.Laps > 0 ? Net.Laps : Map.Laps : Profile.LapsOn(Map); } }
         /// <summary>Corrida entre jogadores: com ou sem pilotos do computador, e sem congelar na pausa.</summary>
         public Online Net { get; private set; }
@@ -154,6 +156,7 @@ namespace RallyCar
 
         IEnumerator Enter(int map, bool race = false, bool free = false)
         {
+            Going = map;
             State = RaceState.Loading;
             Loading = 0f;
             Time.timeScale = 1f;

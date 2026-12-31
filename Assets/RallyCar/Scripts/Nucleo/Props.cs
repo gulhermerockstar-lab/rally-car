@@ -20,6 +20,7 @@ namespace RallyCar
         public struct Solid { public Vector3 Center, Size; public float Yaw; }
         public struct Lamp { public Vector3 Position; public Color Color; public float Radius, Power; }
 
+        static readonly MeshBuilder bench = new MeshBuilder();
         static readonly Vector2 Plain = new Vector2(-1f, -1f);
         public static Vector2 Glow(float power) { return new Vector2(-2f, power); }
 
@@ -167,7 +168,7 @@ namespace RallyCar
                             t.Project(p.x, p.z, out d, out l, out y);
                             if (Mathf.Abs(l) > 11.5f && w.ExtraDistance(p.x, p.z) > 11.5f)
                             {
-                                if (H(seed, 420) < 0.34f) Keep(w, new Item { Kind = Kind.ParkedCar, Position = p + V(0f, WorldTiles.StreetDrop, 0f), Yaw = a + Mathf.PI * 0.5f, Size = 1f, Variant = seed });
+                                if (H(seed, 420) < 0.27f) Keep(w, new Item { Kind = Kind.ParkedCar, Position = p + V(0f, WorldTiles.StreetDrop, 0f), Yaw = a + Mathf.PI * 0.5f, Size = 1f, Variant = seed });
                             }
                             else if (k % 4 == 2 && H(seed, 421) < 0.6f) Keep(w, new Item { Kind = Kind.Crowd, Position = p - outward * 4.6f + V(0f, TrackLayout.Curb, 0f), Yaw = a, Size = 1f, Variant = seed });
                             if (k == 4) Keep(w, new Item { Kind = Kind.Bench, Position = p - outward * 3.4f + V(0f, TrackLayout.Curb, 0f), Yaw = a, Size = 1f, Variant = seed });
@@ -256,7 +257,10 @@ namespace RallyCar
         /// <summary>Tudo que enfeita um ladrilho, em uma malha; nulo quando não há nada.</summary>
         public static MeshBuilder Build(WorldTiles w, WorldTiles.Tile tile)
         {
-            MeshBuilder m = new MeshBuilder();
+            // Uma mesa de trabalho só: quem chama copia para a malha antes do próximo ladrilho.
+            MeshBuilder m = bench;
+            m.Vertices.Clear(); m.Normals.Clear(); m.Uvs.Clear(); m.Colors.Clear(); m.Triangles.Clear();
+            m.Uv = Vector2.zero;
             foreach (Item o in tile.Items)
             {
                 int key = (int)o.Kind * 100 + Looks(o.Kind, o.Variant) + (w.Map.Night > 0f ? 50 : 0);
@@ -864,7 +868,7 @@ namespace RallyCar
                 m.Facing(V(s * 0.86f, 0.92f, -2.05f), V(s * 0.86f, 0.92f, 1.0f), V(s * 0.86f, 0.80f, 2.1f), V(s * 0.86f, 0.25f, 2.1f), V(s, 0f, 0f), c);
                 m.Facing(V(s * 0.86f, 0.92f, -2.05f), V(s * 0.86f, 0.25f, 2.1f), V(s * 0.86f, 0.25f, -2.1f), V(s * 0.86f, 0.25f, -2.1f), V(s, 0f, 0f), c);
                 m.Box(V(s * 0.865f, 0.58f, -0.1f), V(0.02f, 0.62f, 0.02f), Dark);
-                for (int k = -1; k <= 1; k += 2) { m.Cylinder(V(s * 0.66f, 0.31f, k * 1.32f), V(s * 0.885f, 0.31f, k * 1.32f), 0.32f, 0.32f, 14, Black, Black); m.Cylinder(V(s * 0.88f, 0.31f, k * 1.32f), V(s * 0.895f, 0.31f, k * 1.32f), 0.2f, 0.19f, 9, Steel, Steel); }
+                for (int k = -1; k <= 1; k += 2) { m.Cylinder(V(s * 0.66f, 0.31f, k * 1.32f), V(s * 0.885f, 0.31f, k * 1.32f), 0.32f, 0.32f, 10, Black, Black); m.Cylinder(V(s * 0.88f, 0.31f, k * 1.32f), V(s * 0.895f, 0.31f, k * 1.32f), 0.2f, 0.19f, 6, Steel, Steel); }
                 m.Box(V(s * 0.6f, 0.66f, 2.1f), V(0.34f, 0.15f, 0.06f), White);
                 if (night) m.Uv = Glow(0.5f);
                 m.Box(V(s * 0.62f, 0.74f, -2.09f), V(0.34f, 0.14f, 0.06f), C(0.62f, 0.03f, 0.03f));
@@ -907,7 +911,7 @@ namespace RallyCar
                     m.Uv = Glow(2.3f);
                     for (int s = -1; s <= 1; s += 2)
                     {
-                        for (int k = 0; k < text.Length; k++) StrokeText.Write(m, text.Substring(k, 1), c + along * (s * 0.135f) + Vector3.up * (tall * 0.5f - 1.25f - k * pitch), outward * -s, Vector3.up, size, color);
+                        for (int k = 0; k < text.Length; k++) StrokeText.Write(m, text.Substring(k, 1), c + along * (s * 0.135f) + Vector3.up * (tall * 0.5f - 1.25f - k * pitch), outward * s, Vector3.up, size, color);
                         for (int e = -1; e <= 1; e += 2) m.Box(c + along * (s * 0.12f) + outward * (e * 0.95f), V(0.05f, tall, 0.05f), along, Vector3.up, outward, second);
                     }
                 }

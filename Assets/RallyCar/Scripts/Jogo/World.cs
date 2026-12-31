@@ -301,6 +301,8 @@ namespace RallyCar
             Piece p = Take(label, material);
             p.Near = Keep(data.ToMesh(label));
             Show(p, solid);
+            // Peça fixa não muda mais: basta a cópia da placa de vídeo.
+            if (!solid && Application.isPlaying) p.Near.UploadMeshData(true);
             return p;
         }
 

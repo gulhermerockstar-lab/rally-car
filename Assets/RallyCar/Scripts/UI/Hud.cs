@@ -275,7 +275,7 @@ namespace RallyCar
             if (s == RaceState.Loading)
             {
                 loadingLevel.anchorMax = new Vector2(0f, 1f);
-                loadingText.text = MapInfo.All[Profile.Map].Name;
+                loadingText.text = MapInfo.All[Race.Going].Name;
             }
             else if (shownMap != Race.Map) { shownMap = Race.Map; map.Draw(); }
             panel.gameObject.SetActive(driving || s == RaceState.Paused);
