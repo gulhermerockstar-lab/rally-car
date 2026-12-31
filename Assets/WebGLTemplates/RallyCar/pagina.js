@@ -68,14 +68,23 @@
   if (!gl) { $("estado").dataset.erro = "1"; fail("Este navegador não tem WebGL 2. Atualize o navegador ou use o Chrome ou o Safari mais recente."); return; }
 
   var build = window.rallyBuild, config = build.config;
-  // Telas de celular têm pixels demais: limitar a densidade é o que mais ajuda o desempenho.
-  config.devicePixelRatio = Math.min(window.devicePixelRatio || 1, touch ? 1.5 : 2);
+  // Textos nítidos até o dobro de pontos; o 3D usa menos (GraphicsQuality), que é o que pesa no celular.
+  config.devicePixelRatio = Math.min(window.devicePixelRatio || 1, 2);
   config.matchWebGLToCanvasSize = true;
   config.showBanner = function (message, type) {
     if (type !== "error") { console.warn(message); return; }
     $("estado").dataset.erro = "1";
     fail("Não foi possível abrir o jogo. Recarregue a página. Detalhe: " + message);
   };
+
+  // Sem memória, o celular desliga o 3D e a imagem congela: avisa e oferece recarregar em vez de ficar parado.
+  canvas.addEventListener("webglcontextlost", function (e) {
+    e.preventDefault();
+    $("estado").dataset.erro = "1";
+    fail("O aparelho interrompeu o 3D por falta de memória. Feche outras abas e recarregue a página.");
+    $("recarregar").hidden = false;
+  });
+  $("recarregar").addEventListener("click", function () { location.reload(); });
 
   var script = document.createElement("script");
   script.src = build.loader;

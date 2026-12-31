@@ -21,6 +21,8 @@ namespace RallyCar
         static readonly int NevoaSolCor = Shader.PropertyToID("_NevoaSolCor");
         static readonly int NevoaSolDir = Shader.PropertyToID("_NevoaSolDir");
 
+        static readonly int ChaoBrilho = Shader.PropertyToID("_ChaoBrilho");
+
         void OnEnable() { Apply(); }
 
         /// <summary>Usa as cores do mapa.</summary>
@@ -30,6 +32,7 @@ namespace RallyCar
             FogNearSun = map.FogSun;
             FogDensity = map.FogDensity;
             bounce = Mathf.Lerp(0.45f, 1f, map.Snow); // terra e grama devolvem menos luz que a neve
+            Shader.SetGlobalFloat(ChaoBrilho, map.Snow);
             Apply();
         }
 

@@ -95,8 +95,8 @@ namespace RallyCar
             m.Box(c, new Vector3(17.9f, 1.55f, 0.5f), right, up, fwd, color);
             m.Box(c + up * 0.83f, new Vector3(17.9f, 0.1f, 0.54f), right, up, fwd, White);
             m.Box(c - up * 0.83f, new Vector3(17.9f, 0.1f, 0.54f), right, up, fwd, White);
-            PixelText.Write(m, text, c - fwd * 0.262f, right, up, 0.15f, White);
-            PixelText.Write(m, text, c + fwd * 0.262f, right * -1f, up, 0.15f, White);
+            StrokeText.Write(m, text, c - fwd * 0.262f, right, up, 0.105f, White);
+            StrokeText.Write(m, text, c + fwd * 0.262f, right * -1f, up, 0.105f, White);
             // Linha quadriculada no chão da largada.
             if (distance != 0f) return;
             for (int i = 0; i < 24; i++)

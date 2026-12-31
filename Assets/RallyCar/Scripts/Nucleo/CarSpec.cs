@@ -24,6 +24,37 @@ namespace RallyCar
         // Som.
         public int Cylinders = 4;
         public float Depth = 1f, Rough = 0.5f, Turbo = 1f;
+        /// <summary>Escapamento aberto: 0 = de fábrica, 1 = sem abafador.</summary>
+        public float Loud;
+        /// <summary>Carros com a mesma voz dividem os sons do motor.</summary>
+        public string Voice;
+
+        // Peças: quem preenche é CarParts.Apply.
+        /// <summary>Quanto fogo sai do escapamento, de 0 a 1.</summary>
+        public float Flames = 0.25f;
+        public bool AntiLag;
+        /// <summary>Tempo da troca de marcha e rapidez com que a turbina enche.</summary>
+        public float ShiftTime = 0.16f, Spool = 1.6f;
+        /// <summary>Grossura da ponteira do escapamento.</summary>
+        public float PipeSize = 1f;
+
+        public CarSpec Copy() { return (CarSpec)MemberwiseClone(); }
+
+        /// <summary>Saídas do escapamento, no espaço do carro; "exit" é para onde o fogo sai.</summary>
+        public Vector3[] Pipes(out Vector3 exit)
+        {
+            if (Open)
+            {
+                exit = new Vector3(0f, 0.86f, -0.5f);
+                return new[] { new Vector3(-0.20f, Cabin[6] + Lift + 0.32f, Cabin[1] - 0.50f), new Vector3(0.20f, Cabin[6] + Lift + 0.32f, Cabin[1] - 0.50f) };
+            }
+            exit = Vector3.back;
+            float x = Keys[0][3] * 0.56f, y = Keys[0][1] + Lift - 0.10f, z = Keys[0][0] - 0.09f;
+            return Cylinders >= 6 ? new[] { new Vector3(x, y, z), new Vector3(-x, y, z) } : new[] { new Vector3(x, y, z) };
+        }
+
+        /// <summary>Potência e torque aproximados, para a ficha.</summary>
+        public int Horsepower { get { return Mathf.RoundToInt(380f * Torque * Redline * 0.8333f / 7127f); } }
 
         // Medidas (metros). Origem no chão, +Z é a frente.
         public float WheelRadius = 0.33f, TyreWidth = 0.23f, HalfTrack = 0.79f, FrontAxle = 1.28f, RearAxle = -1.27f, Arch = 0.415f;
@@ -46,9 +77,9 @@ namespace RallyCar
         public Vector3 SteeringPivot { get { return DriverEye + new Vector3(0f, -0.20f, 0.58f); } }
 
         /// <summary>Notas de 0 a 1 para a loja.</summary>
-        public float SpeedScore { get { return Mathf.Clamp01((TopSpeedKmh - 195f) / 60f); } }
-        public float PowerScore { get { return Mathf.Clamp01((Torque * 1250f / Mass * (Front > 0.2f && Front < 0.8f ? 1.06f : 0.96f) - 0.55f) / 1.15f); } }
-        public float GripScore { get { return Mathf.Clamp01((Grip - 0.82f) / 0.32f); } }
+        public float SpeedScore { get { return Mathf.Clamp01((TopSpeedKmh - 185f) / 110f); } }
+        public float PowerScore { get { return Mathf.Clamp01((Torque * 1250f / Mass * (Front > 0.2f && Front < 0.8f ? 1.06f : 0.96f) - 0.45f) / 2.4f); } }
+        public float GripScore { get { return Mathf.Clamp01((Grip - 0.82f) / 0.46f); } }
         public float OffRoadScore { get { return Mathf.Clamp01(0.2f + OffRoad * 1.2f); } }
 
         public float TopSpeedKmh { get { return Redline / (FinalDrive * Ratios[6]) * 2f * Mathf.PI / 60f * WheelRadius * 3.6f; } }
@@ -174,6 +205,58 @@ namespace RallyCar
                 Cabin = new[] { 1.00f, -1.92f, 0.72f, 0.02f, -0.78f, 0.47f, 0.855f, 1.245f }
             }
         };
+
+        static CarSpec() { foreach (CarSpec s in All) s.Refine(); }
+
+        /// <summary>Para-choques cheios e verticais, como nos carros de verdade: as tabelas terminam em cunha.</summary>
+        void Refine()
+        {
+            Voice = Key + ".0.0";
+            if (Open) return;
+            float k = Key == "prototipo" ? 0.45f : Round ? 0.6f : Boxy ? 0.8f : 1f;
+            Keys = (float[][])Keys.Clone();
+            int n = Keys.Length;
+            float[][] change = { K(0f, -0.09f, 0f, 0.035f), K(0f, -0.05f, 0.005f, 0.012f), K(0f, -0.02f, 0.035f, 0.022f), K(0f, -0.05f, 0.060f, 0.045f), K(0f, -0.075f, 0.062f, 0.045f) };
+            int[] at = { 0, 1, n - 3, n - 2, n - 1 };
+            for (int i = 0; i < at.Length; i++)
+            {
+                float[] o = Keys[at[i]];
+                Keys[at[i]] = K(o[0], o[1] + change[i][1] * k, o[2] + change[i][2] * k, o[3] + change[i][3] * k);
+            }
+        }
+
+        // ------------------------------------------------------------ desenho feito no shader do carro
+        /// <summary>Onde a janela de trás termina e onde ficam as colunas, no espaço do carro.</summary>
+        public Vector4 Pillars
+        {
+            get
+            {
+                float f1 = Cabin[3], r1 = Cabin[4];
+                return new Vector4(Mathf.Min(0.36f, 0.13f * (Cabin[0] - Cabin[1])), Mathf.Lerp(f1, r1, Bed ? 0.9f : FourDoors ? 0.36f : 0.42f), Boxy && !Bed ? Mathf.Lerp(f1, r1, 0.72f) : -99f, Round ? 0.06f : 0.035f);
+            }
+        }
+        public bool FourDoors { get { return Key == "seda" || Key == "suv" || Key == "compacto"; } }
+        public Vector4 CabinBase { get { return new Vector4(Cabin[0], Cabin[1], Cabin[2], Cabin[6] + Lift - 0.03f); } }
+        public Vector4 CabinTop { get { return new Vector4(Cabin[3], Cabin[4], Cabin[5], Cabin[7] + Lift); } }
+        /// <summary>Vãos das portas: começo, coluna, fim da porta de trás e altura da soleira.</summary>
+        public Vector4 Doors
+        {
+            get
+            {
+                if (Open) return new Vector4(-99f, -99f, -99f, 0f);
+                float front = Mathf.Min(Cabin[0] - 0.16f, FrontAxle - Arch - 0.10f), pillar = Pillars.y - 0.02f;
+                return new Vector4(front, pillar, Bed ? Cabin[1] - 0.02f : FourDoors ? RearAxle + Arch + 0.02f : -99f, 0.34f + Lift * 1.4f);
+            }
+        }
+        /// <summary>Vãos do capô (frente e trás) e da tampa do porta-malas; o último é a meia largura.</summary>
+        public Vector4 Lids
+        {
+            get
+            {
+                if (Open) return new Vector4(99f, 99f, -99f, 0.5f);
+                return new Vector4(Keys[Keys.Length - 1][0] - 0.17f, Cabin[0] + 0.05f, Cabin[1] - Keys[0][0] > 0.35f && !Bed ? Cabin[1] - 0.04f : -99f, Keys[Keys.Length - 4][3] * 0.80f);
+            }
+        }
 
         public static int IndexOf(string key)
         {

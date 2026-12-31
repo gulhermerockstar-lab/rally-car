@@ -33,6 +33,8 @@ namespace RallyCar
         public bool ShiftDown { get; private set; }
         public bool ToggleGearbox { get; private set; }
         public bool NextCamera { get; private set; }
+        /// <summary>Troca o traçado ideal (tecla L).</summary>
+        public bool ToggleLine { get; private set; }
         public bool Respawn { get; private set; }
         public bool Pause { get; private set; }
 
@@ -46,7 +48,7 @@ namespace RallyCar
             Keyboard k = Keyboard.current;
             Gamepad g = Gamepad.current;
             float keySteer = 0f, keyThrottle = 0f, keyBrake = 0f, hand = 0f;
-            ShiftUp = ShiftDown = ToggleGearbox = NextCamera = Respawn = Pause = false;
+            ShiftUp = ShiftDown = ToggleGearbox = NextCamera = Respawn = Pause = ToggleLine = false;
 
             if (k != null)
             {
@@ -61,6 +63,7 @@ namespace RallyCar
                 ShiftDown |= k.qKey.wasPressedThisFrame;
                 ToggleGearbox |= k.tKey.wasPressedThisFrame;
                 NextCamera |= k.cKey.wasPressedThisFrame;
+                ToggleLine |= k.lKey.wasPressedThisFrame;
                 Respawn |= k.rKey.wasPressedThisFrame;
                 Pause |= k.escapeKey.wasPressedThisFrame || k.pKey.wasPressedThisFrame;
             }

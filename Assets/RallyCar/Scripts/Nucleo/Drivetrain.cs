@@ -10,7 +10,7 @@ namespace RallyCar
         public const float IdleRpm = 1000f;
         public const int TopGear = 6;
 
-        const float ReverseRatio = -3.4f, ShiftTime = 0.16f;
+        const float ReverseRatio = -3.4f;
         const float RadToRpm = 60f / (2f * Mathf.PI);
 
         // Curva de torque de um 2.0 turbo de rally (Nm), para o giro de corte de 7200; cada carro estica e multiplica.
@@ -29,7 +29,7 @@ namespace RallyCar
         float shiftTimer, shiftCooldown;
 
         float[] ratios = { 0f, 3.2f, 2.25f, 1.7f, 1.33f, 1.08f, 0.9f };
-        float finalDrive = 4.7f, strength = 1f;
+        float finalDrive = 4.7f, strength = 1f, shiftTime = 0.16f, spool = 1.6f;
 
         /// <summary>Giro de corte do motor.</summary>
         public float RedlineRpm { get; private set; }
@@ -43,6 +43,8 @@ namespace RallyCar
             ratios = spec.Ratios;
             finalDrive = spec.FinalDrive;
             strength = spec.Torque;
+            shiftTime = spec.ShiftTime;
+            spool = spec.Spool;
             RedlineRpm = spec.Redline;
             Reset();
         }
@@ -66,7 +68,7 @@ namespace RallyCar
             gear = Mathf.Clamp(gear, -1, TopGear);
             if (gear == Gear) return;
             Gear = gear;
-            shiftTimer = ShiftTime;
+            shiftTimer = shiftTime;
             shiftCooldown = 0.55f;
             ShiftCount++;
         }
@@ -81,7 +83,7 @@ namespace RallyCar
             shiftCooldown = Mathf.Max(0f, shiftCooldown - dt);
             if (Mode == GearboxMode.Automatic && Gear >= 1 && shiftCooldown <= 0f) AutoShift(speed, wheelRadius);
 
-            Boost = Mathf.MoveTowards(Boost, IsShifting ? 0f : throttle * Mathf.Clamp01((Rpm - 1800f) / (RedlineRpm * 0.42f)), dt * (throttle > 0.1f ? 1.6f : 5f));
+            Boost = Mathf.MoveTowards(Boost, IsShifting ? 0f : throttle * Mathf.Clamp01((Rpm - 1800f) / (RedlineRpm * 0.42f)), dt * (throttle > 0.1f ? spool : 5f));
             float ratio = Ratio, driven = wheelOmega * ratio * RadToRpm;
             bool open = IsShifting || Gear == 0;
             float target;

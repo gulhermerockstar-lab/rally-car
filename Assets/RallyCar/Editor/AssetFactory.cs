@@ -118,13 +118,13 @@ namespace RallyCar.EditorTools
         /// <summary>Cubo de reflexo do céu, cada mip mais desfocado: o gelo reflete nítido e a borracha não.</summary>
         public static Cubemap Reflection()
         {
-            const int size = 64;
+            const int size = 128;
             Cubemap c = new Cubemap(size, TextureFormat.RGBAHalf, true);
             c.filterMode = FilterMode.Trilinear;
-            for (int mip = 0; mip < 7; mip++)
+            for (int mip = 0; mip < 8; mip++)
             {
                 // Mesma relação entre rugosidade e mip usada pelo URP.
-                float lod = mip / 6f, rough = Mathf.Clamp01((1.7f - Mathf.Sqrt(Mathf.Max(0f, 2.89f - 2.8f * lod))) / 1.4f);
+                float lod = Mathf.Min(1f, mip / 6f), rough = Mathf.Clamp01((1.7f - Mathf.Sqrt(Mathf.Max(0f, 2.89f - 2.8f * lod))) / 1.4f);
                 for (int face = 0; face < 6; face++) c.SetPixels(SkyModel.CubeFace(face, Mathf.Max(1, size >> mip), rough), (CubemapFace)face, mip);
             }
             c.Apply(false, false);

@@ -15,12 +15,16 @@ namespace RallyCar
         {
             public readonly AudioClip[] Off = new AudioClip[3], On = new AudioClip[3];
             public readonly float[] Rpm = new float[3];
+            public string Key;
+            public int Users;
 
-            public Voice(CarSpec spec)
+            /// <summary>Gera os laços que faltam. Adversários só usam o do meio: um terço do trabalho.</summary>
+            public void Fill(CarSpec spec, bool all)
             {
                 float[] at = { 0.24f, 0.50f, 0.86f };
                 for (int i = 0; i < 3; i++)
                 {
+                    if (On[i] != null || !all && i != 1) continue;
                     SoundFactory.EngineLoop off = SoundFactory.Engine(spec, spec.Redline * at[i], 0f), on = SoundFactory.Engine(spec, spec.Redline * at[i], 1f);
                     Rpm[i] = on.Rpm;
                     Off[i] = Bank.Clip("Motor solto", off.Data);
@@ -37,13 +41,31 @@ namespace RallyCar
                                       BlowOff = Clip("Alivio", SoundFactory.BlowOff()), Gears = Clip("Engrenagens", SoundFactory.Gears()),
                                       Beep = Clip("Bipe", SoundFactory.Beep(620f, 0.16f)), Go = Clip("Largada", SoundFactory.Beep(1040f, 0.5f)), Coin = Clip("Moeda", SoundFactory.Beep(1560f, 0.12f));
             public readonly AudioClip[] Pops = { Clip("Estouro 1", SoundFactory.Pop(1)), Clip("Estouro 2", SoundFactory.Pop(2)), Clip("Estouro 3", SoundFactory.Pop(3)) };
-            readonly Dictionary<string, Voice> voices = new Dictionary<string, Voice>();
+            const int Spare = 5;
+            readonly List<Voice> voices = new List<Voice>();
 
-            public Voice For(CarSpec spec)
+            /// <summary>Voz deste motor com este escapamento. As que ninguém usa mais são apagadas, da mais antiga para a mais nova.</summary>
+            public Voice Take(CarSpec spec, bool all)
             {
-                Voice v;
-                if (!voices.TryGetValue(spec.Key, out v)) voices[spec.Key] = v = new Voice(spec);
+                Voice v = null;
+                for (int i = 0; i < voices.Count; i++) if (voices[i].Key == spec.Voice) { v = voices[i]; voices.RemoveAt(i); break; }
+                if (v == null) v = new Voice { Key = spec.Voice };
+                v.Fill(spec, all);
+                v.Users++;
+                voices.Add(v);
                 return v;
+            }
+
+            public void Release(Voice v)
+            {
+                if (v != null) v.Users--;
+                int free = 0;
+                for (int i = voices.Count - 1; i >= 0; i--)
+                {
+                    if (voices[i].Users > 0 || ++free <= Spare) continue;
+                    for (int k = 0; k < 3; k++) { Object.Destroy(voices[i].Off[k]); Object.Destroy(voices[i].On[k]); }
+                    voices.RemoveAt(i);
+                }
             }
 
             public static AudioClip Clip(string name, float[] data)
@@ -61,7 +83,7 @@ namespace RallyCar
         readonly AudioSource[] off = new AudioSource[3], on = new AudioSource[3];
         AudioSource rolling, skid, wind, turbo, gears, effects, exhaust;
         int shifts;
-        float load, crashCooldown, lastThrottle, popTime, dip;
+        float load, crashCooldown, lastThrottle, dip;
 
         public void Setup(Bank sounds, bool isPlayer)
         {
@@ -91,9 +113,9 @@ namespace RallyCar
         /// <summary>Troca a voz do motor quando o carro muda.</summary>
         public void Tune(CarSpec spec)
         {
-            Voice next = bank.For(spec);
+            Voice next = bank.Take(spec, player), old = voice;
             shifts = car.Drivetrain.ShiftCount;
-            if (next == voice) return;
+            if (next == old) { bank.Release(old); return; }
             voice = next;
             for (int i = 0; i < 3; i++)
             {
@@ -101,6 +123,15 @@ namespace RallyCar
                 Play(off[i], voice.Off[i]);
                 Play(on[i], voice.On[i]);
             }
+            bank.Release(old);
+        }
+
+        /// <summary>Estouro do escapamento; quem decide a hora é o Backfire, junto com o fogo.</summary>
+        public void Pop(float strength)
+        {
+            if (bank == null) return;
+            exhaust.pitch = Random.Range(0.75f, 1.05f) + 0.25f * (1f - strength);
+            exhaust.PlayOneShot(bank.Pops[Random.Range(0, 3)], (player ? 0.12f + 0.34f * strength : 0.25f + 0.45f * strength) * (0.8f + 0.5f * car.Spec.Loud) * Profile.EngineVolume);
         }
 
         static void Play(AudioSource s, AudioClip clip)
@@ -172,7 +203,7 @@ namespace RallyCar
 
             // Corte de giro: o motor "engasga" 14 vezes por segundo. Na troca o som afunda e volta.
             float cut = (d.OnLimiter && Mathf.Repeat(Time.time * 14f, 1f) < 0.45f ? 0.4f : 1f) * (1f - 0.45f * dip);
-            float strength = (player ? 0.76f : 0.80f) * (0.50f + 0.50f * revs) * cut * master;
+            float strength = (player ? 0.76f : 0.80f) * (0.50f + 0.50f * revs) * (1f + 0.18f * car.Spec.Loud) * cut * master;
             for (int i = 0; i < 3; i++)
             {
                 if (off[i] == null) continue;
@@ -203,24 +234,10 @@ namespace RallyCar
             gears.volume = Mathf.Lerp(gears.volume, Mathf.Clamp01(speed / 70f) * (0.018f + 0.022f * load) * master, k);
             gears.pitch = Mathf.Clamp(0.35f + speed / 95f / Mathf.Max(1, Mathf.Abs(d.Gear)) * 1.6f, 0.2f, 3f);
 
-            // Tirou o pé em giro alto: alívio da turbina e estouros no escapamento.
-            if (lastThrottle > 0.6f && throttle < 0.25f && !d.IsShifting)
-            {
-                if (boost > 0.45f && car.Spec.Turbo > 0.3f) effects.PlayOneShot(bank.BlowOff, 0.24f * car.Spec.Turbo * master);
-                if (revs > 0.55f) popTime = 0.75f;
-            }
+            // Tirou o pé com a turbina cheia: alívio de pressão.
+            if (lastThrottle > 0.6f && throttle < 0.25f && !d.IsShifting && boost > 0.45f && car.Spec.Turbo > 0.3f)
+                effects.PlayOneShot(bank.BlowOff, 0.24f * car.Spec.Turbo * master);
             lastThrottle = Mathf.MoveTowards(lastThrottle, throttle, dt * 6f);
-            if (popTime > 0f)
-            {
-                popTime -= dt;
-                if (throttle > 0.3f || revs < 0.35f) popTime = 0f;
-                else if (Random.value < dt * 13f)
-                {
-                    exhaust.pitch = Random.Range(0.8f, 1.2f);
-                    exhaust.PlayOneShot(bank.Pops[Random.Range(0, 3)], Random.Range(0.14f, 0.34f) * master);
-                }
-            }
-
             float slide = 0f, grounded = car.GroundedWheels * 0.25f, hard = 0f;
             for (int i = 0; i < 4; i++)
             {

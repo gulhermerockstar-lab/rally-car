@@ -144,6 +144,9 @@ namespace RallyCar
             RoadLateral = lateral;
         }
 
+        /// <summary>Sai andando depois de voltar à pista, em vez de arrancar do zero.</summary>
+        public void Roll(float speed) { Body.linearVelocity = Body.rotation * Vector3.forward * speed; }
+
         void Stop()
         {
             Body.linearVelocity = Vector3.zero;
@@ -318,6 +321,8 @@ namespace RallyCar
             float speed = velocity.magnitude;
             float soft = 0f;
             for (int i = 0; i < 4; i++) if (States[i].Grounded) soft += States[i].Surface == Surface.DeepSnow ? 0.085f : States[i].Surface == Surface.Mud ? 0.060f : States[i].Surface == Surface.Grass ? 0.018f : 0f;
+            // Quem está voltando para a estrada atola menos.
+            if (soft > 0f && Mathf.Abs(RoadLateral) > 6.5f && Vector3.Dot(velocity, track.At(RoadDistance).Right) * -Mathf.Sign(RoadLateral) > speed * 0.2f) soft *= 0.35f;
             Vector3 drag = velocity * (-0.42f * speed) + velocity * (-Body.mass * soft * (1f - 0.6f * Spec.OffRoad));
             Body.AddForce(drag);
             if (GroundedWheels > 0) Body.AddForce(up * (-1.6f * speed * speed));

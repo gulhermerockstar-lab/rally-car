@@ -63,7 +63,9 @@ namespace RallyCar
             public Matrix4x4[] Trees;
             public Vector4[] Spheres;
             public Bounds Box;
-            public bool Loaded;
+            /// <summary>Etapas prontas, de 0 a 4: relevo, chão sólido, pedras e troncos.</summary>
+            public int Stage;
+            public bool Loaded { get { return Stage == 4; } }
         }
 
         /// <summary>Lista fixa de árvores do mesmo modelo, desenhada em uma chamada só.</summary>
@@ -356,21 +358,32 @@ namespace RallyCar
         /// <summary>Completa o ladrilho: relevo fino, pedras, prédios e tudo que é sólido.</summary>
         void Raise(Place o)
         {
-            if (o.Loaded) return;
-            o.Loaded = true;
-            MeshBuilder data = Tiles.Terrain(o.Data, 1);
-            if (spare.Count > 0) { o.Ground.Near = spare.Pop(); data.Fill(o.Ground.Near); }
-            else o.Ground.Near = Keep(data.ToMesh("Terreno"));
-            Show(o.Ground, true);
-            o.Rocks = Streamed("Pedras", Tiles.Rocks(o.Data), rockMaterial, 420f);
-            Trunks(o);
+            while (!o.Loaded) Advance(o);
+        }
+
+        /// <summary>Faz uma etapa só. No mundo aberto cada etapa cai em um quadro diferente, e o carregamento não trava o jogo.</summary>
+        void Advance(Place o)
+        {
+            switch (o.Stage)
+            {
+                case 0:
+                    MeshBuilder data = Tiles.Terrain(o.Data, 1);
+                    if (spare.Count > 0) { o.Ground.Near = spare.Pop(); data.Fill(o.Ground.Near); }
+                    else o.Ground.Near = Keep(data.ToMesh("Terreno"));
+                    Show(o.Ground, false);
+                    break;
+                case 1: Show(o.Ground, true); break;
+                case 2: o.Rocks = Streamed("Pedras", Tiles.Rocks(o.Data), rockMaterial, 420f); break;
+                default: Trunks(o); break;
+            }
+            o.Stage++;
         }
 
         /// <summary>Volta para a versão de longe e devolve as peças para o estoque.</summary>
         void Lower(Place o)
         {
-            if (!o.Loaded) return;
-            o.Loaded = false;
+            if (o.Stage == 0) return;
+            o.Stage = 0;
             if (o.Ground.Solid != null) { o.Ground.Solid.sharedMesh = null; o.Ground.Solid.enabled = false; }
             spare.Push(o.Ground.Near);
             o.Ground.Near = null;
@@ -422,7 +435,7 @@ namespace RallyCar
         void Stream(Vector3 eye)
         {
             for (int i = 0; i < Anchors.Count; i++) if (Anchors[i] != null) Require(Anchors[i].position, 22f);
-            // No máximo um ladrilho novo por quadro: o trabalho fica diluído e não trava.
+            // No máximo uma etapa de um ladrilho por quadro: o trabalho fica diluído e não trava.
             Place best = null;
             float bestDistance = LoadRange * LoadRange;
             for (int i = 0; i < places.Length; i++)
@@ -430,9 +443,9 @@ namespace RallyCar
                 Place o = places[i];
                 float d = Flat(o.Box, eye);
                 if (!o.Loaded) { if (d < bestDistance) { bestDistance = d; best = o; } }
-                else if (d > UnloadRange * UnloadRange && !Anchored(o)) Lower(o);
+                if (o.Stage > 0 && d > UnloadRange * UnloadRange && !Anchored(o)) Lower(o);
             }
-            if (best != null) Raise(best);
+            if (best != null) Advance(best);
         }
 
         bool Anchored(Place o)

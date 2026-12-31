@@ -25,7 +25,7 @@ namespace RallyCar
             float exact = cycles * 120f * Rate / n;
             int fires = cycles * spec.Cylinders;
             float[] dry = new float[n];
-            float decay = Mathf.Lerp(260f, 150f, load) * (0.7f + rpm / 9000f), hiss = Mathf.Lerp(0.10f, 0.55f, load);
+            float decay = Mathf.Lerp(260f, 150f, load) * (0.7f + rpm / 9000f), hiss = Mathf.Lerp(0.10f, 0.55f, load) * (1f + spec.Loud * 0.9f);
             for (int f = 0; f < fires; f++)
             {
                 int cylinder = f % spec.Cylinders;
@@ -44,13 +44,15 @@ namespace RallyCar
             }
             // Escapamento e carroceria: ressonâncias fixas em hertz, mais graves em motor grande.
             float size = 1f / spec.Depth;
-            float[] hertz = { 88f * size, 178f * size, 395f * size, 820f * size, 1750f }, gain = { 1.35f, 1.0f, 0.62f, Mathf.Lerp(0.16f, 0.42f, load), Mathf.Lerp(0.03f, 0.22f, load) };
+            float[] hertz = { 88f * size, 178f * size, 395f * size, 820f * size, 1750f }, gain = { 1.35f, 1.0f, 0.62f, Mathf.Lerp(0.16f, 0.42f, load) * (1f + 1.1f * spec.Loud), Mathf.Lerp(0.03f, 0.22f, load) * (1f + 1.8f * spec.Loud) };
+            // Escapamento aberto ronca mais grave no peito e mais áspero em cima.
+            gain[0] *= 1f + 0.35f * spec.Loud;
             float[] wet = new float[n];
             for (int i = 0; i < n; i++) wet[i] = dry[i] * Mathf.Lerp(0.22f, 0.55f, load);
             for (int r = 0; r < hertz.Length; r++) Resonate(dry, wet, hertz[r], r < 2 ? 2.2f : 3.2f, gain[r]);
             // Saturação leve: soma harmônicos e segura os picos, como um escapamento no limite.
-            float scale = Drive(wet, Mathf.Lerp(0.9f, 1.7f, load));
-            float low = 0f, cut = Mathf.Lerp(0.30f, 0.85f, load);
+            float scale = Drive(wet, Mathf.Lerp(0.9f, 1.7f, load) * (1f + 0.55f * spec.Loud));
+            float low = 0f, cut = Mathf.Lerp(0.30f, 0.85f, load) + 0.12f * spec.Loud;
             for (int pass = 0; pass < 2; pass++)
                 for (int i = 0; i < n; i++)
                 {

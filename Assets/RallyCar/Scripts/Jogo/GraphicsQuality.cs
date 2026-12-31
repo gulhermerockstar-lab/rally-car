@@ -14,7 +14,7 @@ namespace RallyCar
     /// </summary>
     public class GraphicsQuality : MonoBehaviour
     {
-        const string Key = "rally.qualidade"; // -1 = automática
+        const string Key = "rally.qualidade", StepKey = "rally.ajuste", RateKey = "rally.fps", SlowKey = "rally.trinta"; // qualidade -1 = automática
 
         public Volume Volume;
         public VolumeProfile[] Profiles = new VolumeProfile[3];
@@ -37,8 +37,14 @@ namespace RallyCar
 
         const int MaxRelief = 3;
         CarEffects[] cars = new CarEffects[0];
-        float scale = 1f, baseScale = 1f, baseShadow, window, settle;
+        float scale = 1f, baseScale = 1f, original = 1f, baseShadow, window, settle;
         int frames, slow, fast, lifts;
+        // Celular: a economia aprendida em uma corrida vale para as próximas. Mudar a imagem no meio dela trava.
+        static readonly int[] StepRelief = { 0, 1, 1, 2, 3, 3 };
+        static readonly float[] StepScale = { 1f, 0.92f, 0.84f, 0.76f, 0.68f, 0.60f };
+        int step, seconds, heavy;
+        float total;
+        bool racing, rescued;
         UniversalRenderPipelineAsset asset;
         ScriptableRendererFeature occlusion;
         readonly float[] recent = new float[240], sorted = new float[240];
@@ -67,10 +73,77 @@ namespace RallyCar
             cars = effects;
             // Web: -1 deixa o navegador marcar o ritmo (requestAnimationFrame), sem quadros duplicados.
             Application.targetFrameRate = -1;
-            QualitySettings.vSyncCount = 0;
             int saved = PlayerPrefs.GetInt(Key, -1);
             Automatic = saved < 0;
-            Apply(Automatic ? Detect() : (QualityTier)Mathf.Clamp(saved, 0, 2));
+            Apply(Automatic ? Opening() : (QualityTier)Mathf.Clamp(saved, 0, 2));
+            Pace();
+        }
+
+        /// <summary>Nível com que o jogo abre: no celular, o que ele aprendeu na última vez.</summary>
+        QualityTier Opening()
+        {
+            QualityTier best = Detect();
+            int learned = IsMobile ? PlayerPrefs.GetInt(StepKey, -1) : -1;
+            return learned >= 0 && learned / 10 < (int)best ? (QualityTier)(learned / 10) : best;
+        }
+
+        // ------------------------------------------------------------ ritmo
+        /// <summary>0 = automático, 1 = 30 por segundo, 2 = 60 por segundo.</summary>
+        public int Rate { get { return Mathf.Clamp(PlayerPrefs.GetInt(RateKey, 0), 0, 2); } }
+
+        public void StepRate(int way)
+        {
+            PlayerPrefs.SetInt(RateKey, (Rate + way + 3) % 3);
+            PlayerPrefs.DeleteKey(SlowKey);
+            PlayerPrefs.Save();
+            Pace();
+        }
+
+        /// <summary>30 quadros sempre iguais parecem mais lisos que 45 irregulares.</summary>
+        public bool Halved { get { return Rate == 1 || Rate == 0 && PlayerPrefs.GetInt(SlowKey, 0) == 1; } }
+        void Pace() { QualitySettings.vSyncCount = Halved ? 2 : 0; }
+
+        // ------------------------------------------------------------ aprendizado do celular
+        public void StartRace()
+        {
+            Settle();
+            racing = true;
+            rescued = false;
+            seconds = heavy = 0;
+            total = 0f;
+        }
+
+        /// <summary>Entre uma corrida e outra dá para trocar a imagem sem ninguém ver.</summary>
+        public void EndRace()
+        {
+            if (!racing) return;
+            racing = false;
+            if (!IsMobile || seconds < 12) return;
+            float mean = total / seconds, goal = Halved ? 27f : 50f;
+            if (mean >= goal && heavy < seconds / 4) return;
+            Learn(mean < goal * 0.7f ? 2 : 1);
+            PlayerPrefs.Save();
+        }
+
+        void Learn(int more)
+        {
+            if (step >= StepScale.Length - 1)
+            {
+                if (Automatic && Tier > QualityTier.Low) { step = 0; Remember((int)Tier - 1); Apply(Tier - 1); return; }
+                if (Rate == 0) { PlayerPrefs.SetInt(SlowKey, 1); Pace(); }
+                return;
+            }
+            step = Mathf.Min(step + more, StepScale.Length - 1);
+            Remember((int)Tier);
+            Step();
+        }
+
+        void Remember(int tier) { PlayerPrefs.SetInt(StepKey, tier * 10 + step); }
+
+        void Step()
+        {
+            Relieve(StepRelief[step]);
+            SetScale(baseScale * StepScale[step]);
         }
 
         /// <summary>Ordem do botão no menu: Automática, Baixa, Média, Alta.</summary>
@@ -81,6 +154,9 @@ namespace RallyCar
             PlayerPrefs.SetInt(Key, Automatic ? -1 : next);
             PlayerPrefs.Save();
             lifts = 0;
+            PlayerPrefs.DeleteKey(StepKey);
+            PlayerPrefs.DeleteKey(SlowKey);
+            Pace();
             Apply(Automatic ? Detect() : (QualityTier)next);
         }
 
@@ -97,8 +173,12 @@ namespace RallyCar
             Restore();
             Tier = tier;
             QualitySettings.SetQualityLevel((int)tier, true);
+            Pace(); // o nível traz o ritmo dele
             asset = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
-            scale = baseScale = asset != null ? asset.renderScale : 1f;
+            original = asset != null ? asset.renderScale : 1f;
+            // No celular o 3D usa menos pontos que a tela; os textos e botões continuam nítidos.
+            scale = baseScale = original * (IsMobile ? 0.78f : 1f);
+            if (asset != null) asset.renderScale = scale;
             baseShadow = asset != null ? asset.shadowDistance : 0f;
             occlusion = null;
             if (asset != null && asset.rendererDataList.Length > 0 && asset.rendererDataList[0] != null && asset.rendererDataList[0].rendererFeatures.Count > 0)
@@ -122,7 +202,9 @@ namespace RallyCar
                 data.renderPostProcessing = true;
                 data.requiresDepthTexture = tier == QualityTier.High;
             }
-            Relieve(0);
+            int learned = IsMobile ? PlayerPrefs.GetInt(StepKey, -1) : -1;
+            step = learned >= 0 && learned / 10 == (int)tier ? Mathf.Clamp(learned % 10, 0, StepScale.Length - 1) : 0;
+            if (step > 0 && asset != null) Step(); else Relieve(0);
             Settle();
             if (Changed != null) Changed();
         }
@@ -145,9 +227,9 @@ namespace RallyCar
             for (int i = 0; i < cars.Length; i++) cars[i].SetQuality(particles, !low, !low && level < 2);
             if (Main != null)
             {
-                // Baixa não tem MSAA: o FXAA suaviza os serrilhados por quase nada, até faltar folga.
+                // Baixa não tem MSAA, e no celular o 3D é ampliado: o FXAA suaviza os serrilhados por quase nada.
                 UniversalAdditionalCameraData data = Main.GetUniversalAdditionalCameraData();
-                data.antialiasing = low && level < 2 ? AntialiasingMode.FastApproximateAntialiasing : AntialiasingMode.None;
+                data.antialiasing = low || IsMobile ? AntialiasingMode.FastApproximateAntialiasing : AntialiasingMode.None;
             }
         }
 
@@ -163,7 +245,7 @@ namespace RallyCar
         void Restore()
         {
             if (asset == null) return;
-            asset.renderScale = baseScale;
+            asset.renderScale = original;
             asset.shadowDistance = baseShadow;
             if (occlusion != null) occlusion.SetActive(true);
         }
@@ -187,8 +269,26 @@ namespace RallyCar
             if (settle > 0f) { settle -= 1f; return; }
             if (asset == null || Time.timeScale == 0f) return;
 
-            // Celular fraco (Baixa) aceita 30 constantes; os outros buscam 60. Telas de 60 Hz marcam 59 a 60.
-            float goal = IsMobile && Tier == QualityTier.Low ? 40f : 60f, floor = goal * (goal > 50f ? 0.88f : 0.8f);
+            if (IsMobile)
+            {
+                if (!racing) return;
+                seconds++;
+                total += Fps;
+                if (Fps < (Halved ? 25f : 45f)) heavy++;
+                // Só mexe no meio da corrida se estiver mesmo sem condição de jogar, e uma vez só.
+                slow = Fps < 22f ? slow + 1 : 0;
+                if (slow < 4 || rescued) return;
+                rescued = true;
+                slow = 0;
+                Learn(2);
+                seconds = heavy = 0;
+                total = 0f;
+                settle = 2f;
+                return;
+            }
+
+            // Telas de 60 Hz marcam 59 a 60.
+            float goal = Halved ? 30f : 60f, floor = goal * 0.88f;
             slow = Fps < floor ? slow + 1 : 0;
             fast = Fps > goal * 0.965f && WorstMs < 1500f / goal ? fast + 1 : 0;
             if (slow >= 3) { slow = 0; settle = 1f; Reduce(); }

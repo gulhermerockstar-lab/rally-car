@@ -23,17 +23,23 @@ namespace RallyCar
         public Light HeadLight;
         public Material SnowParticle;
         public Material TrackMaterial;
+        public Material FireMaterial;
 
         static readonly int Cor = Shader.PropertyToID("_Cor"), Cor2 = Shader.PropertyToID("_Cor2"), CorRoda = Shader.PropertyToID("_CorRoda"), CorFarol = Shader.PropertyToID("_CorFarol"),
                             CorBarro = Shader.PropertyToID("_CorBarro"), Adesivo = Shader.PropertyToID("_Adesivo"), Acabamento = Shader.PropertyToID("_Acabamento"),
-                            Farol = Shader.PropertyToID("_Farol"), Freio = Shader.PropertyToID("_Freio"), Sujeira = Shader.PropertyToID("_Sujeira");
+                            Farol = Shader.PropertyToID("_Farol"), Freio = Shader.PropertyToID("_Freio"), Sujeira = Shader.PropertyToID("_Sujeira"),
+                            Cabine0 = Shader.PropertyToID("_Cabine0"), Cabine1 = Shader.PropertyToID("_Cabine1"), Colunas = Shader.PropertyToID("_Colunas"), Portas = Shader.PropertyToID("_Portas"), Tampas = Shader.PropertyToID("_Tampas");
         const float EffectRange = 75f;
 
         CarController car;
         World world;
         CarModels.Set model;
         Material paint, cone;
-        ParticleSystem spray;
+        ParticleSystem spray, fire;
+        CarAudio sound;
+        Backfire backfire;
+        Vector3[] pipes = new Vector3[0];
+        Vector3 exit = Vector3.back;
         ParticleSystem.EmitParams emit;
         TireTracks tracks;
         bool player;
@@ -61,6 +67,9 @@ namespace RallyCar
             foreach (Renderer r in cones) r.sharedMaterial = cone;
             HeadLight.gameObject.SetActive(false);
             spray = MakeSpray(player ? 420 : 130);
+            fire = MakeFire(player ? 90 : 36);
+            sound = GetComponent<CarAudio>();
+            backfire = new Backfire(GetInstanceID());
             tracks = new GameObject("Rastros").AddComponent<TireTracks>();
             tracks.Setup(car, TrackMaterial, player ? 11 : 3);
             car.Impact += OnImpact;
@@ -100,6 +109,12 @@ namespace RallyCar
             paint.SetColor(CorFarol, light);
             paint.SetFloat(Adesivo, look.Decal);
             paint.SetFloat(Acabamento, look.Finish);
+            paint.SetVector(Cabine0, spec.CabinBase);
+            paint.SetVector(Cabine1, spec.CabinTop);
+            paint.SetVector(Colunas, spec.Pillars);
+            paint.SetVector(Portas, spec.Doors);
+            paint.SetVector(Tampas, spec.Lids);
+            pipes = spec.Pipes(out exit);
             cone.SetColor(Cor, light);
             HeadLight.color = light;
             float nose = spec.Keys[spec.Keys.Length - 1][0], height = spec.Cabin[6] + spec.Lift - 0.27f;
@@ -135,6 +150,8 @@ namespace RallyCar
         {
             tracks.Break();
             spray.Clear();
+            fire.Clear();
+            backfire.Reset();
         }
 
         ParticleSystem MakeSpray(int max)
@@ -177,6 +194,82 @@ namespace RallyCar
             return p;
         }
 
+        /// <summary>Chama curta e forte, que cresce e some em um décimo de segundo.</summary>
+        ParticleSystem MakeFire(int max)
+        {
+            GameObject o = new GameObject("Fogo do escapamento");
+            o.transform.SetParent(transform, false);
+            ParticleSystem p = o.AddComponent<ParticleSystem>();
+            p.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            ParticleSystem.MainModule main = p.main;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.maxParticles = max;
+            main.playOnAwake = false;
+            main.startSpeed = 0f;
+            ParticleSystem.EmissionModule emission = p.emission;
+            emission.enabled = false;
+            ParticleSystem.ShapeModule shape = p.shape;
+            shape.enabled = false;
+            ParticleSystem.SizeOverLifetimeModule size = p.sizeOverLifetime;
+            size.enabled = true;
+            size.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(new Keyframe(0f, 0.55f), new Keyframe(0.3f, 1f), new Keyframe(1f, 0.5f)));
+            ParticleSystem.ColorOverLifetimeModule color = p.colorOverLifetime;
+            color.enabled = true;
+            Gradient g = new Gradient();
+            g.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(new Color(1f, 0.55f, 0.35f), 1f) },
+                new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(0.8f, 0.4f), new GradientAlphaKey(0f, 1f) });
+            color.color = g;
+            ParticleSystemRenderer r = o.GetComponent<ParticleSystemRenderer>();
+            r.sharedMaterial = FireMaterial;
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            r.receiveShadows = false;
+            r.sortingFudge = -10f;
+            p.Play();
+            return p;
+        }
+
+        static readonly Color Core = new Color(0.55f, 0.65f, 1f, 1f), Flame = new Color(1f, 0.45f, 0.09f, 1f), Tip = new Color(1f, 0.20f, 0.03f, 1f), Smoke = new Color(0.16f, 0.16f, 0.17f, 1f);
+
+        /// <summary>Labareda em cada ponteira: miolo azulado, língua laranja, clarão em volta, faíscas e um pouco de fumaça.</summary>
+        void Burst(float strength)
+        {
+            Vector3 way = transform.TransformDirection(exit), drift = car.Body.linearVelocity;
+            int tongue = Mathf.RoundToInt(Mathf.Lerp(3f, 7f, strength) * Mathf.Lerp(0.6f, 1f, amount));
+            for (int k = 0; k < pipes.Length; k++)
+            {
+                Vector3 from = transform.TransformPoint(pipes[k]);
+                Flare(from + way * 0.18f, drift, 0.55f + 0.75f * strength, Flame, 0.20f, 0.09f);
+                Flare(from + way * 0.04f, drift + way * 1.5f, 0.10f + 0.08f * strength, Core, 1f, 0.07f);
+                for (int i = 0; i < tongue; i++)
+                {
+                    float t = (i + 0.5f) / tongue;
+                    Vector3 side = Random.insideUnitSphere * (0.05f * t);
+                    Flare(from + way * (0.06f + t * 0.42f * strength) + side, drift + way * (2f + 5f * t * strength) + side * 12f, Mathf.Lerp(0.20f, 0.09f, t) * (0.7f + 0.6f * strength), Color.Lerp(Flame, Tip, t), 0.85f, Random.Range(0.06f, 0.13f));
+                }
+                for (int i = 0; i < 2 && player; i++) Flare(from, drift * 0.8f + way * Random.Range(4f, 9f) + Random.insideUnitSphere * 2f, 0.03f, Flame, 1f, Random.Range(0.15f, 0.35f));
+                Puff(from + way * 0.3f, drift * 0.6f + way * 1.5f + Vector3.up * 0.8f, 0.28f + 0.2f * strength, Smoke, 0.22f, 0.7f);
+            }
+        }
+
+        void Flare(Vector3 position, Vector3 velocity, float size, Color color, float alpha, float life)
+        {
+            color.a = alpha;
+            emit.position = position;
+            emit.velocity = velocity;
+            emit.startSize = size;
+            emit.startLifetime = life;
+            emit.rotation = Random.value * 360f;
+            emit.startColor = color;
+            fire.Emit(emit, 1);
+        }
+
+        /// <summary>Atrás da tela de carregamento: desenha uma vez cada efeito, para o primeiro uso não travar a corrida.</summary>
+        public void Warm()
+        {
+            Burst(1f);
+            for (int i = 0; i < 4; i++) Puff(transform.position + Vector3.up * 0.3f, Vector3.up, 0.8f, dust, 0.4f, 1f);
+        }
+
         void OnImpact(float speed, Vector3 point)
         {
             int n = Mathf.RoundToInt(Mathf.Clamp(speed * 1.6f, 4f, 24f) * amount);
@@ -207,6 +300,10 @@ namespace RallyCar
                 if (close) Spray(i, dt);
                 muddy |= car.States[i].Grounded && car.States[i].Surface == Surface.Mud;
             }
+
+            Drivetrain engine = car.Drivetrain;
+            float pop = backfire.Step(dt, car.Spec, car.Engaged ? car.EffectiveThrottle : car.Input.Throttle, car.DisplayRpm / engine.RedlineRpm, engine.OnLimiter, engine.ShiftCount);
+            if (pop > 0f && close) { Burst(pop); sound.Pop(pop); }
 
             float target = car.EffectiveBrake > 0.05f && car.Drivetrain.Gear >= 0 ? 5f : 0.4f;
             brake = Mathf.MoveTowards(brake, target, dt * 40f);

@@ -23,6 +23,8 @@ namespace RallyCar
         public GraphicsQuality Quality;
         public Snowfall Snowfall;
         public Atmosphere Atmosphere;
+        /// <summary>Material do traçado ideal.</summary>
+        public Material LineMaterial;
 
         public RaceState State { get; private set; }
         /// <summary>0 é o jogador; 1 a 3 são os adversários.</summary>
@@ -40,7 +42,7 @@ namespace RallyCar
         /// <summary>Passeio livre: sem voltas nem posição; os adversários seguem treinando no circuito.</summary>
         public bool Free { get; private set; }
         public MapInfo Map { get { return MapInfo.All[loaded]; } }
-        public int Laps { get { return Map.Laps; } }
+        public int Laps { get { return Versus ? Map.Laps : Profile.LapsOn(Map); } }
         /// <summary>Corrida entre jogadores: sem adversários do computador e sem congelar na pausa.</summary>
         public Online Net { get; private set; }
         public bool Versus { get { return Net != null && Net.Active; } }
@@ -53,6 +55,8 @@ namespace RallyCar
         public int Shown { get; private set; }
         public float Loading { get; private set; }
         public bool WrongWay { get { return State == RaceState.Racing && !Free && PlayerProgress.WrongWaySeconds > 1.2f; } }
+        /// <summary>Preso, longe da pista, capotado ou na contramão: o painel oferece o botão de voltar.</summary>
+        public bool NeedsHelp { get; private set; }
         /// <summary>Mensagem rápida para o painel: checkpoint, volta, câmbio.</summary>
         public event Action<string> Message;
 
@@ -66,7 +70,9 @@ namespace RallyCar
         readonly CarAudio[] audios = new CarAudio[4];
         CarAudio.Bank bank;
         AudioSource voice;
-        float respawnCooldown, lastBeep, overturned;
+        RacingGuide guide;
+        float respawnCooldown, lastBeep, overturned, stuck, lost, ghost, rev;
+        bool contact, warmed;
         RaceState beforePause;
         int loaded = -1;
 
@@ -100,7 +106,9 @@ namespace RallyCar
             Net = gameObject.AddComponent<Online>();
             Net.Setup(this);
             Cars[0].Impact += PlayerHit;
-            Dress(0, Profile.Car, Profile.Look(Profile.Car));
+            Dress(0, Profile.Car, Profile.Look(Profile.Car), Profile.Parts(Profile.Car));
+            guide = gameObject.AddComponent<RacingGuide>();
+            guide.Setup(LineMaterial);
             Snowfall.Setup(CameraRig.transform);
             CameraRig.Setup(Cars[0], World);
             CameraRig.SetView(PlayerPrefs.GetInt(ViewKey, 0));
@@ -108,9 +116,10 @@ namespace RallyCar
             StartCoroutine(Enter(Profile.Map));
         }
 
-        void Dress(int i, int car, CarLook look)
+        /// <param name="parts">Peças montadas; null para o carro de fábrica.</param>
+        void Dress(int i, int car, CarLook look, CarParts parts)
         {
-            CarSpec spec = CarSpec.All[car];
+            CarSpec spec = parts != null ? parts.Apply(CarSpec.All[car]) : CarSpec.All[car];
             Cars[i].Configure(spec, look.Raise);
             effects[i].Dress(spec, look);
             audios[i].Tune(spec);
@@ -149,11 +158,21 @@ namespace RallyCar
                 effects[i].SetMap(info);
                 drivers[i] = null;
             }
+            guide.Build(World.Track);
             World.SetQuality(Quality.Tier);
             Quality.Settle();
+            warmed = false;
+            if (race)
+            {
+                work = Ready(free);
+                while (work.MoveNext()) yield return null;
+            }
+            else ToMenu();
             World.Eye.enabled = true;
-            if (race) StartRace(free); else ToMenu();
             World.ReviewAll();
+            // O que sobrou da montagem sai da memória agora, e não no meio da corrida.
+            Resources.UnloadUnusedAssets();
+            System.GC.Collect();
             yield return null;
             WebBridge.Music(Profile.MusicVolume * Profile.Volume);
             WebBridge.Ready();
@@ -164,7 +183,7 @@ namespace RallyCar
         {
             if (loaded < 0) return;
             BestLap = PlayerPrefs.GetFloat(BestLapKey + Suffix, 0f);
-            BestRace = PlayerPrefs.GetFloat(BestRaceKey + Suffix, 0f);
+            BestRace = PlayerPrefs.GetFloat(BestRaceKey + Suffix + Profile.LapSuffix(Map, Laps), 0f);
         }
 
         /// <summary>O primeiro mapa mantém as chaves da versão anterior: os recordes antigos continuam valendo.</summary>
@@ -178,23 +197,30 @@ namespace RallyCar
         }
 
         /// <summary>Aplica a personalização atual ao carro mostrado.</summary>
-        public void Refit()
+        public void Refit() { Refit(Profile.Parts(Shown)); }
+
+        /// <summary>Mostra o carro com peças que ainda podem não ser do jogador, para ver e ouvir antes de comprar.</summary>
+        public void Refit(CarParts parts)
         {
-            Dress(0, Shown, Profile.Look(Shown));
+            Dress(0, Shown, Profile.Look(Shown), parts);
             effects[0].Wash();
             PlaceOnGrid();
         }
 
+        /// <summary>Acelera o carro parado na garagem, para ouvir o motor e ver o fogo.</summary>
+        public void Rev() { rev = 1.5f; }
+
         public void PlayCoin() { voice.PlayOneShot(bank.Coin, 0.5f); }
 
         /// <summary>Sorteia carro, visual, jeito de dirigir e lugar no grid; os carros têm força parecida com a do jogador.</summary>
-        void PickRivals()
+        IEnumerator PickRivals()
         {
             // Ordem de preço também é ordem de desempenho: sorteia 3 entre os 5 carros mais próximos do jogador.
             int first = Mathf.Clamp(Profile.Car - 2, 0, CarSpec.All.Length - 5);
             int[] pool = Shuffle(5);
             float[] base3 = { 0.94f, 1.0f, 1.05f };
             int[] force = Shuffle(3);
+            float stage = Profile.Parts(Profile.Car).Stage;
             for (int i = 1; i < 4; i++)
             {
                 int car = first + pool[i];
@@ -206,7 +232,8 @@ namespace RallyCar
                 look.Step(5, Any(0, CarLook.Decals.Length));
                 look.DecalColor = (look.Paint + Any(1, CarLook.Paints.Length)) % CarLook.Paints.Length;
                 look.Number = Any(2, 100);
-                Dress(i, car, look);
+                // Peças no nível das do jogador: preparar o carro ajuda, mas a corrida continua disputada.
+                Dress(i, car, look, CarParts.Random(stage * 0.9f, new System.Random(Any(1, 1000000))));
                 int hard = (int)Profile.Level;
                 natures[i] = new Nature
                 {
@@ -218,6 +245,9 @@ namespace RallyCar
                     Reaction = UnityEngine.Random.Range(0f, 0.65f - 0.15f * hard),
                     Seed = Any(1, 1000000)
                 };
+                // Um carro por quadro, atrás da tela de carregamento.
+                Loading = i / 4f;
+                yield return null;
             }
             int[] grid = Shuffle(4);
             for (int i = 0; i < 4; i++) rows[i] = grid[i];
@@ -246,7 +276,7 @@ namespace RallyCar
             {
                 rows[i] = 3;
                 if (!Net.Present(i)) continue;
-                Dress(i, Net.Car(i), Net.Look(i));
+                Dress(i, Net.Car(i), Net.Look(i), null);
                 rows[i] = Net.Row(i);
             }
             rows[0] = Net.Slot;
@@ -274,12 +304,16 @@ namespace RallyCar
             Drift.Clear();
             Earned = 0;
             NewRecord = false;
-            respawnCooldown = overturned = 0f;
+            respawnCooldown = overturned = stuck = lost = 0f;
+            NeedsHelp = false;
         }
 
         public void ToMenu()
         {
             if (Versus) Net.Close();
+            Profile.Flush();
+            Quality.EndRace();
+            guide.Show(null, 0);
             Waiting = false;
             Free = false;
             rows[0] = 3;
@@ -297,27 +331,70 @@ namespace RallyCar
 
         public void StartRace(bool free)
         {
-            Free = free;
+            if (State == RaceState.Loading) return;
             WebBridge.EnterRace();
-            if (Shown != Profile.Car) { Shown = Profile.Car; Dress(0, Shown, Profile.Look(Shown)); }
-            if (Versus) Free = false;
-            Physics.IgnoreLayerCollision(PlayerLayer, RivalLayer, !(Versus ? Net.Contact : Profile.Contact));
+            StartCoroutine(Ready(free));
+        }
+
+        /// <summary>Monta os carros da corrida atrás da tela de carregamento e só então mostra o grid.</summary>
+        IEnumerator Ready(bool free)
+        {
+            State = RaceState.Loading;
+            Loading = 0f;
+            Time.timeScale = 1f;
+            AudioListener.pause = true;
+            Quality.EndRace();
+            guide.Show(null, 0);
+            yield return null;
+            Free = free && !Versus;
+            ReadRecords();
+            Shown = Profile.Car;
+            Dress(0, Shown, Profile.Look(Shown), Profile.Parts(Shown));
+            contact = Versus ? Net.Contact : Profile.Contact;
+            ghost = 0f;
+            Physics.IgnoreLayerCollision(PlayerLayer, RivalLayer, !contact);
             for (int i = 0; i < 4; i++) Cars[i].gameObject.SetActive(!Versus || Net.Present(i));
-            if (Versus) PickPlayers(); else PickRivals();
+            if (Versus) PickPlayers();
+            else
+            {
+                IEnumerator pick = PickRivals();
+                while (pick.MoveNext()) yield return null;
+            }
             for (int i = 1; i < 4; i++) drivers[i] = Versus ? null : new AiDriver(World.Track, natures[i]);
             drivers[0] = null;
             Waiting = Versus;
             PlaceOnGrid();
+            CameraRig.Orbit = false;
+            CameraRig.Shift = 0f;
+            if (!warmed)
+            {
+                // Desenha a pista e os efeitos uma vez agora: a placa de vídeo prepara tudo aqui, e não na primeira curva.
+                warmed = true;
+                World.Eye.enabled = true;
+                guide.Show(Player, 2);
+                CameraRig.enabled = false;
+                for (int k = 0; k < 7; k++)
+                {
+                    if (k < 2) for (int i = 0; i < 4; i++) if (Cars[i].gameObject.activeSelf) effects[i].Warm();
+                    float d = k < 2 ? RaceProgress.GridOffset - 24f : World.Track.Length * (k - 1) / 6f;
+                    RoadPath.Sample s = World.Track.At(d);
+                    World.Eye.transform.SetPositionAndRotation(s.Position + Vector3.up * 2.4f, Quaternion.LookRotation(s.Forward));
+                    World.ReviewAll();
+                    Loading = 0.75f + 0.25f * k / 7f;
+                    yield return null;
+                }
+                CameraRig.enabled = true;
+                PlaceOnGrid();
+            }
+            guide.Show(Free ? null : Player, Profile.Line);
             TouchPad.Clear();
             Time.timeScale = 1f;
             AudioListener.pause = false;
             Countdown = Free ? 0.05f : 3.6f; // o passeio começa na hora
             lastBeep = 4f;
             State = RaceState.Countdown;
-            CameraRig.Orbit = false;
-            CameraRig.Shift = 0f;
             CameraRig.Snap();
-            Quality.Settle();
+            Quality.StartRace();
             if (Versus) Net.Loaded();
         }
 
@@ -385,6 +462,7 @@ namespace RallyCar
                     AudioListener.pause = true;
                 }
                 TouchPad.Clear();
+                Profile.Flush();
             }
             else if (!paused && State == RaceState.Paused)
             {
@@ -405,6 +483,16 @@ namespace RallyCar
             Say(Manual ? "CÂMBIO MANUAL" : "CÂMBIO AUTOMÁTICO");
         }
 
+        public static readonly string[] LineNames = { "DESLIGADO", "SÓ NAS FREADAS", "COMPLETO" };
+
+        public void StepLine(int way)
+        {
+            Profile.SetLine(Profile.Line + way);
+            if (State != RaceState.Racing && State != RaceState.Countdown && State != RaceState.Paused) return;
+            guide.Show(Free ? null : Player, Profile.Line);
+            Say("TRAÇADO " + LineNames[Profile.Line]);
+        }
+
         void Say(string text) { if (Message != null) Message(text); }
 
         // Sair da aba ou bloquear o celular pausa a corrida.
@@ -415,6 +503,11 @@ namespace RallyCar
         {
             if (Screen.height > Screen.width) SetPaused(true); // celular em pé
             PlayerInput.Read(Time.unscaledDeltaTime, Player.SpeedKmh);
+            if (State == RaceState.Menu)
+            {
+                rev -= Time.deltaTime;
+                Player.Input = new DriveInput { Throttle = rev > 0.65f ? 1f : 0f };
+            }
             if (State == RaceState.Loading || State == RaceState.Menu) return;
             if (PlayerInput.Pause) SetPaused(State != RaceState.Paused);
             if (State == RaceState.Paused) return;
@@ -424,6 +517,7 @@ namespace RallyCar
                 PlayerPrefs.SetInt(ViewKey, (int)CameraRig.View);
             }
             if (PlayerInput.ToggleGearbox) ToggleGearbox();
+            if (PlayerInput.ToggleLine && !Free) StepLine(1);
             if (State == RaceState.Racing)
             {
                 if (Manual && PlayerInput.ShiftUp) Player.Drivetrain.ShiftUp();
@@ -488,9 +582,29 @@ namespace RallyCar
             if (!Free) UpdatePosition();
             if (Phase == RaceState.Racing) CountDrift(dt);
 
-            // Capotou: volta sozinho depois de 2,5 s.
-            overturned = Player.transform.up.y < 0.25f && Player.SpeedKmh < 12f ? overturned + dt : 0f;
-            if (overturned > 2.5f && Phase == RaceState.Racing) Respawn(0);
+            if (Phase == RaceState.Racing) WatchPlayer(dt);
+        }
+
+        /// <summary>Percebe quando o jogador precisa voltar à pista: oferece o botão e, se ele estiver mesmo preso, volta sozinho.</summary>
+        void WatchPlayer(float dt)
+        {
+            DriveInput n = Player.Input;
+            Drivetrain d = Player.Drivetrain;
+            // Segurar o freio parado, no manual, não é estar preso.
+            bool pushing = d.Gear != 0 && n.Handbrake < 0.5f && (n.Throttle > 0.4f || !Manual && n.Brake > 0.4f);
+            float speed = Player.SpeedKmh;
+            overturned = Player.transform.up.y < 0.35f && speed < 15f ? overturned + dt : 0f;
+            stuck = pushing && speed < 6f ? stuck + dt : Mathf.Max(0f, stuck - dt * 2f);
+            lost = !Free && Mathf.Abs(Player.RoadLateral) > 14f ? lost + dt : 0f;
+            NeedsHelp = overturned > 0.4f || stuck > 1.8f || lost > 1.5f || WrongWay;
+            if (overturned > 1.5f || stuck > 4f) Respawn(0);
+            if (ghost <= 0f) return;
+            ghost -= dt;
+            // Só volta a bater quando não há ninguém encostado.
+            if (ghost > 0f) return;
+            for (int i = 1; i < 4; i++)
+                if (Cars[i].gameObject.activeSelf && (Cars[i].Body.position - Player.Body.position).sqrMagnitude < 30f) { ghost = 0.2f; return; }
+            Physics.IgnoreLayerCollision(PlayerLayer, RivalLayer, !contact);
         }
 
         void CountDrift(float dt)
@@ -501,7 +615,7 @@ namespace RallyCar
 
         void PayDrift(int coins)
         {
-            Profile.Earn(coins);
+            Profile.Earn(coins, true);
             voice.PlayOneShot(bank.Coin, 0.35f);
             Say("DRIFT  +" + coins + " MOEDAS");
         }
@@ -576,9 +690,14 @@ namespace RallyCar
 
         void Settle()
         {
-            respawnCooldown = 1.5f;
+            respawnCooldown = 0.6f;
             Drift.Drop();
-            overturned = 0f;
+            overturned = stuck = lost = 0f;
+            NeedsHelp = false;
+            // Volta andando e, por dois segundos, atravessa os adversários em vez de bater neles.
+            Player.Roll(8f);
+            ghost = 2f;
+            Physics.IgnoreLayerCollision(PlayerLayer, RivalLayer, true);
             CameraRig.Snap();
         }
 
@@ -594,24 +713,25 @@ namespace RallyCar
             }
             if (!p.Finished)
             {
-                PlayerPrefs.Save();
                 Say((p.Lap + 1 >= Laps ? "VOLTA FINAL  " : "VOLTA  ") + FormatTime(p.LastLap));
                 return;
             }
             // O drift que ainda estava em andamento conta na chegada.
             int last = Drift.Finish();
-            if (last > 0) Profile.Earn(last);
+            if (last > 0) Profile.Earn(last, true);
             NewRecord = BestRace <= 0f || p.FinishTime < BestRace;
             if (NewRecord)
             {
                 BestRace = p.FinishTime;
-                PlayerPrefs.SetFloat(BestRaceKey + Suffix, BestRace);
+                PlayerPrefs.SetFloat(BestRaceKey + Suffix + Profile.LapSuffix(Map, Laps), BestRace);
             }
-            PlayerPrefs.Save();
             UpdatePosition();
-            Earned = Profile.Reward(Position, Map, Versus ? Difficulty.Medium : Profile.Level, NewRecord);
+            Earned = Profile.Reward(Position, Map, Versus ? Difficulty.Medium : Profile.Level, NewRecord, Laps);
             Profile.Earn(Earned);
             State = RaceState.Finished;
+            NeedsHelp = false;
+            guide.Show(null, 0);
+            Quality.EndRace();
             voice.PlayOneShot(bank.Go, 0.8f);
             CameraRig.Orbit = true;
             if (Versus) Net.Finished(p.FinishTime);

@@ -13,11 +13,14 @@ namespace RallyCar
     {
         const string CoinsKey = "rally.moedas", CarsKey = "rally.carros", MapsKey = "rally.mapas", CarKey = "rally.carro", MapKey = "rally.mapa",
                      LookKey = "rally.visual.", LevelKey = "rally.dificuldade", TouchKey = "rally.colisao", VolumeKey = "rally.volume", EngineKey = "rally.volumeMotor", MusicKey = "rally.musica",
+                     PartsKey = "rally.pecas.", LapsKey = "rally.voltas", LineKey = "rally.tracado",
                      AccountKey = "rally.conta", GuestKey = "rally.visitante", RevisionKey = "rally.revisao", PendingKey = "rally.pendente";
         const int StartCoins = 500;
 
         static readonly HashSet<string> cars = new HashSet<string>(), maps = new HashSet<string>();
         static CarLook[] looks;
+        static CarParts[] parts;
+        static bool unsaved;
 
         public static int Coins { get; private set; }
         public static int Car { get; private set; }
@@ -25,6 +28,11 @@ namespace RallyCar
         public static Difficulty Level { get; private set; }
         /// <summary>Se o carro do jogador bate nos adversários.</summary>
         public static bool Contact { get; private set; }
+        /// <summary>Voltas escolhidas; 0 usa o número do mapa.</summary>
+        public static int Laps { get; private set; }
+        public static readonly int[] LapChoices = { 0, 1, 2, 3, 5, 10 };
+        /// <summary>Traçado ideal: 0 = desligado, 1 = só nas freadas, 2 = completo.</summary>
+        public static int Line { get; private set; }
         public static float Volume { get; private set; }
         public static float EngineVolume { get; private set; }
         public static float MusicVolume { get; private set; }
@@ -39,6 +47,8 @@ namespace RallyCar
             Read(CarsKey, cars);
             Read(MapsKey, maps);
             looks = new CarLook[CarSpec.All.Length];
+            parts = new CarParts[looks.Length];
+            for (int i = 0; i < looks.Length; i++) parts[i] = CarParts.Load(PlayerPrefs.GetString(PartsKey + CarSpec.All[i].Key, ""));
             for (int i = 0; i < looks.Length; i++) looks[i] = CarLook.Load(PlayerPrefs.GetString(LookKey + CarSpec.All[i].Key, ""), CarSpec.All[i]);
             Car = CarSpec.IndexOf(PlayerPrefs.GetString(CarKey, ""));
             if (!OwnsCar(Car)) Car = 0;
@@ -47,13 +57,15 @@ namespace RallyCar
             for (int i = 0; i < MapInfo.All.Length; i++) if (MapInfo.All[i].Key == map && OwnsMap(i)) Map = i;
             Level = (Difficulty)Mathf.Clamp(PlayerPrefs.GetInt(LevelKey, 1), 0, 2);
             Contact = PlayerPrefs.GetInt(TouchKey, 1) == 1;
+            Laps = Mathf.Clamp(PlayerPrefs.GetInt(LapsKey, 0), 0, 10);
+            Line = Mathf.Clamp(PlayerPrefs.GetInt(LineKey, 2), 0, 2);
             Volume = Mathf.Clamp01(PlayerPrefs.GetFloat(VolumeKey, 0.8f));
             EngineVolume = Mathf.Clamp01(PlayerPrefs.GetFloat(EngineKey, 0.8f));
             MusicVolume = Mathf.Clamp01(PlayerPrefs.GetFloat(MusicKey, 0.45f));
             AudioListener.volume = Volume;
         }
 
-        static void Commit() { PlayerPrefs.SetInt(PendingKey, 1); PlayerPrefs.Save(); if (Changed != null) Changed(); }
+        static void Commit() { unsaved = false; PlayerPrefs.SetInt(PendingKey, 1); PlayerPrefs.Save(); if (Changed != null) Changed(); }
 
         static void Read(string key, HashSet<string> into)
         {
@@ -64,6 +76,29 @@ namespace RallyCar
         public static bool OwnsCar(int i) { return CarSpec.All[i].Price == 0 || cars.Contains(CarSpec.All[i].Key); }
         public static bool OwnsMap(int i) { return MapInfo.All[i].Price == 0 || maps.Contains(MapInfo.All[i].Key); }
         public static CarLook Look(int car) { return looks[car]; }
+        public static CarParts Parts(int car) { return parts[car]; }
+        /// <summary>Ficha do carro com as peças montadas.</summary>
+        public static CarSpec Spec(int car) { return parts[car].Apply(CarSpec.All[car]); }
+
+        /// <summary>Compra uma peça e já monta no carro.</summary>
+        public static bool BuyPart(int car, int part, int level)
+        {
+            int price = CarParts.Price(CarSpec.All[car], part, level);
+            if (!OwnsCar(car) || level <= parts[car].Owned[part] || level > CarParts.Top(part) || !CanPay(price)) return false;
+            if (!Infinite) Coins -= price;
+            PlayerPrefs.SetInt(CoinsKey, Coins);
+            parts[car].Owned[part] = level;
+            FitPart(car, part, level);
+            return true;
+        }
+
+        /// <summary>Monta um nível já comprado, ou volta para o original.</summary>
+        public static void FitPart(int car, int part, int level)
+        {
+            parts[car].Fitted[part] = Mathf.Clamp(level, 0, parts[car].Owned[part]);
+            PlayerPrefs.SetString(PartsKey + CarSpec.All[car].Key, parts[car].Save());
+            Commit();
+        }
 
         public static void SaveLook(int car)
         {
@@ -109,12 +144,16 @@ namespace RallyCar
             return true;
         }
 
-        public static void Earn(int coins)
+        public static void Earn(int coins, bool later = false)
         {
             Coins = Mathf.Min(Coins + coins, 99999999);
             PlayerPrefs.SetInt(CoinsKey, Coins);
-            Commit();
+            // Gravar no meio da corrida trava o celular por um instante: fica para a pausa ou a chegada.
+            if (later) unsaved = true; else Commit();
         }
+
+        /// <summary>Grava o que ficou para depois.</summary>
+        public static void Flush() { if (unsaved) Commit(); }
 
         // ------------------------------------------------------------ conta
         static List<string> Numbers()
@@ -124,15 +163,19 @@ namespace RallyCar
             {
                 string end = m == MapInfo.All[0] ? "" : "." + m.Key;
                 keys.Add("rally.melhorVolta" + end);
-                keys.Add("rally.melhorCorrida" + end);
+                foreach (int laps in LapChoices) if (laps != m.Laps) keys.Add("rally.melhorCorrida" + end + LapSuffix(m, laps));
             }
             return keys;
         }
 
+        /// <summary>Cada número de voltas tem o seu recorde; o do mapa mantém a chave antiga.</summary>
+        public static string LapSuffix(MapInfo map, int laps) { return laps == 0 || laps == map.Laps ? "" : ".v" + laps; }
+        public static int LapsOn(MapInfo map) { return Laps == 0 ? map.Laps : Laps; }
+
         static List<string> Texts()
         {
             List<string> keys = new List<string> { CarsKey, MapsKey, CarKey, MapKey };
-            foreach (CarSpec c in CarSpec.All) keys.Add(LookKey + c.Key);
+            foreach (CarSpec c in CarSpec.All) { keys.Add(LookKey + c.Key); keys.Add(PartsKey + c.Key); }
             return keys;
         }
 
@@ -204,15 +247,23 @@ namespace RallyCar
             Import(guest);
         }
 
-        /// <summary>Moedas de uma corrida: colocação x mapa x dificuldade, mais um bônus por recorde.</summary>
-        public static int Reward(int position, MapInfo map, Difficulty level, bool record)
+        /// <summary>Moedas de uma corrida: colocação x mapa x dificuldade x voltas, mais um bônus por recorde.</summary>
+        public static int Reward(int position, MapInfo map, Difficulty level, bool record, int laps)
         {
             int[] place = { 600, 420, 300, 200 };
             float hard = level == Difficulty.Easy ? 0.75f : level == Difficulty.Medium ? 1f : 1.4f;
-            return Mathf.RoundToInt((place[Mathf.Clamp(position, 1, 4) - 1] * hard + (record ? 100f : 0f)) * map.Reward / 10f) * 10;
+            return Mathf.RoundToInt((place[Mathf.Clamp(position, 1, 4) - 1] * hard * laps / map.Laps + (record ? 100f : 0f)) * map.Reward / 10f) * 10;
         }
 
         public static void SetLevel(Difficulty level) { Level = level; PlayerPrefs.SetInt(LevelKey, (int)level); PlayerPrefs.Save(); }
+        public static void SetLine(int line) { Line = (line + 3) % 3; PlayerPrefs.SetInt(LineKey, Line); PlayerPrefs.Save(); }
+        public static void StepLaps(int way)
+        {
+            int at = Mathf.Max(0, System.Array.IndexOf(LapChoices, Laps));
+            Laps = LapChoices[(at + way + LapChoices.Length) % LapChoices.Length];
+            PlayerPrefs.SetInt(LapsKey, Laps);
+            PlayerPrefs.Save();
+        }
         public static void SetContact(bool on) { Contact = on; PlayerPrefs.SetInt(TouchKey, on ? 1 : 0); PlayerPrefs.Save(); }
 
         /// <summary>Grava só ao soltar o controle ("save"); durante o arrasto apenas aplica.</summary>

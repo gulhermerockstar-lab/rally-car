@@ -51,6 +51,14 @@ Shader "RallyCar/Predio"
                 return saturate(d.x) * saturate(d.y);
             }
 
+            // Ruído suave para manchas de chuva e reboco.
+            half Mancha(float2 p)
+            {
+                float2 c = floor(p), f = p - c;
+                f = f * f * (3.0 - 2.0 * f);
+                return lerp(lerp(Aleatorio(c), Aleatorio(c + float2(1, 0)), f.x), lerp(Aleatorio(c + float2(0, 1)), Aleatorio(c + 1.0), f.x), f.y);
+            }
+
             half4 frag(Saida i) : SV_Target
             {
                 half3 V = normalize(_WorldSpaceCameraPos - i.positionWS), N = normalize(i.normalWS);
@@ -66,7 +74,19 @@ Shader "RallyCar/Predio"
                 half sorte = Aleatorio(celula + 3.0);
                 albedo = lerp(albedo, lerp(albedo * 1.25, half3(0.45, 0.10, 0.06) * (0.6 + sorte), terreo), moldura);
                 albedo *= 1.0 - 0.35 * laje;
-                albedo = lerp(albedo, half3(0.018, 0.024, 0.032), vidro);
+                // Parede de verdade não é lisa: escorridos embaixo das janelas, reboco manchado e base suja.
+                float2 q = float2(i.positionWS.x + i.positionWS.z, i.positionWS.y);
+                half escorre = Mancha(float2(q.x * 2.3, q.y * 0.22)), reboco = Mancha(q * 0.55) * 0.6 + Mancha(q * 3.1) * 0.4;
+                albedo *= lerp(1.0, (0.74 + 0.36 * reboco) * (0.84 + 0.22 * escorre) * (0.72 + 0.28 * saturate(i.uv.y * 1.6)), parede);
+                // Janela funda: a sombra do vão cai no alto e de um lado do vidro. Cortina em parte delas e uma travessa no meio.
+                half2 dentro = lerp((f - float2(0.5, 0.52)) / float2(0.31, 0.27), (f - float2(0.5, 0.40)) / float2(0.44, 0.36), terreo);
+                half recuo = (1.0 - smoothstep(0.62, 0.95, dentro.y)) * (0.55 + 0.45 * smoothstep(-1.0, -0.72, dentro.x));
+                half sorte2 = Aleatorio(celula + 11.0), cortina = step(0.45, sorte2) * (1.0 - terreo) * step(0.25 + 0.75 * (sorte2 - 0.45), abs(dentro.x));
+                half dobra = 0.75 + 0.25 * sin(dentro.x * 42.0);
+                half3 fundo = lerp(half3(0.018, 0.024, 0.032), half3(0.30, 0.28, 0.25) * dobra * (0.5 + 0.5 * sorte), cortina * perto) * lerp(1.0, recuo, perto);
+                half travessa = perto * vidro * (1.0 - terreo) * saturate((0.055 - min(abs(dentro.x), abs(dentro.y - 0.35))) / max(w.x * 3.2, 0.02) + 0.5);
+                albedo = lerp(albedo, lerp(fundo, half3(0.34, 0.34, 0.33), travessa), vidro);
+                vidro *= 1.0 - travessa;
 
                 InputData dados = MontarInput(i.positionWS, N, V, i.positionCS);
                 Light sol;
@@ -74,9 +94,9 @@ Shader "RallyCar/Predio"
                 half pronta = lerp(1.0, SombraPronta(i.positionWS.xz), step(0.9, N.y) * (1.0 - parede));
                 half3 cor = Iluminar(dados, MontarSuperficie(albedo, 0.0, lerp(_Liso, 0.75, vidro), i.cor.a), pronta, sol);
                 half fresnel = 0.06 + 0.94 * pow(1.0 - saturate(dot(N, V)), 5.0);
-                cor += GlossyEnvironmentReflection(reflect(-V, N), 0.08, i.cor.a) * fresnel * vidro;
+                cor += GlossyEnvironmentReflection(reflect(-V, N), 0.08, i.cor.a) * fresnel * vidro * lerp(1.0, 0.35 + 0.65 * recuo, perto);
                 // Algumas luzes já acesas no fim da tarde.
-                cor += half3(1.0, 0.62, 0.28) * vidro * step(0.80 - 0.35 * terreo, sorte) * 0.75;
+                cor += half3(1.0, 0.62, 0.28) * vidro * step(0.80 - 0.35 * terreo, sorte) * lerp(0.55, (0.35 + 0.65 * saturate(0.6 - dentro.y * 0.5)) * recuo * (1.0 - 0.5 * cortina), perto);
                 return half4(AplicarNevoa(cor, i.positionWS), 1.0);
             }
             ENDHLSL

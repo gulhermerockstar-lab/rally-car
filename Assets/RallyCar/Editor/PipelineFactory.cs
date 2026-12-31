@@ -64,6 +64,7 @@ namespace RallyCar.EditorTools
             Set(s, "m_SupportsHDR", true);
             Set(s, "m_MSAA", low ? 1 : high ? 4 : 2);
             Set(s, "m_RenderScale", low ? 0.80f : 1f);
+            Set(s, "m_UpscalingFilter", 1); // linear: a automática amplia em blocos em algumas resoluções
             // Sombra em tempo real só perto do carro: a do cenário fixo já vem calculada (World.UploadShade).
             Set(s, "m_MainLightRenderingMode", 1);
             Set(s, "m_MainLightShadowsSupported", true);

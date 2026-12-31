@@ -78,6 +78,32 @@ namespace RallyCar
             }
         }
 
+        /// <summary>Quadrilátero virado para "outward", qualquer que seja a ordem dos pontos.</summary>
+        public void Facing(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 outward, Color color)
+        {
+            if (Vector3.Dot(Vector3.Cross(b - a, c - a) + Vector3.Cross(c - a, d - a), outward) >= 0f) Quad(a, b, c, d, color); else Quad(d, c, b, a, color);
+        }
+
+        /// <summary>Elipsoide; "square" acima de 1 deixa os lados mais retos.</summary>
+        public void Ellipsoid(Vector3 center, Vector3 radii, int sides, int rings, float square, Color color)
+        {
+            for (int r = 0; r < rings; r++)
+                for (int s = 0; s < sides; s++)
+                {
+                    Vector3 a = Round(r, s, rings, sides, radii, square), b = Round(r + 1, s, rings, sides, radii, square), c = Round(r + 1, s + 1, rings, sides, radii, square), d = Round(r, s + 1, rings, sides, radii, square);
+                    Facing(center + a, center + b, center + c, center + d, a + b + c + d, color);
+                }
+        }
+
+        static Vector3 Round(int r, int s, int rings, int sides, Vector3 radii, float square)
+        {
+            float v = Mathf.PI * r / rings, u = 2f * Mathf.PI * s / sides, k = 1f / square;
+            float x = Mathf.Sin(v) * Mathf.Cos(u), y = Mathf.Cos(v), z = Mathf.Sin(v) * Mathf.Sin(u);
+            return new Vector3(Power(x, k) * radii.x, Power(y, k) * radii.y, Power(z, k) * radii.z);
+        }
+
+        static float Power(float v, float k) { return Mathf.Abs(v) < 1e-5f ? 0f : Mathf.Sign(v) * Mathf.Pow(Mathf.Abs(v), k); }
+
         /// <summary>Tubo que passa pelos pontos (gaiola de proteção, volante).</summary>
         public void Tube(IList<Vector3> path, float radius, int sides, Color color, bool closed)
         {

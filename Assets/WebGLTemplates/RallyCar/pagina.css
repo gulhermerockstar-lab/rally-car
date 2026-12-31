@@ -7,9 +7,9 @@ canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; o
 #inicio p { margin: 0; font-size: 18px; max-width: 34em; line-height: 1.4; }
 #barra { width: min(420px, 70vw); height: 8px; background: rgba(255,255,255,.25); }
 #nivel { width: 0; height: 100%; background: #f2f7ff; transition: width .2s; }
-#jogar { font: inherit; font-weight: 900; font-size: 30px; color: #fff; background: #d8301f; border: 0; border-radius: 8px; padding: 14px 54px; min-height: 60px; cursor: pointer; }
-#jogar:active { background: #b02417; }
-#jogar:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+#jogar, #recarregar { font: inherit; font-weight: 900; font-size: 30px; color: #fff; background: #d8301f; border: 0; border-radius: 8px; padding: 14px 54px; min-height: 60px; cursor: pointer; }
+#jogar:active, #recarregar:active { background: #b02417; }
+#jogar:focus-visible, #recarregar:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
 #girar { position: fixed; inset: 0; display: none; flex-direction: column; justify-content: center; align-items: center; gap: 28px; background: #0a1018; font-size: 26px; font-weight: 700; }
 #girar p { margin: 0; }
 .celular { width: 54px; height: 96px; border: 5px solid #f2f7ff; border-radius: 12px; animation: girar 2.4s ease-in-out infinite; }

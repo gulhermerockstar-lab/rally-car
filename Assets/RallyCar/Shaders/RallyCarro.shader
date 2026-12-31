@@ -1,7 +1,8 @@
 Shader "RallyCar/Carro"
 {
     // Um material para o carro inteiro: UV.x = tinta da equipe, UV.y = tipo de material
-    // (0 pintura, 1 vidro, 2 borracha, 3 metal, 4 farol, 5 freio, 6 tecido).
+    // (0 pintura, 1 vidro, 2 borracha, 3 metal, 4 farol, 5 lanterna, 6 tecido, 7 grade, 8 cabine).
+    // Vidros, colunas, vãos das portas, faróis e grade são desenhados aqui, ponto a ponto: a borda fica lisa em qualquer distância.
     Properties
     {
         _Cor ("Cor da equipe", Color) = (0.72, 0.03, 0.02, 1)
@@ -15,6 +16,11 @@ Shader "RallyCar/Carro"
         _Sujeira ("Neve grudada", Range(0, 1)) = 0.6
         _Farol ("Farol", Range(0, 8)) = 4
         _Freio ("Freio", Range(0, 8)) = 0.3
+        _Cabine0 ("Cabine embaixo: frente, tras, meia largura, altura", Vector) = (1, -2, 0.76, 0.9)
+        _Cabine1 ("Cabine em cima: frente, tras, meia largura, altura", Vector) = (0.2, -1.6, 0.57, 1.42)
+        _Colunas ("Janela de tras, coluna do meio, segunda coluna, canto", Vector) = (0.36, -0.4, -99, 0.04)
+        _Portas ("Porta: frente, coluna, fim da de tras, soleira", Vector) = (0.8, -0.4, -99, 0.34)
+        _Tampas ("Capo: frente e tras; porta-malas; meia largura", Vector) = (2, 1, -99, 0.7)
     }
     SubShader
     {
@@ -23,6 +29,7 @@ Shader "RallyCar/Carro"
         #include "RallyComum.hlsl"
         CBUFFER_START(UnityPerMaterial)
             half4 _Cor, _Cor2, _CorRoda, _CorFarol, _CorBarro;
+            float4 _Cabine0, _Cabine1, _Colunas, _Portas, _Tampas;
             half _Adesivo, _Acabamento, _Sujeira, _Farol, _Freio;
         CBUFFER_END
         TEXTURE2D(_NeveMapa); SAMPLER(sampler_NeveMapa);
@@ -42,6 +49,78 @@ Shader "RallyCar/Carro"
             if (n < 5.5) return Lado(p.z - 0.55 + 0.32 * sin(p.y * 9.0) * (0.6 + 0.4 * sin(p.y * 23.0 + 1.0)) - x * 0.35 * cima); // chamas
             float2 c = floor(float2(p.z, p.y + p.x * 0.9) / 0.17);                                   // blocos
             return step(0.60, Aleatorio(c + 7.0));
+        }
+
+        // Distância até um retângulo de cantos redondos: positiva dentro.
+        float Janela(float2 p, float2 de, float2 ate, float r)
+        {
+            float2 q = abs(p - (de + ate) * 0.5) - (ate - de) * 0.5 + r;
+            return r - length(max(q, 0.0)) - min(max(q.x, q.y), 0.0);
+        }
+
+        // Cabine: x = vidro (positivo dentro), y = moldura preta em volta e entre as janelas.
+        float2 Vidros(float3 p)
+        {
+            float t = saturate((p.y - _Cabine0.w) / (_Cabine1.w - _Cabine0.w)), x = abs(p.x);
+            float frente = lerp(_Cabine0.x, _Cabine1.x, t * (0.72 + 0.28 * t)), tras = lerp(_Cabine0.y, _Cabine1.y, t * sqrt(t)), largura = lerp(_Cabine0.z, _Cabine1.z, pow(t, 1.25));
+            float baixo = _Cabine0.w + 0.060, alto = _Cabine1.w - 0.055, r = _Colunas.w;
+            float meio = (frente + tras) * 0.5;
+            // Para-brisa e vidro de trás.
+            float2 v;
+            v.x = Janela(float2(x, p.y), float2(-1.0, baixo - (p.z > meio ? 0.03 : 0.0)), float2(largura * (p.z > meio ? 0.885 : 0.84), alto + 0.01), r);
+            v.y = v.x + 0.022;
+            if (x > largura * 0.90 && p.z < frente - 0.05 && p.z > tras + 0.05)
+            {
+                float zf = frente - 0.15, zt = tras + _Colunas.x, a = _Colunas.y;
+                float lado = max(Janela(p.zy, float2(a + 0.030, baixo), float2(zf, alto), r), Janela(p.zy, float2(zt, baixo), float2(a - 0.030, alto), r));
+                if (_Colunas.z > -50.0) lado = max(min(lado, abs(p.z - _Colunas.z) - 0.035), -1.0);
+                v = float2(lado, Janela(p.zy, float2(zt - 0.02, baixo - 0.02), float2(zf + 0.02, alto + 0.02), r + 0.02));
+            }
+            return v;
+        }
+
+        // Vãos entre as chapas: 1 em cima da linha. Longe eles somem aos poucos em vez de cintilar.
+        half Vao(float d)
+        {
+            float w = fwidth(d) + 0.0004;
+            return saturate((0.0030 - abs(d)) / w + 0.5) * saturate(0.0075 / w);
+        }
+        half Vaos(float3 p, half3 n)
+        {
+            float x = abs(p.x), inclina = (p.y - _Cabine0.w) * 0.10;
+            half lado = step(0.55, abs(n.x)), cima = step(0.60, n.y) * step(p.y, _Cabine0.w + 0.10), v = 0.0;
+            // Portas.
+            half altura = step(_Portas.w, p.y);
+            float zf = p.z - _Portas.x - inclina, zc = p.z - _Portas.y, zt = p.z - _Portas.z;
+            v = max(v, lado * altura * max(Vao(zf), Vao(zc)));
+            if (_Portas.z > -50.0) v = max(v, lado * altura * Vao(zt - 0.25 * max(0.0, p.y - _Cabine0.w + 0.25)));
+            float fim = max(_Portas.z, -50.0) > -50.0 ? zt : zc;
+            v = max(v, lado * step(0.0, fim) * step(zf, 0.0) * Vao(p.y - _Portas.w));
+            // Capô e tampa traseira.
+            float meia = _Tampas.w - 0.10 * saturate((p.z - _Tampas.y) / (_Tampas.x - _Tampas.y));
+            v = max(v, cima * step(_Tampas.y, p.z) * step(p.z, _Tampas.x) * Vao(x - meia));
+            v = max(v, step(0.2, n.y) * step(x, meia) * Vao(p.z - _Tampas.x + 0.10 * x * x));
+            v = max(v, cima * step(p.z, _Tampas.z) * Vao(x - _Tampas.w * 0.90));
+            // Emenda dos para-choques.
+            v = max(v, lado * step(_Tampas.x - 0.42, p.z) * step(p.y, _Cabine0.w - 0.20) * Vao(p.z - _Tampas.x + 0.30 - 0.35 * (p.y - 0.5)));
+            // Tampa do tanque.
+            v = max(v, step(0.55, n.x) * Vao(length(float2(p.z - _Cabine0.y - 0.32, p.y - _Cabine0.w + 0.14)) - 0.065));
+            return v;
+        }
+
+        half _ChaoBrilho;   // 0 = chão escuro, 1 = neve
+        // Reflexo com linha do horizonte nítida: o céu do cubo em cima, o chão do mapa embaixo e a mata no meio.
+        half3 Entorno(float3 r, half aspero, half ao)
+        {
+            half3 ceu = GlossyEnvironmentReflection(r, aspero, ao);
+        #if defined(RALLY_LEVE)
+            return ceu * lerp(0.35 + 0.4 * _ChaoBrilho, 1.0, saturate(r.y * 6.0 + 0.5));
+        #else
+            float a = atan2(r.x, r.z);
+            half mata = 0.045 + 0.030 * sin(a * 9.0) * sin(a * 23.0 + 1.0) + 0.018 * sin(a * 61.0), f = 0.015 + aspero * 0.5;
+            half3 chao = ceu * (0.16 + 0.55 * _ChaoBrilho) + half3(0.02, 0.018, 0.016);
+            return lerp(lerp(chao, ceu * 0.10, smoothstep(-0.02 - f, 0.0 + f, r.y)), ceu, smoothstep(mata - f, mata + f, r.y));
+        #endif
         }
         ENDHLSL
 
@@ -81,33 +160,127 @@ Shader "RallyCar/Carro"
                 half3 V = normalize(_WorldSpaceCameraPos - i.positionWS);
                 half3 N = normalize(i.normalWS);
                 half tipo = floor(i.uv.y + 0.5);
-                half3 tinta = lerp(_Cor.rgb, _Cor2.rgb, Adesivo(i.positionOS, smoothstep(0.45, 0.62, abs(i.normalOS.y)))) * 1.35;
+                half pintura = step(tipo, 0.5), vidro = step(abs(tipo - 1.0), 0.5), metal = step(abs(tipo - 3.0), 0.5), farol = step(abs(tipo - 4.0), 0.5), freio = step(abs(tipo - 5.0), 0.5), grade = step(abs(tipo - 7.0), 0.5);
+                float3 p = i.positionOS;
+                half3 tinta = lerp(_Cor.rgb, _Cor2.rgb, Adesivo(p, smoothstep(0.45, 0.62, abs(i.normalOS.y)))) * 1.25;
                 // UV.x: 0 = cor própria da peça, 1 = pintura, 2 = cor da roda.
                 half3 albedo = CorVertice(i.cor.rgb) * (i.uv.x > 1.5 ? _CorRoda.rgb : lerp(half3(1, 1, 1), tinta, i.uv.x));
-                half pintura = step(tipo, 0.5), vidro = step(abs(tipo - 1.0), 0.5), metal = step(abs(tipo - 3.0), 0.5), farol = step(abs(tipo - 4.0), 0.5), freio = step(abs(tipo - 5.0), 0.5);
+                half3 luz = half3(0, 0, 0);
+                half vao = 0.0, transparente = 0.0;
+
+                if (tipo > 7.5)
+                {
+                    // Cabine: chapa pintada com janelas recortadas.
+                    float2 v = Vidros(p);
+                    vidro = saturate(v.x / (fwidth(v.x) + 0.0005) + 0.5);
+                    half moldura = saturate(v.y / (fwidth(v.y) + 0.0005) + 0.5) * (1.0 - vidro);
+                    pintura = 1.0 - max(vidro, moldura);
+                    albedo = lerp(albedo, half3(0.012, 0.012, 0.013), moldura);
+                    transparente = vidro;
+                }
+                else if (farol + freio + grade > 0.5)
+                {
+                    float2 q = i.cor.rg;
+                    if (grade > 0.5)
+                    {
+                        // Colmeia: distância até a parede do hexágono mais próximo.
+                        float2 g = p.xy * float2(38.0, 38.0), a = float2(1.0, 1.732), h = a * 0.5;
+                        float2 c1 = frac(g / a) * a - h, c2 = frac((g - h) / a) * a - h, c = dot(c1, c1) < dot(c2, c2) ? c1 : c2;
+                        c = abs(c);
+                        float borda = 0.5 - max(dot(c, h), c.x), w = fwidth(g.x) + 0.02;
+                        half fio = lerp(0.35, 1.0 - saturate((borda - 0.07) / w + 0.5), saturate(1.2 - w * 1.2));
+                        float2 m = min(q, 1.0 - q);
+                        half aro = 1.0 - saturate((min(m.x * 6.0, m.y) - 0.07) / 0.04);
+                        albedo = lerp(half3(0.004, 0.004, 0.005), half3(0.05, 0.05, 0.055), max(fio, aro));
+                        metal = aro * 0.6;
+                    }
+                    else if (farol > 0.5 && i.uv.x > 0.5)
+                    {
+                        // Lente redonda: refletor facetado e lâmpada no centro.
+                        float2 c = q * 2.0 - 1.0;
+                        float r = length(c);
+                        half faceta = 0.5 + 0.5 * sin(atan2(c.y, c.x) * 14.0);
+                        albedo = lerp(half3(0.32, 0.33, 0.35) * (0.6 + 0.5 * faceta * step(r, 0.88)), half3(0.10, 0.10, 0.11), step(0.90, r));
+                        luz = _CorFarol.rgb * _Farol * (1.5 * exp(-r * r * 14.0) + 0.22 * (1.0 - r));
+                        metal = 0.7;
+                    }
+                    else if (farol > 0.5)
+                    {
+                        // Farol moderno: dois projetores sobre fundo escuro e uma linha de LED embaixo.
+                        float2 c = float2(q.x * 3.6, q.y);
+                        float r1 = length(c - float2(2.05, 0.54)), r2 = length(c - float2(1.20, 0.60)) * 1.18, r = min(r1, r2), w = fwidth(q.y) + 0.01;
+                        half anel = saturate((0.035 - abs(r - 0.31)) / w + 0.5), lente = saturate((0.29 - r) / w + 0.5);
+                        half led = saturate((0.050 - abs(q.y - 0.11)) / w + 0.5) * saturate((q.x - 0.06) * 14.0) * saturate((0.97 - q.x) * 20.0);
+                        albedo = lerp(half3(0.03, 0.03, 0.034) + 0.03 * step(0.5, frac(q.y * 9.0)), half3(0.45, 0.46, 0.48), anel);
+                        luz = _CorFarol.rgb * _Farol * (lente * (0.10 + 1.7 * exp(-r * r * 22.0)) + led * 0.95);
+                        metal = 0.5 * anel;
+                    }
+                    else
+                    {
+                        // Lanterna: contorno de LED aceso e miolo que acende forte ao frear; a ponta de dentro é a luz de ré.
+                        float2 m = min(q, 1.0 - q);
+                        float e = min(m.x * 3.2, m.y), w = fwidth(e) + 0.01;
+                        half linha = saturate((0.055 - abs(e - 0.17)) / w + 0.5), miolo = saturate((e - 0.30) / w + 0.5);
+                        half re = miolo * step(q.x, 0.24), barra = 0.55 + 0.45 * step(0.28, frac(q.x * 16.0));
+                        albedo = lerp(half3(0.16, 0.006, 0.006), half3(0.45, 0.45, 0.46), re);
+                        luz = half3(1.0, 0.035, 0.02) * (linha * (0.55 + _Freio * 0.55) + miolo * (1.0 - re) * barra * _Freio * 0.55);
+                    }
+                    transparente = farol + freio;
+                }
+                else if (pintura * i.uv.x > 0.5) vao = Vaos(p, i.normalOS);
+                albedo *= 1.0 - 0.93 * vao;
 
                 // Rugosidade por material: borracha e tecido foscos, pintura e vidro polidos.
                 half fosca = step(1.5, _Acabamento), metalica = step(0.5, _Acabamento) - fosca;
-                half liso = 0.18 + pintura * (0.50 - 0.32 * fosca) + vidro * 0.77 + metal * 0.48 + (farol + freio) * 0.6;
+                half liso = 0.18 + pintura * (0.42 - 0.24 * fosca) + vidro * 0.42 + metal * 0.50 + (farol + freio) * 0.45;
 
                 // Neve grudada: mais embaixo e atrás das rodas, com borda irregular.
-                half ruido = SAMPLE_TEXTURE2D(_NeveMapa, sampler_NeveMapa, i.positionOS.zy * 0.9 + i.positionOS.x * 0.3).b;
-                half baixo = saturate(1.05 - i.positionOS.y * 1.45) + saturate(-i.positionOS.z - 1.55) * 0.9;
-                half suja = smoothstep(0.42, 0.62, baixo * 0.62 + (ruido - 0.5) * 0.75) * _Sujeira * (1.0 - max(farol, vidro));
+                half ruido = SAMPLE_TEXTURE2D(_NeveMapa, sampler_NeveMapa, p.zy * 0.9 + p.x * 0.3).b;
+                half baixo = saturate(1.05 - p.y * 1.45) + saturate(-p.z - 1.55) * 0.9;
+                half suja = smoothstep(0.42, 0.62, baixo * 0.62 + (ruido - 0.5) * 0.75) * _Sujeira * (1.0 - max(max(farol, freio), vidro));
                 albedo = lerp(albedo, _CorBarro.rgb, suja * 0.85);
                 liso = lerp(liso, 0.2, suja);
+                half verniz = (max(pintura * (1.0 - fosca) * i.uv.x, 0.0) * (1.0 - suja) + max(vidro, transparente)) * (1.0 - vao);
+                verniz = saturate(verniz);
+
+                half ndv = saturate(dot(N, V)), escurece = i.cor.a * (tipo > 3.5 && tipo < 5.5 ? 1.0 : 0.55 + 0.45 * saturate(p.y * 1.6 + i.normalOS.y * 0.4));
+                float3 R = reflect(-V, N);
+            #if !defined(RALLY_LEVE)
+                // Pintura metálica: grãos que piscam conforme o ângulo, só de perto.
+                float longe = length(_WorldSpaceCameraPos - i.positionWS);
+                half grao = Aleatorio(floor((abs(i.normalOS.y) > 0.6 ? p.xz : p.zy) * 420.0));
+                albedo *= 1.0 + pintura * i.uv.x * metalica * ((grao - 0.5) * 0.9 * saturate(1.4 - longe * 0.16) + 0.35 * ndv);
+
+                if (vidro > 0.01)
+                {
+                    // Vidro com fundo: o olhar atravessa a cabine e vê os bancos contra a luz do outro lado.
+                    float3 o = TransformWorldToObject(_WorldSpaceCameraPos), d = normalize(p - o);
+                    float saida = p.y + d.y * 1.25;
+                    half claro = smoothstep(_Cabine0.w + 0.02, _Cabine0.w + 0.12, saida) * smoothstep(_Cabine1.w + 0.02, _Cabine1.w - 0.10, saida);
+                    half3 dentro = lerp(half3(0.006, 0.007, 0.008), GlossyEnvironmentReflection(TransformObjectToWorldDir(d), 0.35, 1.0) * half3(0.20, 0.23, 0.23), claro);
+                    float zb = _Colunas.y + 0.06, k = abs(d.z) > 0.15 ? (zb - p.z) / d.z : -1.0;
+                    if (k > 0.0)
+                    {
+                        float2 b = p.xy + d.xy * k;
+                        b.x = abs(b.x) - 0.35;
+                        float banco = max(Janela(b, float2(-0.21, 0.2), float2(0.21, _Cabine0.w + 0.13), 0.08), Janela(b, float2(-0.11, 0.2), float2(0.11, _Cabine0.w + 0.31), 0.06));
+                        dentro *= 1.0 - 0.9 * saturate(banco / 0.012 + 0.5);
+                    }
+                    luz += dentro * vidro * (1.0 - 0.6 * (1.0 - ndv));
+                }
+            #endif
+                albedo = lerp(albedo, half3(0.006, 0.008, 0.010), vidro);
 
                 InputData dados = MontarInput(i.positionWS, N, V, i.positionCS);
-                SurfaceData sup = MontarSuperficie(albedo, (metal * 0.85 + pintura * metalica * 0.45) * (1.0 - suja), liso, i.cor.a);
+                SurfaceData sup = MontarSuperficie(albedo, (metal * 0.85 + pintura * metalica * 0.45 * i.uv.x) * (1.0 - suja), liso, escurece);
                 Light sol;
-                half3 cor = Iluminar(dados, sup, SombraPronta(i.positionWS.xz + _NevoaSolDir.xz * 1.5), sol);
+                half3 cor = Iluminar(dados, sup, SombraPronta(i.positionWS.xz + _NevoaSolDir.xz * 1.5), sol) + luz * (0.35 + 0.65 * ndv);
 
-                // Verniz: segunda camada de reflexo, nítida, só na pintura e no vidro.
-                half fresnel = 0.04 + 0.96 * pow(1.0 - saturate(dot(N, V)), 5.0);
-                half verniz = max(pintura * (1.0 - suja) * (1.0 - fosca), vidro);
-                cor += GlossyEnvironmentReflection(reflect(-V, N), 0.06, i.cor.a) * fresnel * verniz;
-
-                cor += albedo * _CorFarol.rgb * farol * _Farol * (0.35 + 0.65 * saturate(dot(N, V))) + albedo * freio * _Freio;
+                // Verniz: segunda camada de reflexo, nítida, só na pintura, no vidro e nas lentes; e o brilho do sol nela.
+                half fresnel = 0.045 + 0.955 * pow(1.0 - ndv, 5.0);
+                half3 H = normalize(V + sol.direction);
+                half brilho = pow(saturate(dot(N, H)), 600.0) * 3.0 + pow(saturate(dot(N, H)), 140.0) * 0.45;
+                cor = cor * (1.0 - fresnel * verniz * 0.8) + (Entorno(R, 0.03, escurece) * fresnel * 1.15 + sol.color * sol.shadowAttenuation * brilho * (0.3 + 0.7 * saturate(dot(N, sol.direction) * 4.0)) * 0.35) * verniz;
                 return half4(AplicarNevoa(cor, i.positionWS), 1.0);
             }
             ENDHLSL

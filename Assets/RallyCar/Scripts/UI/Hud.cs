@@ -21,6 +21,7 @@ namespace RallyCar
         static readonly Vector2 TopLeft = new Vector2(0f, 1f), Top = new Vector2(0.5f, 1f), TopRight = Vector2.one, Bottom = new Vector2(0.5f, 0f);
         static readonly Vector2 BottomLeft = Vector2.zero, BottomRight = new Vector2(1f, 0f), Center = new Vector2(0.5f, 0.5f), Left = new Vector2(0f, 0.5f);
         const float TopRpm = 9000f;
+        GameObject help;
 
         UiKit ui;
         Menus menus;
@@ -118,6 +119,11 @@ namespace RallyCar
             message = ui.Label(UiKit.Rect("Mensagem", centerText, Center, 0f, 245f, 1200f, 90f), "", 74, UiKit.Paper, TextAnchor.MiddleCenter, true);
             warning = ui.Label(UiKit.Rect("Contramao", centerText, Center, 0f, 150f, 1200f, 90f), "CONTRAMÃO", 74, UiKit.Red, TextAnchor.MiddleCenter, true);
             UiKit.Shade(big); UiKit.Shade(message); UiKit.Shade(warning);
+            // Aparece só quando o carro está preso, longe da pista, capotado ou na contramão.
+            RectTransform back = UiKit.Rect("Voltar", panel, Bottom, 0f, 226f, 520f, 120f);
+            ui.Button(back, "VOLTAR À PISTA", 54, UiKit.Red, UiKit.Paper, delegate { TouchPad.Respawn = true; });
+            help = back.gameObject;
+            help.SetActive(false);
 
             RectTransform d = UiKit.Rect("Drift", panel, Top, 0f, -178f, 520f, 150f);
             d.gameObject.AddComponent<Canvas>();
@@ -335,6 +341,8 @@ namespace RallyCar
             if (Race.Waiting) { if (message.text != WaitText) message.text = WaitText; messageTime = 0.2f; }
             bool talk = messageTime > 0f && (Race.State == RaceState.Racing || Race.Waiting);
             if (message.enabled != talk) message.enabled = talk;
+            bool lost = Race.NeedsHelp && Race.State == RaceState.Racing;
+            if (help.activeSelf != lost) help.SetActive(lost);
             if (warning.enabled != Race.WrongWay) warning.enabled = Race.WrongWay;
 
             if (Time.unscaledTime < nextMeter) return;

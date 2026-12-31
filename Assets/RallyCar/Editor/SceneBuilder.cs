@@ -98,6 +98,8 @@ namespace RallyCar.EditorTools
                 Material track = AssetFactory.Material("Rastro", "Rastro", delegate (Material m) { m.SetTexture("_RastroMapa", tread); });
                 Material contact = AssetFactory.Material("SombraDeContato", "SombraContato", delegate { });
                 Material cone = AssetFactory.Material("Facho", "Feixe", delegate (Material m) { m.SetTexture("_NeveMapa", snow); m.SetFloat("_Forca", 0.55f); });
+                Material fire = AssetFactory.Material("Fogo", "Fogo", delegate (Material m) { m.SetTexture("_BaseMap", puff); });
+                Material line = AssetFactory.Material("Tracado", "Tracado", delegate { });
                 Material paint = AssetFactory.Material("Carro", "Carro", delegate (Material m) { m.SetTexture("_NeveMapa", snow); });
                 // Dentro da cabine não gruda neve.
                 Material inside = AssetFactory.Material("Cabine", "Carro", delegate (Material m) { m.SetTexture("_NeveMapa", snow); m.SetFloat("_Sujeira", 0f); });
@@ -109,7 +111,7 @@ namespace RallyCar.EditorTools
                 slippery.bounciness = 0.08f;
                 slippery.frictionCombine = PhysicsMaterialCombine.Minimum;
                 slippery = AssetFactory.Save(slippery, AssetFactory.Folder + "/Escorregadio.asset");
-                CarController car = CarPrefab(paint, inside, contact, cone, particle, track, slippery);
+                CarController car = CarPrefab(paint, inside, contact, cone, particle, track, fire, slippery);
 
                 Step("Cena", 0.88f);
                 Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
@@ -185,6 +187,7 @@ namespace RallyCar.EditorTools
                 race.Quality = quality;
                 race.Snowfall = snowfall;
                 race.Atmosphere = air;
+                race.LineMaterial = line;
                 Hud hud = game.AddComponent<Hud>();
                 hud.Race = race;
                 hud.PlayerInput = input;
@@ -226,7 +229,7 @@ namespace RallyCar.EditorTools
         /// Esqueleto que serve para todos os carros: física, luzes e peças vazias. As malhas são geradas no jogo
         /// (CarModels), então os 8 carros não ocupam espaço no download.
         /// </summary>
-        static CarController CarPrefab(Material paint, Material inside, Material contact, Material cone, Material particle, Material track, PhysicsMaterial slippery)
+        static CarController CarPrefab(Material paint, Material inside, Material contact, Material cone, Material particle, Material track, Material fire, PhysicsMaterial slippery)
         {
             GameObject root = new GameObject("CarroRally");
             try
@@ -306,6 +309,7 @@ namespace RallyCar.EditorTools
                 effects.HeadLight = light;
                 effects.SnowParticle = particle;
                 effects.TrackMaterial = track;
+                effects.FireMaterial = fire;
                 return PrefabUtility.SaveAsPrefabAsset(root, PrefabPath).GetComponent<CarController>();
             }
             finally { UnityEngine.Object.DestroyImmediate(root); }
