@@ -476,7 +476,7 @@ namespace RallyCar
             for (int i = 0; i < 4; i++)
             {
                 // Lugar vazio da sala não aparece no mapa.
-                bool there = Race.Cars[i].gameObject.activeSelf;
+                bool there = race.Cars[i].gameObject.activeSelf;
                 if (dots[i].gameObject.activeSelf != there) dots[i].gameObject.SetActive(there);
                 if (!there) continue;
                 Vector3 p = race.Cars[i].transform.position;
