@@ -475,6 +475,10 @@ namespace RallyCar
             if (texture == null || race.Cars == null) return;
             for (int i = 0; i < 4; i++)
             {
+                // Lugar vazio da sala não aparece no mapa.
+                bool there = Race.Cars[i].gameObject.activeSelf;
+                if (dots[i].gameObject.activeSelf != there) dots[i].gameObject.SetActive(there);
+                if (!there) continue;
                 Vector3 p = race.Cars[i].transform.position;
                 Vector2 at = new Vector2(Mathf.Clamp01((p.x - area.x) / area.width), Mathf.Clamp01((p.z - area.y) / area.height));
                 // Movimento menor que um pixel não refaz a interface.
