@@ -45,7 +45,9 @@ O arquivo `.github/workflows/web.yml` gera e publica o jogo nos servidores do Gi
    - `UNITY_PASSWORD`: senha da conta Unity
 3. Em **Settings > Pages**, escolha **Source: GitHub Actions**. Em repositório privado o Pages exige plano pago.
 4. Vá em **Actions > Versão Web > Run workflow**. O botão só aparece quando o arquivo está no branch principal.
-5. No fim, o endereço do jogo aparece na própria execução. Também dá para baixar `rally-car-web` e enviar ao itch.io.
+5. No fim, o endereço do jogo aparece na própria execução. Também dá para baixar `rally-car-web-…` e enviar ao itch.io.
+
+Quando o jogo não mudou desde um build já feito, a Unity nem abre: o fluxo reaproveita esse build, troca só os arquivos da página (`js`, `css`, músicas, `servidor.js`) e publica em cerca de um minuto. Para obrigar a gerar de novo, marque **Gerar de novo com a Unity**.
 
 Os segredos são usados pela ação de terceiros [GameCI](https://game.ci), que é quem abre a Unity no servidor. Se não quiser entregar sua senha a ela, gere no computador e use o itch.io.
 

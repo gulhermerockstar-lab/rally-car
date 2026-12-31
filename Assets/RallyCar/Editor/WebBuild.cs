@@ -38,7 +38,7 @@ namespace RallyCar.EditorTools
         }
 
         /// <summary>
-        /// Código otimizado para velocidade com LTO. A opção fica no módulo Web e não é gravada no projeto; por reflexão,
+        /// Código otimizado para velocidade, sem LTO: a ligação com LTO leva 8 minutos a mais. A opção fica no módulo Web e não é gravada no projeto; por reflexão,
         /// o projeto também compila em um Editor sem esse módulo.
         /// </summary>
         static void FastCode()
@@ -46,7 +46,7 @@ namespace RallyCar.EditorTools
             Type t = Type.GetType("UnityEditor.WebGL.UserBuildSettings, UnityEditor.WebGL.Extensions");
             System.Reflection.PropertyInfo p = t == null ? null : t.GetProperty("codeOptimization");
             if (p == null) { Debug.LogWarning("Rally Car: não achei a opção de otimização do código Web; o build segue com a padrão."); return; }
-            p.SetValue(null, Enum.Parse(p.PropertyType, "RuntimeSpeedLTO"));
+            p.SetValue(null, Enum.Parse(p.PropertyType, "RuntimeSpeed"));
             Debug.Log("Rally Car: otimização do código Web = " + p.GetValue(null));
         }
 
@@ -62,7 +62,8 @@ namespace RallyCar.EditorTools
             o.locationPathName = folder;
             o.target = BuildTarget.WebGL;
             o.targetGroup = BuildTargetGroup.WebGL;
-            o.options = BuildOptions.CleanBuildCache;
+            // Sem CleanBuildCache: o que não mudou desde o último build não é compilado de novo.
+            o.options = BuildOptions.None;
             BuildSummary s = BuildPipeline.BuildPlayer(o).summary;
             if (s.result != BuildResult.Succeeded)
             {
