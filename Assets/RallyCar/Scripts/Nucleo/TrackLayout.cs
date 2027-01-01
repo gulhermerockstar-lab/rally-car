@@ -21,6 +21,8 @@ namespace RallyCar
         public readonly float[] Checkpoints; // distâncias a partir do pórtico; o último é a própria chegada
         public readonly float LakeLevel = float.MinValue, SeaLevel = float.MinValue;
         public readonly SideRoad[] Extra;
+        /// <summary>Distância até a estrada mais próxima, qualquer que seja.</summary>
+        readonly RoadField field;
         public readonly float CityLevel;
         /// <summary>Regiões do mundo aberto; nulo nos outros mapas.</summary>
         public readonly Biomes Biomes;
@@ -83,9 +85,16 @@ namespace RallyCar
                 for (int i = 0; i < count; i++)
                     if (Coast(Samples[i].Position.x, Samples[i].Position.z) < 160f) SeaLevel = Mathf.Min(SeaLevel, Samples[i].Position.y - 2.2f);
             }
+            ponds = map.Ponds.Length;
             Extra = new SideRoad[map.Extra.Length];
             for (int i = 0; i < Extra.Length; i++) Extra[i] = new SideRoad(this, map.Extra[i], i);
+            field = new RoadField(map, this, Extra);
         }
+
+        /// <summary>Metros até o meio da estrada mais próxima, com erro de poucos metros: barato, para quem só quer saber se está longe.</summary>
+        public float RoadDistance(float x, float z) { return field.At(x, z); }
+        /// <summary>A partir daqui nenhuma estrada influencia o terreno.</summary>
+        public const float Wild = 215f;
 
         // ------------------------------------------------------------ cidade
         public bool HasCity { get { return Map.CityBlocks > 0; } }
@@ -137,8 +146,39 @@ namespace RallyCar
         {
             float o = Map.Offset;
             if (Biomes != null)
-                return Biomes.Get(Biomes.Field.Hills, x, z) * Noise.Smooth(x / Map.HillsScale + 3.7f + o, z / Map.HillsScale + 1.3f) + Biomes.Get(Biomes.Field.Bumps, x, z) * Noise.Smooth(x / 75f + o, z / 75f);
+                return Massif(x, z) + Biomes.Get(Biomes.Field.Hills, x, z) * Noise.Smooth(x / Map.HillsScale + 3.7f + o, z / Map.HillsScale + 1.3f) + Biomes.Get(Biomes.Field.Bumps, x, z) * Noise.Smooth(x / 75f + o, z / 75f);
             return Map.Hills * Noise.Smooth(x / Map.HillsScale + 3.7f + o, z / Map.HillsScale + 1.3f) + Map.Bumps * Noise.Smooth(x / 75f + o, z / 75f);
+        }
+
+        /// <summary>Maciços que as estradas sobem, com o alto redondo.</summary>
+        float Massif(float x, float z)
+        {
+            float h = 0f;
+            for (int i = 0; i < Map.Massifs.Length; i++)
+            {
+                Vector4 m = Map.Massifs[i];
+                float dx = x - m.x, dz = z - m.y, sq = dx * dx + dz * dz;
+                if (sq < m.z * m.z) h += m.w * (1f - Noise.SmoothStep(0.06f, 1f, Mathf.Sqrt(sq) / m.z));
+            }
+            return h;
+        }
+
+        /// <summary>
+        /// Serras longe das estradas: crescem aos poucos para os lados do vale por onde a estrada passa. Somem perto da cidade,
+        /// do mar e dos lagos, e fecham as bordas do mapa.
+        /// </summary>
+        float Ranges(float x, float z, float away, float city)
+        {
+            float range = Biomes != null ? Biomes.Get(Biomes.Field.Range, x, z) : Map.Range;
+            float rise = Noise.SmoothStep(95f, 430f, away);
+            if (HasCity) rise *= Noise.SmoothStep(60f, 420f, city);
+            if (rise <= 0f || range < 0.5f) return 0f;
+            float rim = 1f - Noise.SmoothStep(20f, 210f, Mathf.Min(Map.HalfX - Mathf.Abs(x - Map.Center.x), Map.HalfZ - Mathf.Abs(z - Map.Center.y)));
+            if (Map.Sea) { float shore = Noise.SmoothStep(70f, 420f, Coast(x, z)); rise *= shore; rim *= shore; }
+            if (rise <= 0f) return 0f;
+            if (Map.Lake) rise *= Noise.SmoothStep(1.5f, 3.4f, LakeDistance(x, z));
+            float scale = Map.Explore ? 620f : 480f;
+            return range * rise * (Relief.Eroded(x / scale + Map.Offset * 0.37f, z / scale + 5.3f) + 0.45f * rim);
         }
 
         /// <summary>Distância até a linha da água: positiva em terra, negativa no mar.</summary>
@@ -191,41 +231,59 @@ namespace RallyCar
         public float Natural(float x, float z)
         {
             float h = Base(x, z), city = CityBlend(x, z);
-            return city > 0f ? h + (CityLevel - h) * city : h;
+            if (city > 0f) h += (CityLevel - h) * city;
+            // Em volta dos outros lagos o terreno desce até a margem, que fica no nível do primeiro.
+            if (ponds > 0) h += (LakeLevel + 2.2f + 0.10f * (h - LakeLevel) - h) * (1f - Noise.SmoothStep(1.5f, 3.6f, PondDistance(x, z)));
+            return h;
+        }
+
+        // Só valem depois que o nível do lago foi decidido.
+        int ponds;
+
+        /// <summary>Metros até a estrada extra mais próxima, contando só até 40.</summary>
+        float Aside(float x, float z)
+        {
+            float best = 40f, d, l, h;
+            for (int i = 0; i < Extra.Length; i++)
+            {
+                if (!Extra[i].Near(x, z, best)) continue;
+                Extra[i].Project(x, z, out d, out l, out h);
+                best = Mathf.Min(best, Mathf.Abs(l));
+            }
+            return best;
         }
 
         /// <summary>Altura do terreno fora da estrada. Perto dela o terreno afunda, porque a malha da estrada cobre o vão.</summary>
         public float TerrainHeight(float x, float z, out float lateral)
         {
-            float distance, road;
-            Project(x, z, out distance, out lateral, out road);
+            float distance, road = 0f, away = field.At(x, z);
+            // Longe de tudo nenhuma estrada entra na conta: é a maior parte do mapa.
+            bool wild = away > Wild;
+            if (wild) lateral = RoadField.Far; else Project(x, z, out distance, out lateral, out road);
             // Dentro da cidade o chão é a malha das ruas e calçadas; o terreno fica escondido embaixo.
             float city = CityDistance(x, z);
             if (city < 3f) return CityLevel - 0.9f * (1f - Noise.SmoothStep(-6f, 3f, city)) - (city < 0f ? 0f : 0.05f);
             float d = Mathf.Abs(lateral), edge = Biomes != null ? Biomes.Get(Biomes.Field.Edge, x, z) : Map.Edge, verge = Biomes != null ? Biomes.Get(Biomes.Field.Verge, x, z) : Map.Verge;
             float natural = Natural(x, z)
-                + Noise.SmoothStep(60f, 190f, d) * (edge + edge * 0.8333f * Noise.Smooth(x / 90f + 9f, z / 90f)) * (HasCity ? Noise.SmoothStep(10f, 160f, city) : 1f)
-                + 0.35f * Noise.Smooth(x / 17f, z / 17f) + (Map.Mesa > 0f || Biomes != null ? Mesa(x, z) * Noise.SmoothStep(15f, 32f, d) : 0f);
+                + Noise.SmoothStep(60f, 190f, Mathf.Min(d, away)) * (edge + edge * 0.8333f * Noise.Smooth(x / 90f + 9f, z / 90f)) * (HasCity ? Noise.SmoothStep(10f, 160f, city) : 1f)
+                + 0.35f * Noise.Smooth(x / 17f, z / 17f) + (Map.Mesa > 0f || Biomes != null ? Mesa(x, z) * Noise.SmoothStep(15f, 32f, d) * (wild ? 1f : Noise.SmoothStep(15f, 40f, Aside(x, z))) : 0f)
+                + Ranges(x, z, away, city);
             float shoulder = road + 0.35f * Mathf.Min(1f, Map.Berm * 1.6f) + 0.3f * Noise.Smooth(x / 9f, z / 9f) * Mathf.Min(1f, Map.Berm * 1.6f) - (Map.Explore ? 0.10f : Map.Berm < 0.2f ? 0.25f : 0f);
             float h = shoulder + (natural - shoulder) * Noise.SmoothStep(14f, verge, d);
 
             float sink = 0f, free = 1f;
-            for (int i = 0; i < Extra.Length; i++)
+            for (int i = 0; i < Extra.Length && !wild; i++)
             {
                 float d2, l2, r2;
                 if (!Extra[i].Near(x, z, 62f)) continue;
                 Extra[i].Project(x, z, out d2, out l2, out r2);
                 l2 = Mathf.Abs(l2);
                 if (l2 > 62f) continue;
-                float keep = Noise.SmoothStep(9f, 34f, d) * free;
+                float keep = Noise.SmoothStep(9f, 24f, d) * free;
                 h += (r2 - 0.25f - h) * (1f - Noise.SmoothStep(13f, 62f, l2)) * keep;
-                if (Map.Explore)
-                {
-                    // Quem veio antes manda no cruzamento, e o chão afunda embaixo de todas.
-                    free *= Noise.SmoothStep(9f, 34f, l2);
-                    sink = Mathf.Max(sink, 1f - Noise.SmoothStep(7f, 11.5f, l2));
-                }
-                else h -= 1.5f * (1f - Noise.SmoothStep(7f, 11.5f, l2)) * keep;
+                // Quem veio antes manda no cruzamento, e o chão afunda embaixo de todas.
+                free *= Noise.SmoothStep(9f, 24f, l2);
+                sink = Mathf.Max(sink, 1f - Noise.SmoothStep(7f, 11.5f, l2));
             }
             if (Map.Lake)
             {
@@ -254,7 +312,21 @@ namespace RallyCar
         {
             float dx = (x - Map.LakeCenter.x) / Map.LakeRadius.x, dz = (z - Map.LakeCenter.y) / Map.LakeRadius.y;
             float r = Mathf.Sqrt(dx * dx + dz * dz);
+            if (ponds > 0) r = Mathf.Min(r, PondDistance(x, z));
             return r * (1f + 0.13f * Noise.Smooth(x / 24f + 40f, z / 24f));
+        }
+
+        /// <summary>O mesmo para os outros lagos, sem o recorte miúdo da margem.</summary>
+        float PondDistance(float x, float z)
+        {
+            float best = 9999f;
+            for (int i = 0; i < ponds; i++)
+            {
+                Vector4 p = Map.Ponds[i];
+                float dx = (x - p.x) / p.z, dz = (z - p.y) / p.w;
+                best = Mathf.Min(best, dx * dx + dz * dz);
+            }
+            return Mathf.Sqrt(best);
         }
 
         // ------------------------------------------------------------ pisos
@@ -331,6 +403,61 @@ namespace RallyCar
             return crown + Map.Berm * Noise.SmoothStep(6f, 8.3f, d) - (1.98f + Map.Berm) * Noise.SmoothStep(9.1f, RoadMeshHalfWidth, d);
         }
 
+        /// <summary>
+        /// Quanto do barranco da beira fica em um ponto de uma estrada: some onde outra estrada chega, senão a entrada teria um muro
+        /// de neve ou terra no meio.
+        /// </summary>
+        public float Bank(RoadPath path, float x, float z)
+        {
+            float keep = 1f, d, l, h;
+            if (path != this && Near(x, z, 20f)) { Project(x, z, out d, out l, out h); keep = Noise.SmoothStep(10f, 18f, Mathf.Abs(l)); }
+            for (int i = 0; i < Extra.Length && keep > 0f; i++)
+            {
+                if (Extra[i] == path || !Extra[i].Near(x, z, 16f)) continue;
+                Extra[i].Project(x, z, out d, out l, out h);
+                keep = Mathf.Min(keep, Noise.SmoothStep(7.5f, 15f, Mathf.Abs(l)));
+            }
+            return keep;
+        }
+
+        /// <summary>
+        /// Altura de uma estrada extra em um ponto qualquer da largura dela. Cada estrada é plana de lado a lado, e a que ela encontra
+        /// pode estar em ladeira: sem este ajuste uma beira sairia por cima do asfalto da outra, em degrau. Perto do eixo vale só a
+        /// altura da estrada que manda (a principal, e depois as que vieram antes); daí para fora volta aos poucos a da própria extra.
+        /// </summary>
+        public float Fit(RoadPath path, float x, float z, float y)
+        {
+            float d, l, h;
+            if (path == this) return y;
+            for (int i = 0; i < Extra.Length && Extra[i] != path; i++)
+            {
+                if (!Extra[i].Near(x, z, 24f)) continue;
+                Extra[i].Project(x, z, out d, out l, out h);
+                l = Mathf.Abs(l);
+                if (l < 24f) y += (Fit(Extra[i], x, z, h) - 0.012f * Mathf.Min(l, RoadHalfWidth) - 0.05f - y) * (1f - Noise.SmoothStep(8f, 24f, l));
+            }
+            if (!Near(x, z, 24f)) return y;
+            Project(x, z, out d, out l, out h);
+            l = Mathf.Abs(l);
+            return l < 24f ? y + (h - 0.012f * Mathf.Min(l, RoadHalfWidth) - 0.09f - y) * (1f - Noise.SmoothStep(9f, 24f, l)) : y;
+        }
+
+        /// <summary>Altura da superfície de uma estrada em um ponto dela: a malha e quem pergunta pela altura do chão usam a mesma conta.</summary>
+        /// <param name="road">Altura do eixo da estrada ali.</param>
+        /// <param name="lump">Irregularidade do barranco, só na malha.</param>
+        public float RoadSurface(RoadPath path, float x, float z, float lateral, float road, float lump = 0f)
+        {
+            float rise = RoadProfile(lateral) + lump, d = Mathf.Abs(lateral);
+            if (Extra.Length == 0) return road + rise;
+            if (d > 6f)
+            {
+                float keep = Bank(path, x, z), flat = -0.012f * RoadHalfWidth;
+                // A beira desce um pouco até encontrar a outra estrada, que fica alguns centímetros abaixo.
+                if (keep < 1f) rise = Mathf.Min(rise, flat - 0.09f * (1f - keep) * Noise.SmoothStep(6f, 9f, d) + Mathf.Max(0f, rise - flat) * keep);
+            }
+            return Fit(path, x, z, road) + rise;
+        }
+
         static Vector2 CatmullRom(Vector2 a, Vector2 b, Vector2 c, Vector2 d, float t)
         {
             return 0.5f * (2f * b + (c - a) * t + (2f * a - 5f * b + 4f * c - d) * (t * t) + (3f * b - a - 3f * c + d) * (t * t * t));
@@ -349,29 +476,82 @@ namespace RallyCar
         {
             Surface = plan.Surface;
             Look = plan.Look == null ? null : MapInfo.Of(plan.Look);
-            Resample(Fillet(plan.Points, plan.Radii, false), false);
+            Vector2[] points = plan.Points;
+            if (plan.Snap)
+            {
+                points = (Vector2[])points.Clone();
+                points[0] = Meet(main, points[0], before);
+                points[points.Length - 1] = Meet(main, points[points.Length - 1], before);
+            }
+            Resample(Fillet(points, plan.Radii, false), false);
             for (int i = 0; i < Samples.Length; i++) Samples[i].Position.y = main.Natural(Samples[i].Position.x, Samples[i].Position.z);
             SmoothHeights(main.Map.RoadSmooth, 2);
+            // Nas estradas novas o encontro de alturas é mais comprido: ladeira suave em vez de degrau.
+            float meet = plan.Snap ? 130f : 70f, join = plan.Snap ? 120f : 45f;
             for (int i = 0; i < Samples.Length; i++)
             {
                 float d, l, h;
                 Vector3 p = Samples[i].Position;
                 main.Project(p.x, p.z, out d, out l, out h);
                 l = Mathf.Abs(l);
-                p.y = h - 0.09f * (1f - Noise.SmoothStep(5f, 14f, l)) + (p.y - h) * Noise.SmoothStep(8f, 70f, l);
+                float own = plan.Snap ? Noise.SmoothStep(8f, 45f, l) : 1f; // colada na principal, só ela manda
+                p.y = h - 0.09f * (1f - Noise.SmoothStep(5f, 14f, l)) + (p.y - h) * Noise.SmoothStep(8f, meet, l);
                 float city = main.CityDistance(p.x, p.z);
                 p.y = main.CityLevel + (p.y - main.CityLevel) * Noise.SmoothStep(2f, 60f, city);
-                for (int k = 0; k < before && main.Biomes != null; k++)
+                for (int k = 0; k < before; k++)
                 {
-                    if (!main.Extra[k].Near(p.x, p.z, 45f)) continue;
+                    if (!main.Extra[k].Near(p.x, p.z, join)) continue;
                     main.Extra[k].Project(p.x, p.z, out d, out l, out h);
                     l = Mathf.Abs(l);
-                    if (l < 45f) p.y = h - 0.05f * (1f - Noise.SmoothStep(5f, 14f, l)) + (p.y - h) * Noise.SmoothStep(7f, 45f, l);
+                    if (l < join) p.y += (h - 0.05f * (1f - Noise.SmoothStep(5f, 14f, l)) - p.y) * (1f - Noise.SmoothStep(7f, join, l)) * own;
                 }
                 if (main.Biomes != null && main.Map.Lake && main.LakeDistance(p.x, p.z) < 2.2f) p.y = Mathf.Max(p.y, main.LakeLevel + 1.5f);
                 Samples[i].Position.y = p.y;
             }
+            if (plan.Snap || main.Map.Explore) Level(plan.Surface == Surface.Asphalt ? 0.11f : 0.15f);
             Orient();
+        }
+
+        /// <summary>
+        /// Limita a rampa, a partir das pontas, que não saem do lugar; depois arredonda as quebras. O terreno acompanha a estrada,
+        /// então o que era um degrau vira um corte ou um aterro comprido.
+        /// </summary>
+        void Level(float grade)
+        {
+            int n = Samples.Length, fix = Mathf.Min(8, n / 4);
+            float most = grade * Step;
+            float[] h = new float[n];
+            for (int i = fix; i < n - fix; i++) Samples[i].Position.y = Mathf.Clamp(Samples[i].Position.y, Samples[i - 1].Position.y - most, Samples[i - 1].Position.y + most);
+            for (int i = n - 1 - fix; i >= fix; i--) Samples[i].Position.y = Mathf.Clamp(Samples[i].Position.y, Samples[i + 1].Position.y - most, Samples[i + 1].Position.y + most);
+            for (int pass = 0; pass < 2; pass++)
+            {
+                for (int i = 0; i < n; i++)
+                {
+                    int reach = Mathf.Clamp(Mathf.Min(i, n - 1 - i) - 5, 0, 14);
+                    float sum = 0f;
+                    for (int k = -reach; k <= reach; k++) sum += Samples[i + k].Position.y;
+                    h[i] = sum / (reach * 2 + 1);
+                }
+                for (int i = 0; i < n; i++) Samples[i].Position.y = h[i];
+            }
+        }
+
+        /// <summary>Ponto de outra estrada que fica perto da ponta desta; longe de todas, ela termina onde foi pedido.</summary>
+        static Vector2 Meet(TrackLayout main, Vector2 p, int before)
+        {
+            float best = 45f, d, l, h;
+            Vector2 at = p;
+            for (int k = -1; k < before; k++)
+            {
+                RoadPath path = k < 0 ? (RoadPath)main : main.Extra[k];
+                if (!path.Near(p.x, p.y, best)) continue;
+                path.Project(p.x, p.y, out d, out l, out h);
+                if (Mathf.Abs(l) >= best) continue;
+                best = Mathf.Abs(l);
+                Vector3 q = path.At(d).Position;
+                at = new Vector2(q.x, q.z);
+            }
+            return at;
         }
     }
 }

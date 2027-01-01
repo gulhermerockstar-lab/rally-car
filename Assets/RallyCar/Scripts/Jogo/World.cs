@@ -9,7 +9,7 @@ namespace RallyCar
     /// Constrói o cenário por código e decide, a cada quadro, o que precisa existir e o que precisa ser desenhado:
     /// ladrilhos perto do jogador completos e longe simplificados (LOD), o que está atrás de morro ou prédio escondido
     /// (occlusion culling), árvores desenhadas em lote (GPU instancing) e, no mundo aberto, ladrilhos carregados
-    /// conforme o carro anda, reaproveitando objetos e malhas (streaming com pooling).
+    /// e pedaços de estrada carregados conforme o carro anda, reaproveitando objetos e malhas (streaming com pooling).
     /// </summary>
     [ExecuteAlways, DefaultExecutionOrder(50)] // depois da câmera
     public class World : MonoBehaviour
@@ -68,9 +68,21 @@ namespace RallyCar
             public bool[] Down;
             public CapsuleCollider[] Stems;
             public Bounds Box;
-            /// <summary>Etapas prontas, de 0 a 4: relevo, chão sólido, pedras e troncos.</summary>
+            /// <summary>Etapas prontas, de 0 a 4: estradas, relevo, chão sólido, pedras e troncos.</summary>
             public int Stage;
+            /// <summary>Pedaços de estrada que passam por aqui, e quantos deles já estão de pé por causa deste ladrilho.</summary>
+            public readonly List<Stretch> Roads = new List<Stretch>();
+            public int Laid;
+            public bool Empty { get { return Stage == 0 && Laid == 0; } }
             public bool Loaded { get { return Stage == 4; } }
+        }
+
+        /// <summary>Pedaço de estrada. Nos mapas grandes a versão fina e sólida só existe perto de alguém.</summary>
+        class Stretch
+        {
+            public RoadPath Path;
+            public int Chunk, Users;
+            public Piece Piece;
         }
 
         /// <summary>Lista fixa de árvores do mesmo modelo, desenhada em uma chamada só.</summary>
@@ -140,7 +152,16 @@ namespace RallyCar
             Map = map;
             Track = new TrackLayout(map);
             yield return Report(progress, 0.12f);
-            Tiles = new WorldTiles(Track);
+            // Em fatias: a tela de carregamento continua viva também no celular.
+            WorldTiles tiles = new WorldTiles(Track, false);
+            IEnumerator<bool> plan = tiles.Prepare();
+            for (float stop = Time.realtimeSinceStartup + 0.03f; plan.MoveNext();)
+            {
+                if (progress == null || Time.realtimeSinceStartup < stop) continue;
+                yield return Report(progress, Mathf.Lerp(0.12f, 0.35f, tiles.Done));
+                stop = Time.realtimeSinceStartup + 0.03f;
+            }
+            Tiles = tiles;
             Streaming = Tiles.Tiles.Length > 64;
             yield return Report(progress, 0.35f);
 
@@ -161,13 +182,24 @@ namespace RallyCar
                 LakeRenderer = lake.Renderer;
                 lake.Holder.layer = WaterLayer;
                 lake.Fixed = true; // o reflexo cuida da visibilidade dele
+                lakes.Add(lake.Renderer);
+                for (int i = 1; i <= map.Ponds.Length; i++)
+                {
+                    Piece pond = Fixed("Lago", Tiles.Lake(i), lake.Renderer.sharedMaterial, false);
+                    pond.Holder.layer = WaterLayer;
+                    pond.Fixed = true;
+                    lakes.Add(pond.Renderer);
+                }
             }
             if (map.Sea) Fixed("Mar", Tiles.Sea(), Water(new Color(0.012f, 0.085f, 0.16f), new Color(0.10f, 0.46f, 0.48f), 1f), false).Fixed = true;
             MeshBuilder streets = Tiles.Streets();
             if (streets != null) Fixed("Ruas", streets, map.Wide > 0f ? FloorOf(null, Surface.Asphalt) : ground, true);
             yield return Report(progress, 0.42f);
 
-            // Estradas ficam sempre prontas: são leves e todos os carros dependem delas.
+            // A versão de longe das estradas existe sempre; a fina e sólida também, menos nos mapas grandes, onde vem com os ladrilhos.
+            List<int> under = new List<int>();
+            places = new Place[Tiles.Tiles.Length];
+            List<Stretch>[] roadsOf = new List<Stretch>[places.Length];
             for (int p = -1; p < Track.Extra.Length; p++)
             {
                 RoadPath path = p < 0 ? (RoadPath)Track : Track.Extra[p];
@@ -175,8 +207,25 @@ namespace RallyCar
                 for (int c = 0; c < chunks; c++)
                 {
                     Surface s = p < 0 ? Track.ChunkSurface(c) : Track.Extra[p].Surface;
-                    Piece road = Fixed("Estrada", Tiles.Road(path, c, false), p >= 0 && map.Explore ? FloorOf(Track.Extra[p].Look, s) : s == map.Road ? ground : alternate, true);
-                    road.Far = Keep(Tiles.Road(path, c, true).ToMesh("Estrada longe"));
+                    Material floor = p >= 0 && map.Explore ? FloorOf(Track.Extra[p].Look, s) : s == map.Road ? ground : alternate;
+                    Mesh far = Keep(Tiles.Road(path, c, true, scratch).ToSealed("Estrada longe"));
+                    Piece road;
+                    if (Streaming && Application.isPlaying)
+                    {
+                        road = Take("Estrada", floor);
+                        road.Near = null;
+                        road.Far = far;
+                        Show(road, false);
+                        road.Range = 2100f;
+                        Stretch stretch = new Stretch { Path = path, Chunk = c, Piece = road };
+                        Tiles.TilesOf(path, c, under);
+                        foreach (int i in under) { if (roadsOf[i] == null) roadsOf[i] = new List<Stretch>(); roadsOf[i].Add(stretch); }
+                    }
+                    else
+                    {
+                        road = Fixed("Estrada", Tiles.Road(path, c, false, scratch), floor, true);
+                        road.Far = far;
+                    }
                     road.Swap = 170f;
                     if (c % 12 == 11) yield return Report(progress, 0.42f + 0.18f * c / chunks);
                 }
@@ -244,15 +293,19 @@ namespace RallyCar
             yield return Report(progress, 0.65f);
 
             MakeTrees();
-            places = new Place[Tiles.Tiles.Length];
             for (int i = 0; i < places.Length; i++)
             {
                 places[i] = MakePlace(Tiles.Tiles[i]);
+                if (roadsOf[i] != null) places[i].Roads.AddRange(roadsOf[i]);
                 if (!Streaming && Application.isPlaying) Raise(places[i]);
                 if (i % 8 == 7) yield return Report(progress, 0.65f + 0.35f * i / places.Length);
             }
             yield return Report(progress, 1f);
         }
+
+        /// <summary>Montador dos ladrilhos e estradas: sempre o mesmo, para o carregamento não gerar lixo de memória.</summary>
+        readonly MeshBuilder scratch = new MeshBuilder();
+        readonly List<Renderer> lakes = new List<Renderer>();
 
         readonly List<Breakable> weak = new List<Breakable>();
         /// <summary>Quem cuida do que quebra; nulo fora do jogo.</summary>
@@ -391,7 +444,7 @@ namespace RallyCar
 
         IEnumerator Shading(WorldTiles tiles, Texture2D into)
         {
-            byte[] map = new byte[tiles.Shade.Length];
+            byte[] map = tiles.TakeShade();
             IEnumerator<bool> work = tiles.BakeSun(SkyModel.SunDirection, map);
             while (true)
             {
@@ -404,6 +457,7 @@ namespace RallyCar
             }
             into.LoadRawTextureData(map);
             into.Apply(false, false);
+            tiles.Return(map);
             shading = null;
             if (behind) MoveSun();
         }
@@ -414,6 +468,7 @@ namespace RallyCar
             Texture2D t = new Texture2D(Tiles.ShadeWidth, Tiles.ShadeHeight, TextureFormat.R8, false, true);
             t.wrapMode = TextureWrapMode.Clamp;
             t.LoadRawTextureData(Tiles.Shade);
+            Tiles.Return(Tiles.TakeShade());
             t.Apply(false, false); // continua editável: a sombra é refeita quando o sol muda
             created.Add(t);
             shade = t;
@@ -526,9 +581,9 @@ namespace RallyCar
             // Terreno: a versão de longe existe sempre; a de perto entra quando o ladrilho é carregado.
             Piece g = Take("Terreno", ground);
             g.Near = null;
-            g.Far = Keep(Tiles.Terrain(tile, 2).ToMesh("Terreno longe"));
+            g.Far = Keep(Tiles.Terrain(tile, 2, scratch).ToSealed("Terreno longe"));
             Show(g, false);
-            if (Map.Explore) g.Range = 2100f;
+            if (Streaming) g.Range = 2100f;
             o.Ground = g;
             // Prédios e casas ficam sempre: fazem parte do horizonte e são poucas malhas.
             MeshBuilder city = Tiles.City(tile);
@@ -541,8 +596,9 @@ namespace RallyCar
             if (cards != null)
             {
                 o.Cards = Take("Arvores ao longe", cardMaterial);
-                o.Cards.Near = Keep(cards.ToMesh("Arvores ao longe"));
+                o.Cards.Near = Keep(cards.ToSealed("Arvores ao longe"));
                 o.Cards.Card = true;
+                if (Streaming) o.Cards.Range = 1500f;
                 Show(o.Cards, false);
             }
             if (tile.Trees.Count == 0) return o;
@@ -572,7 +628,9 @@ namespace RallyCar
             switch (o.Stage)
             {
                 case 0:
-                    MeshBuilder data = Tiles.Terrain(o.Data, 1);
+                    // A estrada vem primeiro, um pedaço por vez: é nela que os carros estão.
+                    if (o.Laid < o.Roads.Count) { Lay(o.Roads[o.Laid++]); return; }
+                    MeshBuilder data = Tiles.Terrain(o.Data, 1, scratch);
                     if (spare.Count > 0) { o.Ground.Near = spare.Pop(); data.Fill(o.Ground.Near); }
                     else o.Ground.Near = Keep(data.ToMesh("Terreno"));
                     Show(o.Ground, false);
@@ -587,6 +645,7 @@ namespace RallyCar
         /// <summary>Volta para a versão de longe e devolve as peças para o estoque.</summary>
         void Lower(Place o)
         {
+            while (o.Laid > 0) Lift(o.Roads[--o.Laid]);
             if (o.Stage == 0) return;
             o.Stage = 0;
             if (o.Ground.Solid != null) { o.Ground.Solid.sharedMesh = null; o.Ground.Solid.enabled = false; }
@@ -598,6 +657,27 @@ namespace RallyCar
             if (o.Trunks != null) Kill(o.Trunks);
             o.Trunks = null;
             o.Stems = null;
+        }
+
+        readonly Stack<Mesh> spareRoad = new Stack<Mesh>();
+
+        /// <summary>Põe de pé um pedaço de estrada; se outro ladrilho já pôs, só conta mais um.</summary>
+        void Lay(Stretch s)
+        {
+            if (s.Users++ > 0) return;
+            MeshBuilder data = Tiles.Road(s.Path, s.Chunk, false, scratch);
+            if (spareRoad.Count > 0) { s.Piece.Near = spareRoad.Pop(); data.Fill(s.Piece.Near); }
+            else s.Piece.Near = Keep(data.ToMesh("Estrada"));
+            Show(s.Piece, true);
+        }
+
+        void Lift(Stretch s)
+        {
+            if (--s.Users > 0) return;
+            if (s.Piece.Solid != null) { s.Piece.Solid.sharedMesh = null; s.Piece.Solid.enabled = false; }
+            spareRoad.Push(s.Piece.Near);
+            s.Piece.Near = null;
+            Show(s.Piece, false);
         }
 
         void Trunks(Place o)
@@ -710,23 +790,37 @@ namespace RallyCar
 
         void Stream(Vector3 eye)
         {
-            for (int i = 0; i < Anchors.Count; i++) if (Anchors[i] != null) Require(Anchors[i].position, 22f);
             // No máximo uma etapa de um ladrilho por quadro: o trabalho fica diluído e não trava.
             Place best = null;
             float bestDistance = LoadRange * LoadRange;
             for (int i = 0; i < places.Length; i++)
             {
                 Place o = places[i];
+                if (o.Empty && Mathf.Abs(o.Box.center.x - eye.x) > LoadRange + WorldTiles.TileSize) continue;
                 float d = Flat(o.Box, eye);
-                if (!o.Loaded) { if (d < bestDistance) { bestDistance = d; best = o; } }
-                if (o.Stage > 0 && d > UnloadRange * UnloadRange && !Anchored(o)) Lower(o);
+                if (!o.Loaded && d < bestDistance) { bestDistance = d; best = o; }
+                if (!o.Empty && d > UnloadRange * UnloadRange && !Anchored(o)) Lower(o);
+            }
+            // Carros longe da câmera também ganham o chão adiantado: 40 m antes de entrar no ladrilho, e não em cima da hora.
+            for (int i = 0; i < Anchors.Count; i++)
+            {
+                if (Anchors[i] == null || !Anchors[i].gameObject.activeInHierarchy) continue;
+                Vector3 p = Anchors[i].position;
+                Require(p, 12f);
+                for (int k = 0; k < 4; k++)
+                {
+                    Place o = places[Tiles.TileIndex(p.x + (k % 2 * 2 - 1) * 55f, p.z + (k / 2 * 2 - 1) * 55f)];
+                    if (o.Loaded) continue;
+                    float d = Flat(o.Box, p);
+                    if (d < bestDistance) { bestDistance = d; best = o; }
+                }
             }
             if (best != null) Advance(best);
         }
 
         bool Anchored(Place o)
         {
-            for (int i = 0; i < Anchors.Count; i++) if (Anchors[i] != null && Flat(o.Box, Anchors[i].position) < 60f * 60f) return true;
+            for (int i = 0; i < Anchors.Count; i++) if (Anchors[i] != null && Anchors[i].gameObject.activeInHierarchy && Flat(o.Box, Anchors[i].position) < 90f * 90f) return true;
             return false;
         }
 
@@ -743,12 +837,15 @@ namespace RallyCar
             if (!Application.isPlaying || places.Length == 0 || places[places.Length - 1] == null || Eye == null) return;
             Vector3 eye = Eye.transform.position;
             if (Streaming) Stream(eye);
+            // O reflexo acompanha o lago mais perto.
+            for (int i = 0; i < lakes.Count && lakes.Count > 1; i++) if (lakes[i].bounds.SqrDistance(eye) < LakeRenderer.bounds.SqrDistance(eye)) LakeRenderer = lakes[i];
             // Um lote de peças por quadro: em poucos quadros todas são revistas.
-            int batch = Mathf.Min(32, pieces.Count);
-            for (int i = 0; i < batch; i++)
+            // As que estão além do alcance custam quase nada e não gastam a vez das outras.
+            int most = Mathf.Min(200, pieces.Count);
+            for (int i = 0, full = 0; i < most && full < 32; i++)
             {
                 next = next + 1 < pieces.Count ? next + 1 : 0;
-                Review(pieces[next], eye);
+                if (Review(pieces[next], eye)) full++;
             }
             DrawTrees(eye);
         }
@@ -761,16 +858,18 @@ namespace RallyCar
             for (int i = 0; i < pieces.Count; i++) Review(pieces[i], eye);
         }
 
-        void Review(Piece p, Vector3 eye)
+        /// <summary>Decide se a peça aparece e com que detalhe; falso quando ela estava fora de alcance.</summary>
+        bool Review(Piece p, Vector3 eye)
         {
-            if (p.Fixed) return;
+            if (p.Fixed) return false;
             float d = Mathf.Sqrt(Flat(p.Box, eye));
-            bool off = d > p.Range * view || d > 40f && Tiles.Hidden(eye, p.Box.min, p.Box.max);
-            if (p.Card) { p.Active = !off; return; } // quem liga é DrawTrees
+            bool near = d <= p.Range * view, off = !near || d > 40f && Tiles.Hidden(eye, p.Box.min, p.Box.max);
+            if (p.Card) { p.Active = !off; return near; } // quem liga é DrawTrees
             if (p.Renderer.forceRenderingOff != off) p.Renderer.forceRenderingOff = off;
-            if (p.Far == null || p.Near == null) return;
+            if (p.Far == null || p.Near == null) return near;
             Mesh want = d < p.Swap * view ? p.Near : p.Far;
             if (p.Filter.sharedMesh != want) p.Filter.sharedMesh = want;
+            return near;
         }
 
         void MakeTrees()
@@ -867,6 +966,8 @@ namespace RallyCar
             pieces.Clear();
             pool.Clear();
             spare.Clear();
+            spareRoad.Clear();
+            lakes.Clear();
             places = new Place[0];
             near = middle = shadow = cards = new Batch[0];
             solids.Clear();

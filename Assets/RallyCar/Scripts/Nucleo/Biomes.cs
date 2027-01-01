@@ -5,7 +5,7 @@ namespace RallyCar
 {
     /// <summary>
     /// Regiões do mundo aberto. Cada uma pega emprestada a ficha de outro mapa (cores, relevo, vegetação e clima), e as
-    /// fronteiras se misturam em cerca de 120 m. Os números ficam em uma grade; o shader do chão lê as cores em uma textura.
+    /// fronteiras se misturam em cerca de 200 m. Os números ficam em uma grade; o shader do chão lê as cores em uma textura.
     /// </summary>
     public class Biomes
     {
@@ -17,9 +17,9 @@ namespace RallyCar
             public float Pull;
         }
 
-        public enum Field { Hills, Bumps, Edge, Mesa, Verge, Slope, Patches, Snow, Strata, Town }
-        const int Fields = 10;
-        const float Cell = 26f, Soft = 34f;
+        public enum Field { Hills, Bumps, Edge, Mesa, Verge, Slope, Patches, Snow, Strata, Town, Range }
+        const int Fields = 11;
+        const float Cell = 26f, Soft = 56f;
         /// <summary>Quadros da textura de cores: chão A, chão B, segundo chão A e segundo chão B.</summary>
         public const int Frames = 4;
 
@@ -29,7 +29,7 @@ namespace RallyCar
         readonly Zone[] zones;
         readonly int[] sheetOf;
         readonly float originX, originZ;
-        readonly float[] data, weights;
+        readonly float[] data, weights, mix;
 
         public Biomes(MapInfo map)
         {
@@ -49,6 +49,7 @@ namespace RallyCar
             Width = Mathf.CeilToInt(map.HalfX * 2f / Cell) + 1;
             Height = Mathf.CeilToInt(map.HalfZ * 2f / Cell) + 1;
             data = new float[Width * Height * Fields];
+            mix = new float[Width * Height * Sheets.Length];
             for (int j = 0; j < Height; j++)
                 for (int i = 0; i < Width; i++)
                 {
@@ -57,10 +58,10 @@ namespace RallyCar
                     for (int k = 0; k < Sheets.Length; k++)
                     {
                         MapInfo s = Sheets[k];
-                        float w = weights[k];
+                        float w = mix[(j * Width + i) * Sheets.Length + k] = weights[k];
                         data[o] += w * s.Hills; data[o + 1] += w * s.Bumps; data[o + 2] += w * s.Edge; data[o + 3] += w * s.Mesa; data[o + 4] += w * s.Verge;
                         data[o + 5] += s.Blend == Blend.Slope ? w : 0f; data[o + 6] += s.Blend == Blend.Patches ? w : 0f;
-                        data[o + 7] += w * s.Snow; data[o + 8] += w * s.Strata; data[o + 9] += s.Blend == Blend.Town ? w : 0f;
+                        data[o + 7] += w * s.Snow; data[o + 8] += w * s.Strata; data[o + 9] += s.Blend == Blend.Town ? w : 0f; data[o + 10] += w * s.Range;
                     }
                 }
         }
@@ -93,10 +94,25 @@ namespace RallyCar
         /// <summary>Região que manda em um ponto.</summary>
         public int At(float x, float z)
         {
-            Weigh(x, z, weights);
-            int best = 0;
-            for (int k = 1; k < weights.Length; k++) if (weights[k] > weights[best]) best = k;
+            int o = Near(x, z), best = 0;
+            for (int k = 1; k < Sheets.Length; k++) if (mix[o + k] > mix[o + best]) best = k;
             return best;
+        }
+
+        /// <summary>Região sorteada pelo peso de cada uma: na fronteira as árvores dos dois lados se misturam.</summary>
+        public int Pick(float x, float z, float luck)
+        {
+            int o = Near(x, z);
+            for (int k = 0; k < Sheets.Length; k++) { luck -= mix[o + k]; if (luck < 0f) return k; }
+            return At(x, z);
+        }
+
+        /// <summary>Ponto da grade mais perto; um ruído miúdo desfaz os degraus dela.</summary>
+        int Near(float x, float z)
+        {
+            x += 15f * Noise.Smooth(x / 19f, z / 19f); z += 15f * Noise.Smooth(x / 21f + 7f, z / 21f);
+            int i = Mathf.Clamp((int)((x - originX) / Cell + 0.5f), 0, Width - 1), j = Mathf.Clamp((int)((z - originZ) / Cell + 0.5f), 0, Height - 1);
+            return (j * Width + i) * Sheets.Length;
         }
 
         public float Get(Field f, float x, float z)
@@ -115,7 +131,6 @@ namespace RallyCar
             for (int j = 0; j < Height; j++)
                 for (int i = 0; i < Width; i++)
                 {
-                    Weigh(originX + i * Cell, originZ + j * Cell, weights);
                     for (int f = 0; f < Frames; f++)
                     {
                         Color c = new Color(0f, 0f, 0f, 0f);
@@ -123,7 +138,7 @@ namespace RallyCar
                         {
                             MapInfo s = Sheets[k];
                             Color a = f == 0 ? s.LooseA : f == 1 ? s.LooseB : f == 2 ? s.BlendA : s.BlendB;
-                            float w = weights[k];
+                            float w = mix[(j * Width + i) * Sheets.Length + k];
                             c.r += a.r * w; c.g += a.g * w; c.b += a.b * w;
                             c.a += w * (f == 0 ? s.Snow : f == 1 ? s.Strata : 1f);
                         }
