@@ -68,15 +68,17 @@ namespace RallyCar
         /// <summary>Vácuo do carro da frente, de 0 a 1: menos ar segurando e um empurrão para ultrapassar.</summary>
         public float Draft;
 
-        /// <summary>Até onde o estrago deixa andar, em m/s: um pneu furado só se arrasta; dois, roda perdida ou explosão param o carro.</summary>
+        /// <summary>Até onde o estrago deixa andar, em m/s: com pneu furado ou sem uma roda ele continua, mais devagar; só a explosão ou duas rodas perdidas param o carro.</summary>
         public float Limp
         {
             get
             {
                 if (Wrecked) return 0f;
-                int flat = 0;
-                for (int i = 0; i < 4; i++) { if (Tyres[i] == Tyre.Lost) return 0f; if (Tyres[i] == Tyre.Burst) flat++; }
-                return flat == 0 ? float.MaxValue : flat == 1 ? 7f : 0f;
+                int flat = 0, lost = 0;
+                for (int i = 0; i < 4; i++) { if (Tyres[i] == Tyre.Lost) lost++; else if (Tyres[i] == Tyre.Burst) flat++; }
+                if (lost > 1) return 0f;
+                if (lost == 1) return flat == 0 ? 9f : 6f;
+                return flat == 0 ? float.MaxValue : flat == 1 ? 18f : flat == 2 ? 12f : 7f;
             }
         }
         /// <summary>Pancada forte apaga o motor por um instante.</summary>
@@ -190,8 +192,9 @@ namespace RallyCar
                 w.mass = 20f;
                 w.suspensionDistance = spec.Travel;
                 JointSpring s = w.suspensionSpring;
-                s.spring = spec.Spring;
-                s.damper = spec.Damper;
+                // Mola mais macia: a carroceria mergulha na freada, senta na arrancada e inclina na curva.
+                s.spring = spec.Spring * Soft;
+                s.damper = spec.Damper * 0.86f;
                 s.targetPosition = 0.5f;
                 w.suspensionSpring = s;
                 w.forceAppPointDistance = 0.12f;
@@ -203,6 +206,16 @@ namespace RallyCar
             }
         }
 
+        const float Soft = 0.76f;
+
+        /// <summary>Suspensão torta fica arriada: o carro batido anda caído para aquele lado.</summary>
+        void Sag(int i)
+        {
+            JointSpring s = Wheels[i].suspensionSpring;
+            s.targetPosition = 0.5f + bend[i] * 0.016f;
+            Wheels[i].suspensionSpring = s;
+        }
+
         /// <summary>Conserta tudo: a cada largada e ao voltar para a pista.</summary>
         public void Mend()
         {
@@ -211,7 +224,7 @@ namespace RallyCar
             stalled = Draft = 0f;
             for (int i = 0; i < 4; i++) { worn[i] = 0f; SetTyre(i, Tyre.Fine); }
             crushFront = crushRear = crooked = 0f;
-            for (int i = 0; i < 4; i++) bend[i] = 0f;
+            for (int i = 0; i < 4; i++) { bend[i] = 0f; if (Spec != null) Sag(i); }
             if (Spec != null) Shape(Spec);
         }
 
@@ -226,28 +239,30 @@ namespace RallyCar
         /// <param name="into">Direção em que a lataria foi empurrada.</param>
         void Hurt(Vector3 point, Vector3 into, float change)
         {
-            if (change < 1.5f) return;
-            if (!Puppet && change > 7f) stalled = Mathf.Max(stalled, Mathf.Min(1.4f, change * 0.08f));
-            if (!Puppet) Health = Mathf.Max(0.04f, Health - (change - 1.5f) * 0.022f * Fragile);
+            if (change < Scratch) return;
+            // A lataria cede fácil e absorve a pancada; a mecânica, protegida atrás dela, só sofre nas batidas fortes.
+            if (!Puppet && change > 13f) stalled = Mathf.Max(stalled, Mathf.Min(0.8f, change * 0.03f));
+            if (!Puppet) Health = Mathf.Max(0.04f, Health - Mathf.Max(0f, change - 3f) * 0.011f * Fragile);
             Vector3 at = transform.InverseTransformPoint(point), way = transform.InverseTransformDirection(into);
             float depth = Crumple.DepthOf(change) * 0.6f;
             if (Mathf.Abs(way.z) > 0.6f)
             {
-                if (way.z < 0f) crushFront = Mathf.Min(0.28f, crushFront + depth); else crushRear = Mathf.Min(0.28f, crushRear + depth);
+                if (way.z < 0f) crushFront = Mathf.Min(0.38f, crushFront + depth); else crushRear = Mathf.Min(0.38f, crushRear + depth);
                 Shape(Spec);
             }
             // Batida forte perto de uma roda entorta a suspensão dela e puxa a direção.
             int wheel = (at.z > (Spec.FrontAxle + Spec.RearAxle) * 0.5f ? 0 : 2) + (at.x > 0f ? 1 : 0);
-            float hard = Mathf.Max(0f, change - 5f) * (Puppet ? 0f : Fragile);
+            float hard = Mathf.Max(0f, change - 9f) * (Puppet ? 0f : Fragile), knock = Mathf.Max(0f, change - 3f) * (Puppet ? 0f : Fragile);
             // De frente, a roda do lado da batida leva quase tudo e a outra um pouco; de lado, só ela. Queda no chão estraga menos.
-            float share = Mathf.Abs(way.y) > 0.6f ? 0.03f : way.z < -0.6f ? 0.075f : way.z > 0.6f ? 0.05f : 0.085f;
+            float share = Mathf.Abs(way.y) > 0.6f ? 0.02f : way.z < -0.6f ? 0.045f : way.z > 0.6f ? 0.032f : 0.052f;
             Wear(wheel, hard * share);
             if (Mathf.Abs(way.z) > 0.6f) Wear(wheel ^ 1, hard * share * 0.5f);
-            bend[wheel] = Mathf.Clamp(bend[wheel] + hard * 0.9f, 0f, 11f);
-            if (wheel < 2) crooked = Mathf.Clamp(crooked + hard * 0.07f * (wheel == 0 ? -1f : 1f), -0.9f, 0.9f);
+            bend[wheel] = Mathf.Clamp(bend[wheel] + knock * 0.7f, 0f, 11f);
+            Sag(wheel);
+            if (wheel < 2) crooked = Mathf.Clamp(crooked + knock * 0.035f * (wheel == 0 ? -1f : 1f), -0.8f, 0.8f);
             if (Crash != null) Crash(point, into, change);
             // Só uma pancada de verdade acaba com o carro; raspar em cerca, não.
-            if (!Puppet && Health <= 0.04f && change > 6f) Explode();
+            if (!Puppet && Health <= 0.04f && change > 12f) Explode();
         }
 
         void Shape(CarSpec spec)
@@ -420,8 +435,8 @@ namespace RallyCar
             float omega = average * RpmToRad;
             float total = Drivetrain.Step(dt, throttle, omega, ForwardSpeed, Spec.WheelRadius) * Power;
             // Motor batido: primeiro fraco, depois engasgando.
-            total *= Health > 0.5f ? 0.85f + 0.15f * Health : Mathf.Lerp(0.35f, 0.925f, Health * 2f);
-            if (Wrecked || Health < 0.3f && Noise.Hash((int)(Time.time * 8f), 3) > 0.72f) total = 0f;
+            total *= Health > 0.5f ? 0.85f + 0.15f * Health : Mathf.Lerp(0.6f, 0.925f, Health * 2f);
+            if (Wrecked || Health < 0.15f && Noise.Hash((int)(Time.time * 8f), 3) > 0.72f) total = 0f;
             float limp = Limp, going = Mathf.Abs(ForwardSpeed);
             stalled -= dt;
             if (stalled > 0f || limp <= 0f) total = 0f;
@@ -470,10 +485,16 @@ namespace RallyCar
 
         void Stabilize(float dt, Vector3 up, Vector3 velocity)
         {
+            // Batente de borracha no fim do curso: o pouso de um salto comprime tudo e volta, em vez de bater seco.
+            for (int i = 0; i < 4; i++)
+            {
+                float deep = 0.28f - travel[i];
+                if (deep > 0f && States[i].Grounded) Body.AddForceAtPosition(up * (Spec.Spring * 2.2f * deep * Spec.Travel), Wheels[i].transform.position);
+            }
             // Barras estabilizadoras: transferem carga entre as rodas do mesmo eixo.
             for (int axle = 0; axle < 4; axle += 2)
             {
-                float force = (travel[axle] - travel[axle + 1]) * Spec.AntiRoll;
+                float force = (travel[axle] - travel[axle + 1]) * Spec.AntiRoll * 0.74f;
                 if (States[axle].Grounded) Body.AddForceAtPosition(up * -force, Wheels[axle].transform.position);
                 if (States[axle + 1].Grounded) Body.AddForceAtPosition(up * force, Wheels[axle + 1].transform.position);
             }
@@ -539,7 +560,25 @@ namespace RallyCar
             if (force > 1.2f && Impact != null) Impact(force, collision.GetContact(0).point);
             // O que amassa é o impulso que o carro recebeu, e não a velocidade: raspar de leve não estraga nada.
             float change = collision.impulse.magnitude / Body.mass;
-            if (change < 1.5f) return;
+            if (change < Scratch) return;
+            Dent(collision, change);
+        }
+
+        /// <summary>Menor pancada que já marca a lataria, em m/s.</summary>
+        const float Scratch = 0.7f;
+        float scraped;
+
+        /// <summary>Raspar na mureta ou em outro carro vai achatando a lateral aos poucos, sem estragar a mecânica.</summary>
+        void OnCollisionStay(Collision collision)
+        {
+            if (Time.time < scraped || collision.contactCount == 0 || collision.relativeVelocity.sqrMagnitude < 25f) return;
+            scraped = Time.time + (Fragile < 1f || Puppet ? 1.6f : 0.5f); // rivais: menos vezes, pelo custo de refazer a malha
+            Dent(collision, 1.1f);
+        }
+
+        void Dent(Collision collision, float change)
+        {
+            int n = collision.contactCount;
             Vector3 point = Vector3.zero, normal = Vector3.zero;
             for (int i = 0; i < n; i++) { ContactPoint c = collision.GetContact(i); point += c.point; normal += c.normal; }
             point /= n;

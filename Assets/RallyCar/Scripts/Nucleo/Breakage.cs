@@ -211,7 +211,7 @@ namespace RallyCar
         /// <summary>Estrago de cada ponto, de 0 a 1: tinta arranhada, vidro trincado, farol apagado.</summary>
         public readonly float[] Wear;
         readonly float front, rear, give;
-        public const float Most = 0.46f;
+        public const float Most = 0.58f;
 
         public Crumple(IList<Vector3> points, IList<Vector3> normals, CarSpec spec)
         {
@@ -230,7 +230,7 @@ namespace RallyCar
         }
 
         /// <summary>Fundo do amassado para uma mudança de velocidade, em m/s.</summary>
-        public static float DepthOf(float change) { return Mathf.Clamp((change - 1.2f) * 0.021f, 0f, 0.36f); }
+        public static float DepthOf(float change) { return Mathf.Clamp((change - 0.4f) * 0.034f, 0f, 0.46f); }
 
         static float Wave(Vector3 p) { return Mathf.Sin(p.x * 11f + 1.3f) * Mathf.Sin(p.y * 13f + p.z * 3f) * Mathf.Sin(p.z * 10f + 0.7f); }
 
