@@ -382,7 +382,7 @@ namespace RallyCar
             Time.timeScale = 1f;
             AudioListener.pause = false;
             CameraRig.Orbit = true;
-            CameraRig.Snap();
+            Cut();
         }
 
         public void StartRace() { StartRace(Free); }
@@ -462,7 +462,7 @@ namespace RallyCar
             Countdown = Free ? 0.05f : 3.6f; // o passeio começa na hora
             lastBeep = 4f;
             State = RaceState.Countdown;
-            CameraRig.Snap();
+            Cut();
             Quality.StartRace();
             if (Versus) Net.Loaded();
         }
@@ -640,7 +640,7 @@ namespace RallyCar
                 Player.Input = new DriveInput { Throttle = rev > 0.65f ? 1f : 0f };
             }
             if (State == RaceState.Loading || State == RaceState.Menu) return;
-            if (PlayerInput.Pause) SetPaused(State != RaceState.Paused);
+            if (PlayerInput.Pause && (Escape == null || !Escape())) SetPaused(State != RaceState.Paused);
             CameraRig.Front = PlayerInput.Front && State != RaceState.Paused;
             if (State == RaceState.Paused) return;
             if (PlayerInput.Look.sqrMagnitude > 0.03f) TouchPad.Look += PlayerInput.Look * (190f * Time.unscaledDeltaTime);
@@ -964,6 +964,9 @@ namespace RallyCar
             Ride(new Vector3(x, 0f, z));
         }
 
+        /// <summary>Quem mostra os menus pode usar o Esc para voltar uma tela; devolve true quando usou.</summary>
+        public Func<bool> Escape;
+
         /// <summary>O jogador pediu o mapa grande; quem mostra é o menu.</summary>
         public bool MapWanted;
 
@@ -1024,6 +1027,16 @@ namespace RallyCar
             Player.Roll(8f);
             ghost = 2f;
             Physics.IgnoreLayerCollision(PlayerLayer, RivalLayer, true);
+            Cut();
+        }
+
+        /// <summary>
+        /// Corte da câmera para o carro. Ela sai de longe (do aquecimento, do mapa, do último checkpoint): é preciso levá-la
+        /// antes, senão o cenário é revisto do lugar antigo e a pista debaixo do carro demora a aparecer.
+        /// </summary>
+        void Cut()
+        {
+            World.Eye.transform.position = Player.transform.position + Vector3.up * 2f;
             CameraRig.Snap();
         }
 
