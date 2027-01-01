@@ -273,6 +273,14 @@ Shader "RallyCar/Neve"
                 SurfaceData sup = MontarSuperficie(albedo, 0.0, liso, ao);
                 Light sol;
                 half3 cor = Iluminar(dados, sup, SombraPronta(p), sol);
+                // Água parada e pista encharcada espelham o céu: quase nada olhando de cima, muito olhando rasante.
+                half lago = max(poca2, 0.45 * beira * molhado * piche);
+                if (lago > 0.02)
+                {
+                    half deLado = 1.0 - saturate(dot(N, V));
+                    half3 espelho = GlossyEnvironmentReflection(reflect(-V, N), lerp(0.42, 0.05, poca2), 1.0);
+                    cor = lerp(cor, espelho, lago * saturate(0.06 + 0.72 * deLado * deLado * deLado));
+                }
 
                 if (molhado * asfalto > 0.0 && _Noite.x > 0.0)
                 {

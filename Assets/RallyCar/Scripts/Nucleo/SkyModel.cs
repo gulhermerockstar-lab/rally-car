@@ -35,7 +35,7 @@ namespace RallyCar
             new Look { Direction = High(10f), Sun = C(2.95f, 1.72f, 0.82f), Up = C(0.24f, 0.34f, 0.56f), Side = C(0.45f, 0.46f, 0.55f), Fog = C(0.52f, 0.43f, 0.42f), Near = C(1.35f, 0.88f, 0.42f), Sky = Color.white },
             new Look { Direction = High(38f), Sun = C(0.42f, 0.55f, 0.86f), Up = C(0.125f, 0.160f, 0.265f), Side = C(0.115f, 0.142f, 0.220f), Fog = C(0.050f, 0.060f, 0.088f), Near = C(0.065f, 0.085f, 0.130f), Sky = C(0.85f, 0.85f, 0.95f), Night = 1f, Stars = 1f },
             new Look { Direction = High(50f), Sun = C(0.52f, 0.52f, 0.53f), Up = C(0.60f, 0.62f, 0.68f), Side = C(0.46f, 0.47f, 0.51f), Fog = C(0.36f, 0.365f, 0.39f), Near = C(0.38f, 0.38f, 0.40f), Sky = Color.white },
-            new Look { Direction = High(50f), Sun = C(0.30f, 0.31f, 0.34f), Up = C(0.50f, 0.52f, 0.56f), Side = C(0.38f, 0.395f, 0.425f), Fog = C(0.17f, 0.178f, 0.19f), Near = C(0.19f, 0.19f, 0.195f), Sky = Color.white }
+            new Look { Direction = High(50f), Sun = C(0.50f, 0.51f, 0.54f), Up = C(0.86f, 0.89f, 0.95f), Side = C(0.68f, 0.70f, 0.75f), Fog = C(0.30f, 0.312f, 0.33f), Near = C(0.33f, 0.33f, 0.34f), Sky = C(1.65f, 1.65f, 1.65f) }
         };
         /// <summary>Com o céu fechado, a hora do dia aparece como tinta sobre a foto.</summary>
         static readonly Color[] Under = { C(0.80f, 0.80f, 0.84f), C(1f, 1f, 1f), C(0.66f, 0.55f, 0.50f), C(0.10f, 0.125f, 0.19f) };

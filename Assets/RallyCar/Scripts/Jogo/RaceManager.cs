@@ -876,17 +876,25 @@ namespace RallyCar
             if (c.Wrecked) { c.Input = new DriveInput(); return; }
             // Carro mais próximo à frente, para desviar.
             float gap = 99f, side = 0f, length = World.Track.Length;
+            int next = -1;
             for (int k = 0; k < Racers; k++)
             {
                 if (k == i || !Running(k)) continue;
                 float d = Mathf.Repeat(Cars[k].RoadDistance - c.RoadDistance, length);
-                if (d > 0.5f && d < gap && Mathf.Abs(Cars[k].RoadLateral) < 9f) { gap = d; side = Cars[k].RoadLateral; }
+                if (d > 0.5f && d < gap && Mathf.Abs(Cars[k].RoadLateral) < 9f) { gap = d; side = Cars[k].RoadLateral; next = k; }
             }
+            float room = gap, line = side;
             if (World.Traffic != null) World.Traffic.Ahead(c, ref gap, ref side);
             // Ritmo levemente ajustado pela distância ao jogador, para a disputa não acabar cedo.
             float lead = i == 0 || Versus ? 0f : Progress[i].Total - Progress[0].Total;
             float pace = Map.Explore ? 0.55f : Free ? 1f : Mathf.Clamp(1f - lead * LevelBand[(int)Profile.Level], 0.90f, 1.05f);
             c.Input = drivers[i].Step(dt, c.Body.position, c.Body.rotation * Vector3.forward, c.Body.linearVelocity, c.RoadDistance, c.RoadLateral, gap, side, pace, c.Spec.Grip);
+            // Vai bater na traseira de quem está parado ou freando na mesma linha: freia, em vez de destruir o carro dele na largada.
+            if (next >= 0 && Mathf.Abs(line - c.RoadLateral) < 2.1f)
+            {
+                float closing = c.ForwardSpeed - Cars[next].ForwardSpeed;
+                if (closing > 2.5f && room < 5.5f + closing * closing / 14f) { DriveInput d = c.Input; d.Throttle = 0f; d.Brake = 1f; c.Input = d; }
+            }
             if ((drivers[i].WantsRespawn || Sunk(i)) && Clear(i, Progress[i].RespawnDistance())) Respawn(i);
         }
 
