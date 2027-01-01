@@ -2,7 +2,7 @@
 
 Rally em 3D para um jogador ou até 4 pela internet, feito na **Unity 6 com URP**, para jogar no navegador do celular (deitado) e do computador. São 20 carros, 9 mapas (um deles é um mundo aberto) e corridas de até 8 carros (ou passeio sem corrida), com câmbio automático ou manual, acelerador regulável e freio de mão para drift. Moedas, carros e recordes ficam salvos no próprio aparelho ou, com o modo online ligado, na conta do jogador.
 
-Pistas, cidade, vegetação, carros e sons são gerados por código. Vêm de fora: os céus (`Assets/StreamingAssets/Ceus`) e os detalhes de chão, rocha e parede (`Assets/RallyCar/Fotos`), feitos com fotos do [Poly Haven](https://polyhaven.com) de licença livre CC0, e a fonte Saira Condensed (licença livre OFL, em `Assets/RallyCar/Fontes`).
+Pistas, cidade, carros e sons são gerados por código. Vêm de fora: os céus (`Assets/StreamingAssets/Ceus`) e os detalhes de chão, rocha, parede e folhagem (`Assets/RallyCar/Fotos`; a folhagem é montada por `Ferramentas/folhagem.py`), feitos com fotos do [Poly Haven](https://polyhaven.com) de licença livre CC0, e a fonte Saira Condensed (licença livre OFL, em `Assets/RallyCar/Fontes`).
 
 ## Abrir na Unity
 
@@ -64,7 +64,7 @@ O site precisa ser `https://`. Itch.io e GitHub Pages já são.
 |---|---|---|---|
 | Acelerar e frear | W / S ou setas | Gatilhos | Barra ACELERA (altura do dedo = força) e FREIO |
 | Limitar o acelerador | Z / X | Pressão no gatilho | Altura do dedo |
-| Virar | A / D ou setas | Analógico esquerdo | Volante |
+| Virar | A / D ou setas | Analógico esquerdo | Volante, setas ou inclinar o celular (Opções > Controles) |
 | Freio de mão | Espaço | A / ✕ | FREIO DE MÃO |
 | Subir e descer marcha (manual) | E / Q | RB / LB | + / – |
 | Automático ou manual | T | Direcional para cima | Menu ou pausa |
@@ -72,10 +72,10 @@ O site precisa ser `https://`. Itch.io e GitHub Pages já são.
 | Girar a câmera | Arrastar com o mouse; V mostra a frente | Analógico direito; apertado, mostra a frente | Arrastar o dedo fora dos botões |
 | Voltar à pista ou restaurar o carro | R | Select | PISTA ou o botão grande que aparece quando o carro está preso ou perdido |
 | Abrir o mapa (mundo aberto) | M | Direcional para baixo | Toque no mapinha |
-| Traçado ideal | L | – | Tela de mapas ou Opções |
+| Traçado ideal | L | Direcional para a esquerda | Tela de mapas ou Opções |
 | Pausar | Esc ou P | Start | PAUSA |
 
-No automático, segurar o freio com o carro parado engata a ré.
+No automático, segurar o freio com o carro parado engata a ré. A câmera passa por perto, longe, capô e interior. Os menus do jogo também funcionam pelo controle e pelo teclado; o painel online, só com mouse, toque ou teclado. Sensibilidade, folga do analógico e vibração ficam em **Opções > Controles**.
 
 **Drift:** entre na curva a uns 80 km/h, vire, puxe o freio de mão por meio segundo e solte. Controle o resto com o acelerador e o volante para o lado contrário.
 
@@ -120,6 +120,10 @@ Os nomes são zoados e sorteados ("Vespa Pernilonga", "Jegue Turbinado"): cada a
 - **Tudo quebra:** cercas, muretas, postes, placas, balizas, árvores, barracas, quiosques, celeiros, moinhos, caixas-d'água, toras, fardos e pneus cedem quando a batida é mais forte que eles, e a peça leva parte do movimento do carro. Vans, carros parados, rolos e contêineres são empurrados. Fica de pé o que é firme: pedras, prédios, casas, pontes, farol e arquibancadas com gente. O mapa volta inteiro a cada largada; no passeio, um minuto depois, longe de todo mundo (`Breakage.cs`, `Wreckage.cs`).
 - **Lataria que amassa:** cada batida deforma a malha do carro no ponto certo, arranha a tinta e trinca vidros; raspar na mureta achata a lateral aos poucos (`Crumple`, em `Breakage.cs`).
 - **Estragos na mecânica:** a lataria cede fácil e protege a mecânica, então o carro amassado continua andando. Batida forte entorta a suspensão daquele lado, que fica arriada e puxa a direção; só as muito fortes estouram o pneu ou soltam a roda. Com um pneu furado o carro anda até uns 65 km/h, com dois uns 45, sem uma roda uns 30; sem duas rodas ou depois de explodir, ele para. O motor batido perde força e solta fumaça. O botão **RESTAURAR** devolve o carro inteiro no último checkpoint. Os rivais também quebram e voltam sozinhos (`CarController.cs`).
+- **Direção:** pneus que sentem peso, temperatura, desgaste e piso; motores aspirado, turbo, diesel e V8 com freio-motor e embreagem; diferencial conforme a tração; ABS por roda (`CarController.cs`, `Drivetrain.cs`).
+- **Estrago por lado:** a frente fura o radiador e o motor ferve, a lateral entorta a suspensão daquela roda. Retrovisores, lábio dianteiro, difusor e asa podem cair (`Panels.cs`, `LooseParts.cs`); nas salas online cada tela pode mostrar peças diferentes.
+- **Trânsito:** no passeio livre, fora das salas online, carros de rua respeitam faixas, semáforos e preferência no Mundo Aberto, na Costa Azul, na Cidade Neon e na Grande Rota. Opção DESLIGADO, POUCO, NORMAL ou MUITO (`Traffic.cs`, `TrafficSim.cs`).
+- **Cidade viva:** semáforos, pontos de ônibus, hidrantes que jorram ao quebrar, lojas acesas à noite, pássaros, folhas ao vento e fumaça nas chaminés (`StreetProps.cs`, `CityLife.cs`).
 - **Suspensão:** molas macias com batente no fim do curso: mergulha na freada, inclina na curva e absorve o pouso dos saltos.
 - **Garagem:** troque de carro com as setas ou deslizando o dedo. Pintura, rodas, aerofólio, adesivos, número e suspensão são grátis.
 - **Criador de carros:** na garagem, **CRIADOR** monta a frente, a traseira e a cabine de outros carros no seu, veste o kit que só aquele carro tem, a blindagem de apocalipse (grades, chapas, limpa-trilhos) e os espinhos nas rodas. É grátis e aparece para os outros na sala. Blindagem segura a pancada e empurra a terra, mas pesa; espinhos furam o pneu de quem encostar do lado (só com as batidas entre carros ligadas; 3 segundos de proteção depois da largada ou de voltar à pista). Contra o computador, os rivais só vêm armados se você também estiver.
@@ -134,8 +138,9 @@ Os nomes são zoados e sorteados ("Vespa Pernilonga", "Jegue Turbinado"): cada a
 - **Passeio livre:** anda por qualquer mapa seu, sem tempo nem posição, com os outros pilotos rodando por lá.
 - **Rivais:** dificuldade fácil, média ou difícil, e a batida com eles pode ser desligada na tela de mapas.
 - **Vácuo:** colado atrás de outro carro o ar segura menos e o carro ganha embalo para ultrapassar. O medidor **VÁCUO** enche ao lado do velocímetro. Vale também para os rivais e nas salas online (`Drafts`, em `RaceManager.cs`).
-- **Hora e clima:** nas opções dá para escolher manhã, dia, entardecer ou noite e céu limpo, nublado, chuva, tempestade, neblina ou neve, também no meio da corrida. Chuva molha a pista e diminui a aderência, menos nas salas online, onde a pista é igual para todos (`Atmosphere.cs`, `Weather.cs`).
-- **Opções:** volume geral e do motor, câmbio, qualidade, tela cheia, medidor de desempenho e o editor dos controles da tela (mover, tamanho, opacidade, salvar e restaurar).
+- **Hora e clima:** nas opções dá para escolher manhã, dia, entardecer, noite ou **CICLO** (o dia inteiro em 20 minutos) e céu limpo, nublado, chuva, tempestade, neblina ou neve, também no meio da corrida. No automático o clima muda aos poucos, e as poças enchem e secam. Chuva molha a pista e diminui a aderência, menos nas salas online, onde a pista é igual para todos (`Atmosphere.cs`, `Weather.cs`).
+- **Som e painel:** motor em camadas que muda com carga e giro; pneus, batidas e suspensão com som por piso e material; cidade, mata, mar, pássaros e grilos conforme o lugar; som abafado dentro do carro. Painel de relógios ou simples, e minimapa que gira (`EngineSynth.cs`, `SoundScape.cs`, `Dials.cs`).
+- **Opções:** em abas: jogo, áudio, gráficos (qualidade, sombras, efeitos e alcance da visão) e controles, com tela cheia, medidor de desempenho e o editor dos controles da tela (mover, tamanho, opacidade, salvar e restaurar).
 
 ## Rivais, drift e música
 
@@ -166,10 +171,15 @@ Limites: as posições vão direto de um aparelho para o outro (WebRTC), então 
 - A luz e a sombra do cenário fixo são calculadas uma vez, ao criar cada bloco, e guardadas nos vértices. Sombra em tempo real só até 28, 45 ou 70 m, conforme a qualidade.
 - Partículas, marcas de pneu, vozes de áudio e malhas são reaproveitadas, sem criar memória nova a cada quadro.
 - Resolução dinâmica e qualidade automática: primeiro saem os efeitos pesados, depois cai um pouco a resolução e o nível de qualidade; a imagem nunca fica abaixo de 76% da nitidez do nível.
+- Se reduzir a qualidade não trouxer ganho (tela de 30 ou 50 Hz, economia de energia), o jogo devolve a imagem. Sombras, efeitos e distância de visão podem ser escolhidos à parte.
 - No celular a imagem não muda no meio da corrida, porque isso trava: o jogo mede cada corrida e ajusta antes da próxima (`GraphicsQuality.EndRace`). Só socorre na hora abaixo de 22 quadros por segundo, uma vez por corrida.
 - Carros, sons e efeitos são preparados atrás da tela de carregamento, e as moedas de drift são gravadas só na pausa ou na chegada.
 - **Opções > Quadros por seg.** fixa 30 ou 60; 30 constantes parecem mais lisos que 45 irregulares.
 - **Opções > Medidor** mostra FPS, tempo de quadro, o 1% pior, a resolução e a qualidade durante a corrida.
+
+## Testes
+
+`bash Ferramentas/testes/rodar.sh` confere carros, kits, blindagens, peças, corrida, traçado, drift, moedas e conta sem abrir a Unity. Precisa do SDK do .NET 8 ou mais novo; aceita um filtro, como `rodar.sh malhas`.
 
 ## Os 12 itens de realismo
 
