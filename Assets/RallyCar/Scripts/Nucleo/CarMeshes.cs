@@ -61,7 +61,18 @@ namespace RallyCar
         /// <summary>Lataria, vidros, faróis e acessórios em uma malha só (uma chamada de desenho por carro).</summary>
         public MeshBuilder Body()
         {
-            MeshBuilder m = new MeshBuilder();
+            MeshBuilder m = spec.Model != null ? ModelFile.Part(spec.Model, fine, 0) : null;
+            if (m != null)
+            {
+                // Modelo pronto: só entram por cima as peças escolhidas na garagem e no criador.
+                MeshBuilder extra = new MeshBuilder();
+                Wing(extra);
+                if (spec.RoofLamps) RoofLamps(extra);
+                Mods(extra);
+                m.Append(extra.Smoothed(33f), Vector3.zero, 0f, Vector3.one, 1f);
+                return m;
+            }
+            m = new MeshBuilder();
             Shell(m);
             if (spec.Open) Frame(m); else Cabin(m);
             if (spec.Bed) Bed(m);
@@ -460,6 +471,14 @@ namespace RallyCar
             }
         }
 
+        void RoofLamps(MeshBuilder m)
+        {
+            float y = RoofY + (spec.Open ? 0.09f : 0.14f), z = f1 - 0.10f;
+            Set(m, 0f, Metal);
+            m.Tube(new[] { P(-w1 * 0.92f, y - 0.10f, z), P(w1 * 0.92f, y - 0.10f, z) }, 0.018f, 6, Dark, false);
+            for (int i = 0; i < 4; i++) Spot(m, (i - 1.5f) * 0.27f, y, z, 0.85f);
+        }
+
         void Lights(MeshBuilder m)
         {
             float[] nose = Keys[Keys.Length - 1], back = Keys[0];
@@ -551,13 +570,7 @@ namespace RallyCar
                 float x = (i - (spec.Lamps - 1) * 0.5f) * 0.24f;
                 Spot(m, x, ly - 0.012f, Nose - 0.06f - 0.05f * Mathf.Abs(x) / 0.24f, 0.78f);
             }
-            if (spec.RoofLamps)
-            {
-                float y = RoofY + (spec.Open ? 0.09f : 0.14f), z = f1 - 0.10f;
-                Set(m, 0f, Metal);
-                m.Tube(new[] { P(-w1 * 0.92f, y - 0.10f, z), P(w1 * 0.92f, y - 0.10f, z) }, 0.018f, 6, Dark, false);
-                for (int i = 0; i < 4; i++) Spot(m, (i - 1.5f) * 0.27f, y, z, 0.85f);
-            }
+            if (spec.RoofLamps) RoofLamps(m);
             // Barra de proteção dos utilitários.
             if (nosed.Boxy && !nosed.Clean)
             {
@@ -1035,7 +1048,10 @@ namespace RallyCar
         /// <summary>Roda com pneu de rally, aro e disco de freio. Eixo em X, centro no cubo; o lado de fora é "side".</summary>
         public MeshBuilder Wheel(int side)
         {
-            MeshBuilder m = new MeshBuilder();
+            // A roda de fábrica do modelo pronto; as outras da lista são as do jogo.
+            MeshBuilder m = spec.Model != null && look.Wheel == spec.Look[4] ? ModelFile.Part(spec.Model, fine, side < 0 ? 1 : 2) : null;
+            if (m != null) return m;
+            m = new MeshBuilder();
             int n = fine ? 48 : 18;
             // Perfil do pneu: (x, raio).
             float[][] tyre = fine ? new[]

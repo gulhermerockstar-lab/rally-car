@@ -23,6 +23,17 @@ namespace RallyCar
             sbyte[] map = new sbyte[n];
             for (int i = 0; i < n; i++) map[i] = -1;
             if (spec.Open) return map;
+            if (spec.Model != null)
+            {
+                // No modelo pronto só os retrovisores saem, e eles são emendados na porta: vale o lugar de cada ponto.
+                float belt = spec.Cabin[6] + spec.Lift, edge = spec.Cabin[2] + 0.05f, middle = spec.Cabin[0] - 0.60f;
+                for (int i = 0; i < n; i++)
+                {
+                    Vector3 p = points[i];
+                    if (Mathf.Abs(p.x) > edge && p.y > belt && p.y < belt + 0.18f && Mathf.Abs(p.z - middle) < 0.22f) map[i] = (sbyte)(p.x < 0f ? MirrorLeft : MirrorRight);
+                }
+                return map;
+            }
             int[] up = new int[n];
             Dictionary<long, int> same = new Dictionary<long, int>(n);
             for (int i = 0; i < n; i++)

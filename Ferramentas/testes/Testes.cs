@@ -22,6 +22,8 @@ public static class Testes
     {
         string filter = args.Length > 0 ? args[0] : "";
         int failed = 0, run = 0;
+        string folder = Environment.GetEnvironmentVariable("JOGO");
+        ModelFile.Read = n => System.IO.File.ReadAllBytes(System.IO.Path.Combine(folder, "../Resources/" + n + ".bytes"));
         foreach (System.Reflection.MethodInfo m in typeof(Testes).GetMethods(System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic))
         {
             if (!m.Name.StartsWith("Testa") || m.Name.IndexOf(filter, StringComparison.OrdinalIgnoreCase) < 0) continue;

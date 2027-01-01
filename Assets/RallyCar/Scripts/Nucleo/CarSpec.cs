@@ -62,6 +62,9 @@ namespace RallyCar
 
         public CarSpec Copy() { return (CarSpec)MemberwiseClone(); }
 
+        /// <summary>Ponteira direita do modelo pronto (a esquerda é o espelho); zero = calculada pelas medidas.</summary>
+        public Vector3 Exhaust;
+
         /// <summary>Saídas do escapamento, no espaço do carro; "exit" é para onde o fogo sai.</summary>
         public Vector3[] Pipes(out Vector3 exit)
         {
@@ -71,6 +74,7 @@ namespace RallyCar
                 return new[] { new Vector3(-0.20f, Cabin[6] + Lift + 0.32f, Cabin[1] - 0.50f), new Vector3(0.20f, Cabin[6] + Lift + 0.32f, Cabin[1] - 0.50f) };
             }
             exit = Vector3.back;
+            if (Exhaust != Vector3.zero) return new[] { Exhaust, new Vector3(-Exhaust.x, Exhaust.y, Exhaust.z) };
             float x = Keys[0][3] * 0.56f, y = Keys[0][1] + Lift - 0.10f, z = Keys[0][0] - (Round ? 0.035f : 0.09f);
             return Cylinders >= 6 ? new[] { new Vector3(x, y, z), new Vector3(-x, y, z) } : new[] { new Vector3(x, y, z) };
         }
@@ -86,6 +90,10 @@ namespace RallyCar
         public float[][] Keys;
         // Cabine: base (frente, trás, meia largura), teto (frente, trás, meia largura), alturas da cintura e do teto.
         public float[] Cabin;
+        /// <summary>Arquivo com a carroceria e as rodas modeladas à mão (ModelFile); null = o desenho sai das medidas abaixo, que aqui só servem para batidas e acessórios.</summary>
+        public string Model;
+        /// <summary>Não troca a frente, a traseira nem a cabine no criador, e também não doa as suas.</summary>
+        public bool Fixed { get { return Open || Model != null; } }
         public bool Bed, Open, Spare, Boxy, Round;
         /// <summary>Motor central e frente em cunha: para-choques baixos.</summary>
         public bool Low;
@@ -206,7 +214,7 @@ namespace RallyCar
         void Refine()
         {
             Voice = Key + ".0.0";
-            if (Open) return;
+            if (Fixed) return;
             float k = Clean ? 0.35f : Low ? 0.45f : Round ? 0.6f : Boxy ? 0.8f : 1f;
             Keys = (float[][])Keys.Clone();
             int n = Keys.Length;
@@ -237,7 +245,7 @@ namespace RallyCar
         {
             get
             {
-                if (Open) return new Vector4(-99f, -99f, -99f, 0f);
+                if (Fixed) return new Vector4(-99f, -99f, -99f, 0f); // os vãos do modelo já são de verdade
                 float front = Mathf.Min(Cabin[0] - 0.16f, FrontAxle - Arch - 0.10f), pillar = Pillars.y - 0.02f;
                 return new Vector4(front, pillar, Bed ? Cabin[1] - 0.02f : FourDoors ? RearAxle + Arch + 0.02f : -99f, 0.34f + Lift * 1.4f);
             }
@@ -247,7 +255,7 @@ namespace RallyCar
         {
             get
             {
-                if (Open) return new Vector4(99f, 99f, -99f, 0.5f);
+                if (Fixed) return new Vector4(99f, 99f, -99f, 0.5f);
                 return new Vector4(Keys[Keys.Length - 1][0] - 0.17f, Cabin[0] + 0.05f, Cabin[1] - Keys[0][0] > 0.35f && !Bed ? Cabin[1] - 0.04f : -99f, Keys[Keys.Length - 4][3] * 0.80f);
             }
         }
@@ -323,9 +331,9 @@ namespace RallyCar
         /// <summary>Próximo doador: pula o próprio carro e os de tubo, que não têm lataria para doar. Carro de tubo também não recebe.</summary>
         static int Donate(int v, int way, CarSpec own)
         {
-            if (own == null || own.Open) return 0;
+            if (own == null || own.Fixed) return 0;
             CarSpec d;
-            do { v = Turn(v, way, RallyCar.Kit.All.Length + 1); d = RallyCar.Kit.Donor(v); } while (d != null && (d.Open || d.Key == own.Key));
+            do { v = Turn(v, way, RallyCar.Kit.All.Length + 1); d = RallyCar.Kit.Donor(v); } while (d != null && (d.Fixed || d.Key == own.Key));
             return v;
         }
 

@@ -84,7 +84,9 @@ namespace RallyCar
             K("madame", "SEM PACIÊNCIA", "Larga e com escape lateral: +5% de força", 0.07f, 1.10f, 0.25f, 0.82f, 0.61f, 0.95f,
                 s => { s.Wide = 0.8f; s.SidePipes = true; s.Splitter = true; s.Torque *= 1.05f; }).Tune(1f, 1.1f, 1f, 1.15f).Motors("6 CIL. BITURBO", 6, 1.35f, "V8 DE LUXO", 8, 1.52f),
             K("vovozinho", "VOVÔ NERVOSO", "Largo, com persiana: 6% mais leve", 0.11f, 0.84f, 0.26f, 0.86f, 0.62f, 1.00f,
-                s => { s.Wide = 1.3f; s.Louvers = true; s.RoofLamps = true; s.Mass *= 0.94f; }).Tune(1.25f, 1.1f, 1f, 1.1f).Motors("MOTOR DE MOTO", 4, 1.40f, "V6 NO BANCO DE TRÁS", 6, 1.62f)
+                s => { s.Wide = 1.3f; s.Louvers = true; s.RoofLamps = true; s.Mass *= 0.94f; }).Tune(1.25f, 1.1f, 1f, 1.1f).Motors("MOTOR DE MOTO", 4, 1.40f, "V6 NO BANCO DE TRÁS", 6, 1.62f),
+            K("noturno", "NOITE NO CAIS", "Lâmina e escape lateral: turbo enche mais rápido", 0.03f, 1.02f, 0.23f, 0.84f, 0.60f, 1.00f,
+                s => { s.Splitter = true; s.SidePipes = true; s.Spool *= 1.35f; }).Tune(1.05f, 1.3f, 1f, 1.05f).Motors("V6 BITURBO", 6, 1.36f, "6 EM LINHA LENDÁRIO", 6, 1.56f)
         };
 
         static readonly Kit Plain = K("", "", "", 0.06f, 1f, 0.24f, 0.80f, 0.605f, 1f, s => { });
@@ -122,12 +124,12 @@ namespace RallyCar
             s.Keys = new float[stock.Keys.Length][];
             for (int i = 0; i < s.Keys.Length; i++) s.Keys[i] = (float[])stock.Keys[i].Clone();
             s.Cabin = (float[])stock.Cabin.Clone();
-            if (!s.Open)
+            if (!s.Fixed)
             {
                 CarSpec n = Kit.Donor(look.Nose), t = Kit.Donor(look.Tail), c = Kit.Donor(look.Cab);
-                if (t != null && !t.Open) Tail(s, t);
-                if (c != null && !c.Open) Cab(s, c);
-                if (n != null && !n.Open) Nose(s, n);
+                if (t != null && !t.Fixed) Tail(s, t);
+                if (c != null && !c.Fixed) Cab(s, c);
+                if (n != null && !n.Fixed) Nose(s, n);
             }
             if (look.Kit > 0) Kit.Of(stock).Wear(s);
             s.Armor = look.Armor;

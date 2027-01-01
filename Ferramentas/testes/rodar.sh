@@ -8,6 +8,7 @@
 set -euo pipefail
 aqui="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 dotnet="${DOTNET:-dotnet}"
+export JOGO="${JOGO:-$aqui/../../Assets/RallyCar/Scripts}"
 if [ -z "${SAIDA:-}" ]; then SAIDA="$(mktemp -d)"; trap 'rm -rf "$SAIDA"' EXIT; fi
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 "$dotnet" build "$aqui/testes.csproj" -c Release -v quiet -clp:NoSummary -o "$SAIDA/bin" "-p:BaseIntermediateOutputPath=$SAIDA/obj/" "-p:MSBuildProjectExtensionsPath=$SAIDA/obj/"

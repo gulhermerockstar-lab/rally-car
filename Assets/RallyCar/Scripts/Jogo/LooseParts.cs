@@ -59,7 +59,7 @@ namespace RallyCar
                 if (v.Count == 0) continue;
                 Vector3 center = Centers[part] = (low + high) * 0.5f;
                 for (int i = 0; i < v.Count; i++) v[i] -= center;
-                for (int f = 0; f < faces.Length; f += 3) if (Near[faces[f]] == part) { t.Add(to[faces[f]]); t.Add(to[faces[f + 1]]); t.Add(to[faces[f + 2]]); }
+                for (int f = 0; f < faces.Length; f += 3) if (Near[faces[f]] == part && Near[faces[f + 1]] == part && Near[faces[f + 2]] == part) { t.Add(to[faces[f]]); t.Add(to[faces[f + 1]]); t.Add(to[faces[f + 2]]); }
                 Mesh m = Meshes[part] = new Mesh();
                 m.name = "Peça solta";
                 m.SetVertices(v); m.SetNormals(n); m.SetUVs(0, u); m.SetUVs(1, rest); m.SetColors(c);

@@ -110,7 +110,7 @@ Shader "RallyCar/Carro"
             // Emenda dos para-choques.
             v = max(v, lado * step(_Tampas.x - 0.42, p.z) * step(p.y, _Cabine0.w - 0.20) * Vao(p.z - _Tampas.x + 0.30 - 0.35 * (p.y - 0.5)));
             // Tampa do tanque.
-            v = max(v, step(0.55, n.x) * Vao(length(float2(p.z - _Cabine0.y - 0.32, p.y - _Cabine0.w + 0.14)) - 0.065));
+            v = max(v, step(0.1, _Portas.w) * step(0.55, n.x) * Vao(length(float2(p.z - _Cabine0.y - 0.32, p.y - _Cabine0.w + 0.14)) - 0.065));
             return v;
         }
 

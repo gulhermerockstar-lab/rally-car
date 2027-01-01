@@ -120,7 +120,21 @@ namespace RallyCar
                 s => { s.Slim = 0.085f; s.Grip = 1.09f; s.Brakes = 1.6f; s.OffRoad = 0.45f; s.Cylinders = 6; s.Depth = 1.15f; s.Rough = 0.25f; s.Turbo = 0.7f; s.Painted = true; s.BlackRoof = true; }),
             With(Make("vovozinho", Form.Old, "HATCH CLÁSSICO", "Velhinho, leve e sem educação", 700, 190, 920f, 208f, 7200f, F(3.82f, 0.815f, 1.41f, 2.40f), F(0.74f, 0.955f, 0.885f, 0.05f), F(0.935f, 0.965f, 0.30f), F(0.80f, -1.74f, 0.14f, -1.40f, 0.555f), L(4, 0, 0, 0, 4, 1),
                 new Front { Style = Front.Fill.Slats, Low = 0.58f, High = 0.93f, WideLow = 1.55f, WideHigh = 1.55f, Frame = 2, MouthLow = 0.1f, MouthHigh = 0.1f, Corners = false, Plate = 0.36f }),
-                s => { s.Front = 0.80f; s.Grip = 1.0f; s.Brakes = 0.95f; s.Spring = 28000f; s.Cylinders = 4; s.Depth = 0.95f; s.Rough = 0.6f; s.Turbo = 0f; s.Round4 = 0.085f; s.Bumper = true; })
+                s => { s.Front = 0.80f; s.Grip = 1.0f; s.Brakes = 0.95f; s.Spring = 28000f; s.Cylinders = 4; s.Depth = 0.95f; s.Rough = 0.6f; s.Turbo = 0f; s.Round4 = 0.085f; s.Bumper = true; }),
+            // Modelo pronto (ver ModelFile e CREDITOS.md): as medidas foram tiradas dele.
+            With(Make("noturno", Form.Sedan, "SEDÃ ESPORTIVO", "Modelo 3D de ilvskf, licença CC BY 4.0", 9500, 480, 1680f, 290f, 7200f, F(4.76f, 0.90f, 1.46f, 2.85f), F(0.84f, 0.985f, 0.82f, 0.13f), F(0.95f, 1.09f, 0.35f), F(1.04f, -2.00f, 0.27f, -1.25f, 0.58f), L(4, 0, 3, 0, 2, 2), new Front()),
+                s =>
+                {
+                    s.Model = "sedanoturno"; s.Exhaust = new Vector3(0.485f, 0.325f, -2.42f);
+                    s.HalfTrack = 0.74f; s.TyreWidth = 0.30f; s.FrontAxle = 1.455f; s.RearAxle = -1.395f;
+                    s.Cabin = new[] { 1.04f, -2.00f, 0.775f, 0.27f, -1.25f, 0.58f, 0.95f, 1.43f };
+                    s.Keys = new[]
+                    {
+                        F(-2.45f, 0.355f, 0.99f, 0.66f), F(-2.37f, 0.30f, 1.07f, 0.74f), F(-2.15f, 0.29f, 1.095f, 0.825f), F(-1.395f, 0.223f, 1.03f, 0.906f), F(-0.80f, 0.195f, 1.0f, 0.899f), F(0.20f, 0.19f, 0.97f, 0.892f),
+                        F(0.96f, 0.185f, 1.0f, 0.896f), F(1.455f, 0.17f, 0.957f, 0.90f), F(1.84f, 0.182f, 0.893f, 0.884f), F(2.09f, 0.193f, 0.817f, 0.81f), F(2.22f, 0.212f, 0.76f, 0.69f), F(2.295f, 0.25f, 0.66f, 0.58f)
+                    };
+                    s.Front = 0.32f; s.Grip = 1.14f; s.Brakes = 1.4f; s.Cylinders = 6; s.Depth = 1.05f; s.Rough = 0.45f; s.Turbo = 1.1f;
+                })
         };
     }
 }

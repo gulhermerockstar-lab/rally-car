@@ -8,7 +8,7 @@
 
 Acelere em neve, terra, asfalto e areia, com câmbio manual ou automático e freio de mão para o drift.
 
-• 20 carros, cada um com motor, peso e comportamento próprios
+• 21 carros, cada um com motor, peso e comportamento próprios
 • Mundo aberto com rodovias, trânsito, semáforos, dia, noite e chuva
 • Circuitos na neve, na serra, no sertão, na praia, no cânion, no bosque e na cidade
 • Batidas que amassam a lataria, soltam peças e furam pneus

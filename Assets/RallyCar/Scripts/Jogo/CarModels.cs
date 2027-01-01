@@ -23,8 +23,18 @@ namespace RallyCar
         const int Spare = 6;
         static readonly List<Set> sets = new List<Set>();
 
+        static byte[] Read(string name)
+        {
+            TextAsset file = Resources.Load<TextAsset>(name);
+            if (file == null) { Debug.LogError("Modelo de carro não encontrado: " + name); return null; }
+            byte[] data = file.bytes;
+            Resources.UnloadAsset(file);
+            return data;
+        }
+
         public static Set Take(CarSpec spec, CarLook look)
         {
+            ModelFile.Read = Read;
             string key = spec.Key + "/" + look.Wing + "/" + look.Shape + "/" + look.Number + "/" + look.Wheel + "/" + spec.PipeSize.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + (spec.Cylinders >= 6 ? "d" : "") + (spec.Clean ? spec.Name : "");
             for (int i = 0; i < sets.Count; i++)
                 if (sets[i].Key == key && sets[i].Body != null)

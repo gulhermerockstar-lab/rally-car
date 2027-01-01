@@ -1,8 +1,8 @@
 # Rally Car
 
-Rally em 3D para um jogador ou até 4 pela internet, feito na **Unity 6 com URP**, para jogar no navegador do celular (deitado) e do computador. São 20 carros, 9 mapas (um deles é um mundo aberto) e corridas de até 8 carros (ou passeio sem corrida), com câmbio automático ou manual, acelerador regulável e freio de mão para drift. Moedas, carros e recordes ficam salvos no próprio aparelho ou, com o modo online ligado, na conta do jogador.
+Rally em 3D para um jogador ou até 4 pela internet, feito na **Unity 6 com URP**, para jogar no navegador do celular (deitado) e do computador. São 21 carros, 9 mapas (um deles é um mundo aberto) e corridas de até 8 carros (ou passeio sem corrida), com câmbio automático ou manual, acelerador regulável e freio de mão para drift. Moedas, carros e recordes ficam salvos no próprio aparelho ou, com o modo online ligado, na conta do jogador.
 
-Pistas, cidade, carros e sons são gerados por código. Vêm de fora: os céus (`Assets/StreamingAssets/Ceus`) e os detalhes de chão, rocha, parede e folhagem (`Assets/RallyCar/Fotos`; a folhagem é montada por `Ferramentas/folhagem.py`), feitos com fotos do [Poly Haven](https://polyhaven.com) de licença livre CC0, e a fonte Saira Condensed (licença livre OFL, em `Assets/RallyCar/Fontes`).
+Pistas, cidade, carros e sons são gerados por código. Vêm de fora: um dos carros (`Assets/RallyCar/Resources`, autor em [CREDITOS.md](CREDITOS.md)), os céus (`Assets/StreamingAssets/Ceus`) e os detalhes de chão, rocha, parede e folhagem (`Assets/RallyCar/Fotos`; a folhagem é montada por `Ferramentas/folhagem.py`), feitos com fotos do [Poly Haven](https://polyhaven.com) de licença livre CC0, e a fonte Saira Condensed (licença livre OFL, em `Assets/RallyCar/Fontes`).
 
 ## Abrir na Unity
 

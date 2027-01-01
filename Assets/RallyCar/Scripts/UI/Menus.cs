@@ -549,7 +549,7 @@ namespace RallyCar
             {
                 CarSpec d = Kit.Donor(from[i]);
                 buildValues[i].text = d == null ? "ORIGINAL" : d.Name.Length > 14 ? d.Name.Insert(d.Name.IndexOf(' ') + 1, "\n") : d.Name;
-                buildEffects[i].text = own.Open ? "Carro de tubos não troca a lataria" : d == null ? "A peça deste carro" : "Veio de outro carro: " + d.Kind;
+                buildEffects[i].text = own.Open ? "Carro de tubos não troca a lataria" : own.Fixed ? "Este carro é inteiriço: não troca a lataria" : d == null ? "A peça deste carro" : "Veio de outro carro: " + d.Kind;
             }
             buildValues[3].text = l.Kit > 0 ? kit.Name : "SEM KIT";
             buildEffects[3].text = l.Kit > 0 ? kit.Effect : "Só este carro tem: " + kit.Name;
