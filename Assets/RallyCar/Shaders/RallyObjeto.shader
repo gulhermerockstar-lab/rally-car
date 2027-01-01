@@ -12,6 +12,7 @@ Shader "RallyCar/Objeto"
         _Detalhe ("Forca do relevo", Range(0, 2)) = 0
         _DetalheEscala ("Repeticoes por metro", Float) = 0.5
         _Translucido ("Luz que atravessa a folhagem", Range(0, 1)) = 0
+        _Vento ("Balanco no vento", Range(0, 2)) = 0
         _Cutoff ("Recorte", Range(0, 1)) = 0.4
         [Toggle(_ALPHATEST_ON)] _Recorte ("Usar recorte", Float) = 0
         [Enum(UnityEngine.Rendering.CullMode)] _Cull ("Faces", Float) = 2
@@ -25,10 +26,28 @@ Shader "RallyCar/Objeto"
         CBUFFER_START(UnityPerMaterial)
             float4 _BaseMap_ST;
             half4 _TopoCor;
-            half _Folha, _Liso, _NeveTopo, _Detalhe, _DetalheEscala, _Translucido, _Cutoff;
+            half _Folha, _Liso, _NeveTopo, _Detalhe, _DetalheEscala, _Translucido, _Cutoff, _Vento;
         CBUFFER_END
         TEXTURE2D(_BaseMap); SAMPLER(sampler_BaseMap);
         TEXTURE2D(_DetalheMapa); SAMPLER(sampler_DetalheMapa);
+
+        // Vento: o tronco verga devagar e a ponta dos ramos treme. O peso de cada folha vem no lugar do número da peça
+        // (sempre abaixo de 0,5: planta não quebra). Na qualidade Baixa (_SombraMista = 0) fica parada e não custa nada.
+        float3 Balancar(float3 p, float peca)
+        {
+            p = Inteira(p, peca);
+            if (_Vento > 0.0 && _SombraMista > 0.5)
+            {
+                float3 pe = TransformObjectToWorld(float3(0, 0, 0));
+                float t = _Time.y, fase = (pe.x + pe.z) * 0.13, rajada = 0.65 + 0.35 * sin(t * 0.37 + fase * 0.4);
+                float verga = sin(t * 0.9 + fase) * 0.7 + sin(t * 1.63 + fase * 1.7) * 0.3;
+                float2 treme = float2(sin(t * 2.3 + fase * 3.0 + p.x * 1.9 + p.y), sin(t * 2.9 + fase * 2.0 + p.z * 2.1 + p.y * 1.3));
+                p.xz += (float2(0.8, 0.6) * verga * (p.y * p.y * 0.0009 + peca * 0.07) + treme * peca * 0.085) * rajada * _Vento;
+            }
+            return p;
+        }
+        // Os passos de sombra e profundidade (RallyPassos.hlsl) passam pelo mesmo balanço.
+        #define Inteira(p, peca) Balancar(p, peca)
         ENDHLSL
 
         Pass

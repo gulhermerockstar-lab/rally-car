@@ -191,6 +191,16 @@ namespace RallyCar.EditorTools
             return Save(m, Folder + "/" + name + ".mat");
         }
 
+        /// <summary>Sombra de contato das plantas. Fica em Resources: quem usa é Meadow, criado durante o jogo.</summary>
+        public static void PlantShadow()
+        {
+            EnsureFolder(Folder + "/Resources");
+            Material m = new Material(FindShader("SombraPlanta"));
+            m.name = "SombraPlanta";
+            m.enableInstancing = true;
+            Save(m, Folder + "/Resources/SombraPlanta.mat");
+        }
+
         public static Mesh Mesh(string name, MeshBuilder data)
         {
             Mesh m = data.ToMesh(name);

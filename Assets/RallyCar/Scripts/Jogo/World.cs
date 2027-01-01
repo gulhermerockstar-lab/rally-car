@@ -121,6 +121,7 @@ namespace RallyCar
             level = tier;
             if (Traffic != null) Traffic.SetQuality(tier);
             if (Life != null) Life.SetQuality(tier);
+            if (Field != null) Field.SetQuality(tier);
             treeNear = low ? 32f : high ? 60f : 45f;
             treeFar = (low ? 75f : high ? 150f : 110f) * Sight;
             treeShadow = low ? 0f : high ? 105f : 75f;
@@ -244,6 +245,13 @@ namespace RallyCar
             yield return Report(progress, 0.65f);
 
             MakeTrees();
+            if (Application.isPlaying)
+            {
+                Field = new GameObject("Mato").AddComponent<Meadow>();
+                Field.transform.SetParent(root, false);
+                Field.Setup(this, grassMaterial, shrubMaterial, rockMaterial);
+                Field.SetQuality(level);
+            }
             places = new Place[Tiles.Tiles.Length];
             for (int i = 0; i < places.Length; i++)
             {
@@ -261,6 +269,8 @@ namespace RallyCar
         public Traffic Traffic { get; private set; }
         /// <summary>Semáforos, pássaros, folhas e fumaça em volta da câmera; nulo fora do jogo.</summary>
         public CityLife Life { get; private set; }
+        /// <summary>Capim, moitas e pedras soltas em volta da câmera (Média e Alta); nulo fora do jogo.</summary>
+        public Meadow Field { get; private set; }
         QualityTier level = QualityTier.Medium;
         readonly List<RallyCar.Props.Solid> solids = new List<RallyCar.Props.Solid>();
 
@@ -874,6 +884,7 @@ namespace RallyCar
             felled.Clear();
             if (Wreck != null) Wreck.Clear();
             Life = null;
+            Field = null;
             Traffic = null; // o objeto vai embora junto com o cenário
             LakeRenderer = null;
             next = 0;
