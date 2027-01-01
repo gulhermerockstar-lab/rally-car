@@ -4,11 +4,14 @@ const SITE = process.env.SITE || "https://gulhermerockstar-lab.github.io/rally-c
 const shot = (n) => { try { execSync(`adb exec-out screencap -p > fotos/${n}.png`); } catch (e) {} };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const CAR = "compacto;0,0,0,0,0,0,0,0,0,0";
+// O teclado cobre os botões: com ele aberto, foto do campo em uso; depois fecha, como a pessoa faz.
+const hide = async (p, n) => { if (n) { await wait(3000); shot(n); } await p.evaluate(() => document.activeElement && document.activeElement.blur()); await wait(2500); };
 async function sign(p, name, pass) {
   await p.evaluate((c) => window.rallyOnline.abrir(c), CAR);
   await wait(1500);
   await p.locator("#online-corpo input[type=text]").first().fill(name);
   await p.locator("#online-corpo input[type=password]").first().fill(pass);
+  await hide(p, name.startsWith("andr") && "teclado");
   await p.locator("text=CRIAR CONTA NOVA").first().click({ timeout: 120000 });
   await p.waitForFunction(() => document.getElementById("online-titulo").textContent === "SALAS", null, { timeout: 120000 });
 }
@@ -20,7 +23,7 @@ async function erase(p, pass, who) {
     if (await out.count()) { await out.first().click({ timeout: 120000 }); await wait(2000); }
     await p.locator("text=CONTA E SENHA").first().click({ timeout: 120000 });
     await p.locator("text=EXCLUIR CONTA").first().click({ timeout: 120000 });
-    await p.locator("#online-corpo input[type=password]").first().fill(pass);
+    await p.locator("#online-corpo input[type=password]").first().fill(pass); await hide(p);
     await p.locator("text=EXCLUIR PARA SEMPRE").first().click({ timeout: 120000 });
     await p.waitForFunction(() => /Conta excluída/.test(document.getElementById("online-aviso").textContent), null, { timeout: 90000 });
     console.log(who + ": conta de teste excluída");
@@ -46,7 +49,7 @@ async function erase(p, pass, who) {
     await web.waitForSelector(".codigo", { timeout: 90000 });
     const code = (await web.locator(".codigo").textContent()).trim();
     console.log("sala", code);
-    await app.locator("#online-corpo input[type=text]").last().fill(code);
+    await app.locator("#online-corpo input[type=text]").last().fill(code); await hide(app);
     await app.locator("text=ENTRAR NA SALA").first().dispatchEvent("click"); // clique direto: o WebView do Android 11 não deixa simular o dedo aqui
     await app.waitForSelector(".codigo", { timeout: 90000 }); await wait(2500); shot("online2");
     await web.locator("text=COMEÇAR CORRIDA").click({ timeout: 120000 });

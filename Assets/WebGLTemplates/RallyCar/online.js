@@ -533,6 +533,10 @@
   });
   window.addEventListener("pagehide", function () { if (room) { say({ t: "saiu" }); call("sair_sala"); } });
   window.addEventListener("online", function () { if (ready && token && !me) restore(false); else flushSave(); });
+  // Com o celular deitado, o teclado cobre metade da tela: o campo em uso rola para a parte que sobrou.
+  function seeField() { setTimeout(function () { var f = document.activeElement; if (page && f && /^(INPUT|SELECT)$/.test(f.tagName) && f.scrollIntoView) f.scrollIntoView({ block: "center" }); }, 120); }
+  window.addEventListener("resize", seeField);
+  if (window.visualViewport) window.visualViewport.addEventListener("resize", seeField);
   // Página escondida ou fechando: o jogo entrega na hora o que ia juntar por mais alguns segundos.
   ["visibilitychange", "pagehide"].forEach(function (n) { (n === "pagehide" ? window : document).addEventListener(n, function () { if (me && (n === "pagehide" || document.hidden)) game("SaveNow"); }); });
 })();
