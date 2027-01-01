@@ -613,7 +613,7 @@ namespace RallyCar
         public MeshBuilder City(Tile t)
         {
             MeshBuilder m = new MeshBuilder();
-            foreach (Building b in t.Buildings) if (b.House) House(m, b); else Tower(m, b);
+            foreach (Building b in t.Buildings) if (b.House) Props.House(this, m, b); else Tower(m, b);
             if (Track.HasCity)
                 for (int bz = 0; bz < Map.CityBlocks; bz++)
                     for (int bx = 0; bx < Map.CityBlocks; bx++)
