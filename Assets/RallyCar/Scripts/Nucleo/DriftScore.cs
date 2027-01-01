@@ -10,7 +10,7 @@ namespace RallyCar
     {
         public const float MinSpeed = 38f, MinAngle = 15f, MaxAngle = 110f;
         const float Grace = 1.1f, Step1 = 2.5f, PointsPerCoin = 25f, Least = 200f;
-        const int MaxMultiplier = 5;
+        const int MaxMultiplier = 5, MostCoins = 300; // um drift sem fim (em círculos) não paga sem fim
 
         /// <summary>Pontos do drift em andamento, já multiplicados.</summary>
         public float Points { get; private set; }
@@ -66,7 +66,7 @@ namespace RallyCar
             int points = Mathf.RoundToInt(Points), coins = 0;
             if (Points >= Least)
             {
-                coins = Mathf.FloorToInt(points / PointsPerCoin);
+                coins = Mathf.Min(MostCoins, Mathf.FloorToInt(points / PointsPerCoin));
                 Total += points;
                 Coins += coins;
                 Best = Mathf.Max(Best, points);
