@@ -62,6 +62,16 @@ namespace RallyCar.EditorTools
         /// <summary>Textura feita de fotos (Assets/RallyCar/Fotos): cor dividida pela média, ou relevo com a altura no azul.</summary>
         public static Texture2D Photo(string name, bool color) { return Import(name, Root + "/Fotos/" + name + ".jpg", color, false); }
 
+        /// <summary>Recortes de folhas, ramos e capim (Assets/RallyCar/Fotos, montados por Ferramentas/folhagem.py), para também fotografar as árvores de longe.</summary>
+        public static Color[] PhotoPixels(string name)
+        {
+            Texture2D t = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+            if (!t.LoadImage(File.ReadAllBytes(Root + "/Fotos/" + name + ".png"))) throw new Exception("Textura " + name + ".png não encontrada em " + Root + "/Fotos.");
+            Color[] p = t.GetPixels();
+            UnityEngine.Object.DestroyImmediate(t);
+            return p;
+        }
+
         static Texture2D Import(string name, string path, bool color, bool alphaShape)
         {
             TextureImporter i = (TextureImporter)AssetImporter.GetAtPath(path);

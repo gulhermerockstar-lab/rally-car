@@ -85,8 +85,8 @@ Shader "RallyCar/Objeto"
                     half3 d = half3(0, x.x - 0.5, x.y - 0.5) * w.x + half3(y.x - 0.5, 0, y.y - 0.5) * w.y + half3(z.y - 0.5, z.x - 0.5, 0) * w.z;
                     N = normalize(N + d * _Detalhe * 2.0);
                 }
-                half cinza = 0.45 + 0.9 * dot(base.rgb, half3(0.333, 0.333, 0.333));
-                half3 albedo = lerp(base.rgb, cinza.xxx, _Folha) * CorVertice(i.cor.rgb) * (0.65 + 0.7 * altura);
+                // Folhagem neutra: a foto traz claro, escuro e um pouco de matiz; a cor é do vértice.
+                half3 albedo = lerp(base.rgb, 0.1 + 2.0 * base.rgb, _Folha) * CorVertice(i.cor.rgb) * (0.65 + 0.7 * altura);
                 half topo = smoothstep(0.42, 0.62, N.y + (altura - 0.5) * 0.6) * _NeveTopo;
                 albedo = lerp(albedo, _TopoCor.rgb, topo);
 

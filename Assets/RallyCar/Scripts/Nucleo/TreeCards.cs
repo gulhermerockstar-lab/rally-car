@@ -63,17 +63,11 @@ namespace RallyCar
                         if (s.a < 0.4f) continue;
                         depth[y * w + x] = z;
                         Color vc = tree.Colors[ia];
-                        vc = new Color(vc.r / tone.r, vc.g / tone.g, vc.b / tone.b, vc.a);
                         float ao = tree.Colors[ia].a * u + tree.Colors[ib].a * v + tree.Colors[ic].a * k;
                         Vector3 n = tree.Normals[ia] * u + tree.Normals[ib] * v + tree.Normals[ic] * k;
-                        float shade = (0.55f + 0.45f * ao) * (0.80f + 0.25f * Mathf.Max(0f, Vector3.Dot(n.normalized, light)));
-                        if (leaf.a > 0f)
-                        {
-                            // Mesma conta do shader RallyCar/Objeto com _Folha = 1.
-                            float g = 0.45f + 0.9f * (s.r + s.g + s.b) / 3f;
-                            s = new Color(g, g, g, 1f);
-                        }
-                        color[y * w + x] = new Color(Mathf.Clamp01(s.r * vc.r * shade), Mathf.Clamp01(s.g * vc.g * shade), Mathf.Clamp01(s.b * vc.b * shade), 1f);
+                        float shade = (0.50f + 0.50f * ao) * (0.82f + 0.25f * Mathf.Max(0f, Vector3.Dot(n.normalized, light)));
+                        // Mesma conta do shader RallyCar/Objeto, em luz linear; com _Folha = 1 a textura é neutra.
+                        color[y * w + x] = new Color(Mix(s.r, vc.r, tone.r, shade, leaf.a > 0f), Mix(s.g, vc.g, tone.g, shade, leaf.a > 0f), Mix(s.b, vc.b, tone.b, shade, leaf.a > 0f), 1f);
                     }
             }
             // Cor média no fundo transparente: sem contorno escuro nos mipmaps.
@@ -95,6 +89,12 @@ namespace RallyCar
                     c.a = a;
                     atlas[(line + y) * Width + column + x] = c;
                 }
+        }
+
+        static float Mix(float map, float vertex, float tone, float shade, bool neutral)
+        {
+            float c = Mathf.Pow(map, 2.2f);
+            return Mathf.Clamp01(Mathf.Pow((neutral ? 0.1f + 2f * c : c) * Mathf.Pow(vertex / tone, 2.2f) * shade, 1f / 2.2f));
         }
 
         static Vector2 Pixel(Vector3 p, int w, int h, float radius, float height) { return new Vector2((p.x / radius * 0.5f + 0.5f) * w, p.y / height * h); }
