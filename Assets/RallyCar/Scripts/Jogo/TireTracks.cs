@@ -76,7 +76,7 @@ namespace RallyCar
         /// <summary>Interrompe a fita, por exemplo quando o carro é recolocado na pista.</summary>
         public void Break() { for (int i = 0; i < 4; i++) linked[i] = false; }
 
-        readonly Color32[] tints = new Color32[8];
+        readonly Color32[] tints = new Color32[(int)Surface.Sand + 1];
 
         /// <summary>Troca de mapa: apaga tudo e escolhe a cor da marca em cada piso.</summary>
         public void SetMap(MapInfo map)

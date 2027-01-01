@@ -72,13 +72,14 @@ namespace RallyCar
             tracks.Setup(car, TrackMaterial, player ? 11 : 3);
             car.Impact += OnImpact;
             car.Crash += OnCrash;
+            car.Scraped += OnScraped;
             car.WheelHurt += OnWheel;
             car.Exploded += OnExploded;
         }
 
         void OnDestroy()
         {
-            if (car != null) { car.Impact -= OnImpact; car.Crash -= OnCrash; car.WheelHurt -= OnWheel; car.Exploded -= OnExploded; }
+            if (car != null) { car.Impact -= OnImpact; car.Crash -= OnCrash; car.Scraped -= OnScraped; car.WheelHurt -= OnWheel; car.Exploded -= OnExploded; }
             Mend();
             if (paint != null) Destroy(paint);
             if (tracks != null) Destroy(tracks.gameObject);
@@ -154,6 +155,7 @@ namespace RallyCar
             tracks.Break();
             spray.Clear();
             fire.Clear();
+            for (int i = 0; i < 4; i++) aloft[i] = 0f;
             backfire.Reset();
         }
 
@@ -281,6 +283,44 @@ namespace RallyCar
         {
             int n = Mathf.RoundToInt(Mathf.Clamp(speed * 1.6f, 4f, 24f) * amount);
             for (int i = 0; i < n; i++) Puff(point, Random.onUnitSphere * speed * 0.35f + Vector3.up * 2f, Random.Range(0.4f, 1.1f), dust, 0.7f, 1f);
+            if (speed > 5f && Close) Sparks(point, car.Body.linearVelocity * 0.4f, Mathf.Min(speed * 0.3f, 6f), Mathf.RoundToInt(Mathf.Min(speed * 0.8f, 14f) * amount));
+        }
+
+        bool Close { get { return player || world.Eye == null || (world.Eye.transform.position - transform.position).sqrMagnitude < EffectRange * EffectRange; } }
+
+        void Sparks(Vector3 at, Vector3 along, float spread, int n)
+        {
+            for (int i = 0; i < n; i++) Flare(at, along * Random.Range(0.4f, 1f) + Random.insideUnitSphere * spread + Vector3.up * Random.Range(0.3f, 2f), Random.Range(0.025f, 0.06f), Flame, 1f, Random.Range(0.12f, 0.4f));
+        }
+
+        /// <summary>Lataria na mureta ou no asfalto solta faíscas para trás; arrastando em terra ou neve, levanta poeira.</summary>
+        void OnScraped(Vector3 point, Vector3 away, float speed)
+        {
+            if (model == null || !Close) return;
+            bool floor = away.y > 0.6f, hard = !floor;
+            if (floor) for (int i = 0; i < 4; i++) if (car.States[i].Grounded) { hard = car.States[i].Surface == Surface.Asphalt; break; }
+            if (hard) Sparks(point + away * 0.03f, car.Body.linearVelocity * 0.55f + away * 1.5f, 1.2f, Mathf.Max(1, Mathf.RoundToInt(Mathf.Clamp(speed * 0.16f, 1f, 5f) * amount)));
+            else Puff(point, car.Body.linearVelocity * 0.3f + Vector3.up * 1.5f + Random.insideUnitSphere, Random.Range(0.4f, 0.9f), dust, 0.5f, 1f);
+        }
+
+        readonly float[] aloft = new float[4];
+
+        /// <summary>Roda que volta ao chão depois de um salto espirra para os lados o que houver no piso.</summary>
+        void Land(int i, float dt)
+        {
+            CarController.WheelState s = car.States[i];
+            if (!s.Grounded) { aloft[i] += dt; return; }
+            float air = aloft[i];
+            aloft[i] = 0f;
+            if (air < 0.25f) return;
+            bool paved = s.Surface == Surface.Asphalt && Weather.Wet < 0.3f;
+            Color color = paved ? new Color(0.80f, 0.81f, 0.83f, 1f) : s.Surface == Surface.Mud ? mud : dust;
+            int n = Mathf.RoundToInt(Mathf.Clamp(air * 14f, 4f, 12f) * (paved ? 0.5f : 1f) * amount);
+            for (int k = 0; k < n; k++)
+            {
+                float turn = Random.value * 6.2832f, push = Random.Range(1.5f, 4f);
+                Puff(s.Point, car.Body.linearVelocity * 0.45f + new Vector3(Mathf.Cos(turn) * push, Random.Range(0.6f, 2.2f), Mathf.Sin(turn) * push), Random.Range(0.5f, 1.2f), color, paved ? 0.3f : 0.55f, 1.3f);
+            }
         }
 
         // ------------------------------------------------------------ lataria
@@ -567,12 +607,12 @@ namespace RallyCar
         {
             if (car == null || model == null) return;
             float dt = Time.deltaTime;
-            bool close = player || world.Eye == null || (world.Eye.transform.position - transform.position).sqrMagnitude < EffectRange * EffectRange;
+            bool close = Close;
             tracks.Paused = !close;
             bool muddy = false;
             for (int i = 0; i < 4; i++)
             {
-                if (close) { if (car.Tyres[i] == CarController.Tyre.Lost) Scrape(i, dt); else Spray(i, dt); }
+                if (close) { if (car.Tyres[i] == CarController.Tyre.Lost) Scrape(i, dt); else { Land(i, dt); Spray(i, dt); } }
                 muddy |= car.States[i].Grounded && car.States[i].Surface == Surface.Mud;
             }
 
@@ -625,7 +665,7 @@ namespace RallyCar
             bool rubber = soft == 0f;
             float heat = car.TyreHeat(i), rub = rubber ? s.Skid * Mathf.Min(1.5f, s.Load) * Mathf.Clamp01((s.Slide - 1.5f) / 9f) * (0.55f + 0.6f * heat) : Mathf.Clamp01((s.Slide - 1f) / 10f) * Mathf.Lerp(0.6f, 1.2f, Mathf.Clamp01(s.Load * 0.6f));
             if (rubber) { dense = Mathf.Lerp(0.35f, 0.75f, rub); life = Mathf.Lerp(1.1f, 2f, rub); }
-            float rate = (Mathf.Clamp01((speed - 5f) / 30f) * 20f * soft + rub * 55f * Mathf.Max(soft, 0.5f)) * amount;
+            float rate = (Mathf.Clamp01((speed - 5f) / 30f) * 20f * soft + rub * 55f * Mathf.Max(soft, 0.65f)) * amount;
             debt[i] = Mathf.Min(debt[i] + rate * dt, 6f);
             if (debt[i] < 1f) return;
             Vector3 back = car.Body.GetPointVelocity(s.Point);
@@ -636,6 +676,10 @@ namespace RallyCar
                 Vector3 v = back * Random.Range(0.25f, 0.55f) + thrown + Vector3.up * Random.Range(0.8f, 2.6f) + Random.insideUnitSphere * 0.9f;
                 // Dois tamanhos na proporção 1:2: grãos e nuvens. Lama sai em pelotas.
                 bool cloud = Random.value < 0.4f && !clods;
+                // Fumaça de pneu: nuvens largas que ficam para trás do carro e crescem com o arrasto.
+                if (rubber) { Puff(s.Point + Random.insideUnitSphere * 0.15f, back * Random.Range(0.1f, 0.3f) + thrown * 0.5f + Vector3.up * Random.Range(0.4f, 1.3f) + Random.insideUnitSphere * 0.6f, Random.Range(0.7f, 1.1f) * (1f + 0.8f * rub), color, 0.42f * dense, life); continue; }
+                // Terra e cascalho: a roda que patina também atira torrões e pedrinhas.
+                if (rub > 0.35f && (s.Surface == Surface.Gravel || s.Surface == Surface.Dirt) && Random.value < 0.25f) { Puff(s.Point + Vector3.up * 0.05f, v * 1.5f + Vector3.up * 1.2f, Random.Range(0.05f, 0.13f), color * 0.45f, 0.95f, 0.8f); continue; }
                 Puff(s.Point + Random.insideUnitSphere * 0.12f, clods ? v * 1.35f : v, clods ? Random.Range(0.12f, 0.34f) : cloud ? 0.9f : 0.45f, color, Mathf.Min(1f, (cloud ? 0.34f : 0.62f) * dense), life);
             }
         }
