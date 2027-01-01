@@ -243,7 +243,7 @@ namespace RallyCar
             if (bank == null) return;
             exhaust.pitch = Random.Range(0.92f, 1.06f);
             exhaust.PlayOneShot(bank.Boom, 1f);
-            if (player) ControlSettings.Shake(1f, 1f, 700);
+            if (player) { Ear.Duck = 1f; ControlSettings.Shake(1f, 1f, 700); }
         }
 
         /// <summary>
@@ -291,8 +291,9 @@ namespace RallyCar
                 if (speed > 13f) what = (int)RoadSounds.Hit.Heavy;
                 else if (speed < 3.5f) what = (int)RoadSounds.Hit.Light;
             }
-            float loud = Mathf.Clamp01(0.10f + speed / 15f);
-            Effect(Random.Range(0.88f, 1.12f)).PlayOneShot(bank.Hit((RoadSounds.Hit)what), loud * (player ? 0.62f : 0.9f));
+            float loud = SoundMix.Crash(speed);
+            if (player) Ear.Duck = Mathf.Max(Ear.Duck, SoundMix.Duck(speed));
+            Effect(Random.Range(0.88f, 1.12f)).PlayOneShot(bank.Hit((RoadSounds.Hit)what), loud * (player ? 1f : SoundMix.Outside(Ear.Inside)));
             // A forte contra madeira ainda estala a madeira.
             if (struckTree && what == (int)RoadSounds.Hit.Heavy) Effect(0.9f).PlayOneShot(bank.Hit(RoadSounds.Hit.Wood), 0.4f);
             if (player && speed > 2f) ControlSettings.Shake(Mathf.Clamp01(speed / 12f), Mathf.Clamp01(speed / 7f), 90 + (int)(Mathf.Min(speed, 20f) * 14f));
@@ -387,7 +388,7 @@ namespace RallyCar
             dip = Mathf.MoveTowards(dip, 0f, dt * 6f);
 
             // Corte de giro: o motor "engasga" 14 vezes por segundo. Na troca o som afunda e volta.
-            float cut = (d.OnLimiter && Mathf.Repeat(Time.time * 14f, 1f) < 0.45f ? 0.4f : 1f) * (1f - 0.45f * dip) * fade * (car.Wrecked ? 0f : 1f) * master;
+            float cut = (d.OnLimiter && Mathf.Repeat(Time.time * 14f, 1f) < 0.45f ? 0.4f : 1f) * (1f - 0.45f * dip) * fade * (car.Wrecked ? 0f : 1f) * master * (player ? SoundMix.Under(Ear.Duck, 0.5f) : SoundMix.Outside(Ear.Inside));
             float strength = EngineMix.Strength(revs, car.Spec.Loud, player) * cut, bend = player ? 1f : Ear.Doppler(transform.position, car.Body.linearVelocity);
             float open = EngineMix.Open(load), shut = EngineMix.Shut(load);
             for (int i = 0; i < off.Length; i++)
@@ -415,7 +416,7 @@ namespace RallyCar
         {
             Drivetrain d = car.Drivetrain;
             float boost = car.Engaged ? d.Boost : 0f, speed = car.SpeedKmh;
-            turbo.Set(bank.Turbo, car.Wrecked ? 0f : boost * boost * 0.055f * car.Spec.Turbo * master, 0.45f + 0.85f * boost * (0.6f + 0.4f * revs), dt, 14f);
+            turbo.Set(bank.Turbo, car.Wrecked ? 0f : SoundMix.Turbo(boost) * car.Spec.Turbo * master, 0.45f + 0.85f * boost * (0.6f + 0.4f * revs), dt, 14f);
             gears.Set(bank.Gears, Mathf.Clamp01(speed / 70f) * (0.016f + 0.020f * load) * (1f + 0.8f * Ear.Inside) * master, 0.35f + speed / 95f / Mathf.Max(1, Mathf.Abs(d.Gear)) * 1.6f, dt);
             // Tirou o pé com a turbina cheia: alívio de pressão.
             if (lastThrottle > 0.6f && throttle < 0.25f && !d.IsShifting && boost > 0.45f && car.Spec.Turbo > 0.3f)
@@ -423,7 +424,7 @@ namespace RallyCar
             lastThrottle = Mathf.MoveTowards(lastThrottle, throttle, dt * 6f);
             // O ar cresce com o quadrado da velocidade; no vácuo do carro da frente ele fica turbulento.
             float air = Mathf.Clamp01(speed / 210f);
-            wind.Set(bank.Wind, (0.012f + air * air * 0.42f) * (1f - 0.25f * Ear.Inside) + car.Draft * 0.14f, 0.78f + speed / 300f + car.Draft * 0.25f, dt);
+            wind.Set(bank.Wind, SoundMix.Wind(air, car.Draft, Ear.Inside) * SoundMix.Under(Ear.Duck, 0.7f), 0.78f + speed / 300f + car.Draft * 0.25f, dt);
         }
 
         /// <summary>Pneus: cada roda diz em que piso está e quanto escorrega.</summary>
@@ -439,15 +440,15 @@ namespace RallyCar
                 if (s.Surface == Surface.Asphalt) { hardShare += 0.25f; hardSlide = Mathf.Max(hardSlide, s.Slide); }
                 else { softShare += 0.25f; softSlide = Mathf.Max(softSlide, s.Slide); loose = RoadSounds.KindOf(s.Surface); }
             }
-            float wet = Mathf.Clamp01(Weather.Wet), roll = Mathf.Clamp01(speed / 120f), inside = 1f + 0.35f * Ear.Inside;
-            hard.Set(bank.Asphalt, hardShare * roll * (0.34f - 0.10f * wet) * inside, 0.62f + speed / 230f, dt);
+            float wet = Mathf.Clamp01(Weather.Wet), roll = Mathf.Clamp01(speed / 120f), inside = Ear.Inside, under = SoundMix.Under(Ear.Duck, 0.6f);
+            hard.Set(bank.Asphalt, hardShare * SoundMix.Asphalt(roll, wet, inside) * under, 0.62f + speed / 230f, dt);
             // A mesma voz serve ao piso solto e à água do asfalto molhado: raramente aparecem juntos.
             bool spray = softShare < 0.3f && hardShare > 0.2f && wet > 0.15f;
             if (spray) soft.Set(bank.Wet, hardShare * wet * Mathf.Clamp01(speed / 130f) * 0.50f, 0.80f + speed / 420f, dt);
-            else soft.Set(bank.Roll(loose), softShare * Mathf.Clamp01(speed / 85f) * 0.52f * inside, 0.72f + speed / 260f, dt);
+            else soft.Set(bank.Roll(loose), softShare * SoundMix.Loose(Mathf.Clamp01(speed / 85f), inside) * under, 0.72f + speed / 260f, dt);
             // No asfalto seco a borracha canta; molhado, quase não canta: só chia.
             float sing = Mathf.Clamp01((hardSlide - 2.4f) / 7f);
-            squeal.Set(bank.Squeal, hardShare * sing * Mathf.Clamp01(speed / 12f + hardSlide / 14f) * 0.46f * (1f - 0.72f * wet), 0.84f + Mathf.Clamp01(hardSlide / 22f) * 0.34f, dt, 16f);
+            squeal.Set(bank.Squeal, hardShare * SoundMix.Squeal(sing * Mathf.Clamp01(speed / 12f + hardSlide / 14f), wet, inside) * under, 0.84f + Mathf.Clamp01(hardSlide / 22f) * 0.34f, dt, 16f);
             slide.Set(bank.Slide(loose), softShare * Mathf.Clamp01((softSlide - 1.5f) / 8f) * 0.72f, 0.82f + Mathf.Clamp01(softSlide / 20f) * 0.36f, dt, 14f);
             grinding = Mathf.MoveTowards(grinding, 0f, dt * 4f);
             scrape.Set(bank.Scrape, Mathf.Max(grinding * 0.42f, limping * Mathf.Clamp01(speed / 45f) * 0.40f), 0.8f + speed / 300f, dt, 18f);

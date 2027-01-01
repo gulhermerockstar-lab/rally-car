@@ -12,6 +12,8 @@ namespace RallyCar
         public static Vector3 Position, Velocity;
         /// <summary>1 com a câmera dentro do carro, 0 fora.</summary>
         public static float Inside;
+        /// <summary>Logo depois de uma batida, de 1 a 0: o motor e o ambiente dão lugar a ela.</summary>
+        public static float Duck;
         static bool known;
 
         public static void Follow(Vector3 at, float dt, float inside)
@@ -24,6 +26,7 @@ namespace RallyCar
                 Velocity = Vector3.Lerp(Velocity, v, 1f - Mathf.Exp(-dt * 8f));
             }
             known = true;
+            Duck = Mathf.MoveTowards(Duck, 0f, dt * 1.8f);
             Position = at;
             Inside = Mathf.MoveTowards(Inside, inside, dt * 5f);
         }
