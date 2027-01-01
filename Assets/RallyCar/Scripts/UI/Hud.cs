@@ -20,9 +20,13 @@ namespace RallyCar
 
         static readonly Vector2 TopLeft = new Vector2(0f, 1f), Top = new Vector2(0.5f, 1f), TopRight = Vector2.one, Bottom = new Vector2(0.5f, 0f);
         static readonly Vector2 BottomLeft = Vector2.zero, BottomRight = new Vector2(1f, 0f), Center = new Vector2(0.5f, 0.5f), Left = new Vector2(0f, 0.5f);
-        /// <summary>Fim da escala do conta-giros: cresce nas motos, que giram muito mais.</summary>
+        /// <summary>Fim da escala do painel simples.</summary>
         float TopRpm = 9000f;
         GameObject help;
+        Dials dials;
+        bool dialsSmall;
+        int panelKind = -1;
+        RectTransform simple, damageRect, draftRect, helpRect, wheelBox, arrowLeft, arrowRight, levelBox;
 
         UiKit ui;
         Menus menus;
@@ -56,11 +60,13 @@ namespace RallyCar
             if (EventSystem.current == null)
             {
                 GameObject e = new GameObject("Eventos");
-                e.AddComponent<EventSystem>();
+                EventSystem.current = e.AddComponent<EventSystem>();
                 // Este módulo entende vários dedos ao mesmo tempo.
                 InputSystemUIInputModule module = e.AddComponent<InputSystemUIInputModule>();
                 module.AssignDefaultActions();
                 module.pointerBehavior = UIPointerBehavior.SingleMouseOrPenButMultiTouchAndTrack;
+                // Setas e controle nos menus são tratados em MenusFocus.cs.
+                EventSystem.current.sendNavigationEvents = false;
             }
 
             safe = UiKit.Fill("Area segura", o.transform);
@@ -73,6 +79,7 @@ namespace RallyCar
             BuildLoading(o.transform);
             BuildRotate(o.transform);
             Race.Message += Show;
+            new GameObject("Som do lugar").AddComponent<SoundScape>().Setup(Race);
         }
 
         void OnDestroy() { if (Race != null) Race.Message -= Show; }
@@ -105,7 +112,11 @@ namespace RallyCar
             time = ui.Label(UiKit.Rect("Cronometro", timeBox, Top, 0f, -10f, 330f, 74f), "0:00.00", 70, UiKit.Paper, TextAnchor.MiddleCenter, true);
             best = ui.Label(UiKit.Rect("Melhor", timeBox, Bottom, 0f, 10f, 330f, 38f), "", 32, UiKit.Soft, TextAnchor.MiddleCenter, false);
 
-            RectTransform c = UiKit.Rect("Velocidade", panel, Bottom, 0f, 28f, 470f, 176f);
+            dials = gameObject.AddComponent<Dials>();
+            dials.Build(ui, panel, touching);
+            dialsSmall = touching;
+            // Painel simples: só os números e a barra de giro.
+            RectTransform c = simple = UiKit.Rect("Velocidade", panel, Bottom, 0f, 28f, 470f, 176f);
             // Camadas separadas: o que muda todo quadro não obriga a refazer o resto da interface.
             c.gameObject.AddComponent<Canvas>();
             ui.Box(c, ui.Panel, UiKit.Ink, false);
@@ -129,6 +140,7 @@ namespace RallyCar
             // Aparece só quando o carro está preso, longe da pista, capotado ou na contramão.
             RectTransform back = UiKit.Rect("Voltar", panel, Bottom, 0f, 226f, 520f, 120f);
             helpText = ui.Button(back, "VOLTAR À PISTA", 54, UiKit.Red, UiKit.Paper, delegate { TouchPad.Respawn = true; });
+            helpRect = back;
             help = back.gameObject;
             help.SetActive(false);
 
@@ -150,7 +162,7 @@ namespace RallyCar
                 tags[i].enabled = false;
             }
 
-            RectTransform m = UiKit.Rect("Mapa", panel, TopLeft, 36f, -178f, 220f, 220f);
+            RectTransform m = UiKit.Rect("Mapa", panel, TopLeft, 36f, -178f, 240f, 240f);
             m.gameObject.AddComponent<Canvas>();
             map = m.gameObject.AddComponent<MiniMap>();
             map.Setup(ui, Race);
@@ -174,9 +186,10 @@ namespace RallyCar
             ui.Box(tube, null, new Color(1f, 1f, 1f, 0.16f), false);
             draftLevel = UiKit.Fill("Nivel", tube);
             ui.Box(draftLevel, null, new Color(0.35f, 0.78f, 1f, 1f), false);
+            draftRect = v;
             draftBox = v.gameObject;
             draftBox.SetActive(false);
-            fps = ui.Label(UiKit.Rect("FPS", panel, TopLeft, 42f, -404f, 420f, 30f), "", 24, UiKit.Soft, TextAnchor.MiddleLeft, false);
+            fps = ui.Label(UiKit.Rect("FPS", panel, TopLeft, 42f, -426f, 420f, 30f), "", 24, UiKit.Soft, TextAnchor.MiddleLeft, false);
         }
 
         // ------------------------------------------------------------ estrago
@@ -196,6 +209,7 @@ namespace RallyCar
             ui.Box(UiKit.Rect("Lataria", d, Center, 0f, 0f, 50f, 132f), ui.Panel, new Color(1f, 1f, 1f, 0.30f), false);
             motor = ui.Box(UiKit.Rect("Motor", d, Center, 0f, 40f, 38f, 34f), ui.Panel, Good, false);
             for (int i = 0; i < 4; i++) tyres[i] = ui.Box(UiKit.Rect("Roda", d, Center, i % 2 == 0 ? -38f : 38f, i < 2 ? 40f : -42f, 18f, 38f), ui.Panel, Good, false);
+            damageRect = d;
             damageBox = d.gameObject;
             damageBox.SetActive(false);
         }
@@ -240,6 +254,22 @@ namespace RallyCar
             TouchWheel wheel = w.gameObject.AddComponent<TouchWheel>();
             wheel.Rim = rim;
             layout.Add("VOLANTE", w);
+            wheelBox = w;
+            // Setas no lugar do volante, para quem prefere.
+            TouchArrows arrows = touch.gameObject.AddComponent<TouchArrows>();
+            arrowLeft = Arrow("ESQUERDA", "‹", 40f, delegate (float v) { arrows.Left = v; });
+            arrowRight = Arrow("DIREITA", "›", 282f, delegate (float v) { arrows.Right = v; });
+            // Celular como volante: só um botão, que faz da posição de agora o "reto".
+            levelBox = UiKit.Rect("NIVELAR", touch, BottomLeft, 48f, 40f, 210f, 110f);
+            TiltSteer tilt = levelBox.gameObject.AddComponent<TiltSteer>();
+            TapButton flat = levelBox.gameObject.AddComponent<TapButton>();
+            flat.Graphic = ui.Box(levelBox, ui.Panel, UiKit.Ink, true);
+            flat.Idle = UiKit.Ink;
+            flat.Active = new Color(0.95f, 0.97f, 1f, 0.55f);
+            flat.Pressed = tilt.Level;
+            ui.Label(UiKit.Fill("Texto", levelBox), "NIVELAR", 40, UiKit.Paper, TextAnchor.MiddleCenter, true);
+            layout.Add("NIVELAR", levelBox);
+            if (touching && ControlSettings.Steering == TouchSteer.Tilt) Immersion.AskTilt();
 
             // Acelerador regulável na borda direita.
             RectTransform t = UiKit.Rect("Acelerador", touch, BottomRight, -44f, 40f, 170f, 480f);
@@ -278,6 +308,72 @@ namespace RallyCar
             b.Changed = changed;
             ui.Label(UiKit.Fill("Texto", r), text, 40, UiKit.Paper, TextAnchor.MiddleCenter, true);
             layout.Add(label, r);
+        }
+
+        RectTransform Arrow(string label, string text, float x, System.Action<float> changed)
+        {
+            RectTransform r = UiKit.Rect(label, touch, BottomLeft, x, 40f, 226f, 270f);
+            HoldButton b = r.gameObject.AddComponent<HoldButton>();
+            b.Graphic = ui.Box(r, ui.Panel, UiKit.Ink, true);
+            b.Idle = UiKit.Ink;
+            b.Active = new Color(0.95f, 0.97f, 1f, 0.55f);
+            b.Rise = 60f; // a suavidade vem do TouchArrows
+            b.Changed = changed;
+            ui.Label(UiKit.Fill("Texto", r), text, 150, UiKit.Paper, TextAnchor.MiddleCenter, true);
+            layout.Add(label, r);
+            return r;
+        }
+
+        /// <summary>Volante, setas ou inclinação. Sem o sensor funcionando, o volante continua na tela.</summary>
+        void SteeringMode()
+        {
+            TouchSteer want = ControlSettings.Steering;
+            if (want == TouchSteer.Tilt && Immersion.Tilt != TiltState.Ready) want = TouchSteer.Wheel;
+            Set(wheelBox, want == TouchSteer.Wheel);
+            Set(arrowLeft, want == TouchSteer.Buttons);
+            Set(arrowRight, want == TouchSteer.Buttons);
+            Set(levelBox, want == TouchSteer.Tilt);
+        }
+
+        static void Set(RectTransform r, bool on) { if (r.gameObject.activeSelf != on) r.gameObject.SetActive(on); }
+
+        // ------------------------------------------------------------ relógios ou painel simples
+        void PanelMode()
+        {
+            if (dialsSmall != touching)
+            {
+                // Um computador com tela de toque mostrou os botões: o painel passa para o meio.
+                dials.Remove();
+                dials = gameObject.AddComponent<Dials>();
+                dials.Build(ui, panel, touching);
+                dials.Fit(Race.Player);
+                dialsSmall = touching;
+                panelKind = -1;
+            }
+            int kind = ControlSettings.SimplePanel ? 0 : touching ? 1 : 2;
+            if (kind == panelKind) return;
+            panelKind = kind;
+            dials.Show(kind != 0);
+            Set(simple, kind == 0);
+            lastSpeed = lastGear = lastMode = lastRpm = lastLimit = -9;
+            // Estrago e vácuo ficam dos lados do painel.
+            if (kind == 2)
+            {
+                Place(damageRect, BottomRight, -52f - dials.Size.x, 28f);
+                Place(draftRect, BottomRight, -198f - dials.Size.x, 28f);
+            }
+            else
+            {
+                Place(damageRect, Bottom, -322f, 28f);
+                Place(draftRect, Bottom, 322f, 28f);
+            }
+            Place(helpRect, Bottom, 0f, kind == 1 ? 240f : 226f);
+        }
+
+        static void Place(RectTransform r, Vector2 anchor, float x, float y)
+        {
+            r.anchorMin = r.anchorMax = r.pivot = anchor;
+            r.anchoredPosition = new Vector2(x, y);
         }
 
         void Tap(string label, string text, Vector2 anchor, float x, float y, float width, float height, int size, System.Action pressed)
@@ -335,6 +431,8 @@ namespace RallyCar
             // O editor de controles mostra os botões mesmo fora da corrida.
             bool buttons = layout.Editing || touching && (shown == RaceState.Racing || shown == RaceState.Countdown);
             if (touch.gameObject.activeSelf != buttons) touch.gameObject.SetActive(buttons);
+            if (buttons) SteeringMode();
+            if (shown != RaceState.Menu) PanelMode();
             if (shown != RaceState.Menu) Refresh();
         }
 
@@ -371,6 +469,7 @@ namespace RallyCar
                 limitMark.offsetMin = Vector2.zero;
                 limitMark.offsetMax = new Vector2(0f, 5f);
                 lastLap = lastCheckpoint = -1;
+                dials.Fit(Race.Player);
             }
         }
 
@@ -388,24 +487,8 @@ namespace RallyCar
         {
             CarController car = Race.Player;
             RaceProgress p = Race.PlayerProgress;
-            int v = Mathf.Clamp(Mathf.RoundToInt(car.SpeedKmh), 0, 399);
-            if (v != lastSpeed) { lastSpeed = v; speed.text = Numbers[v]; }
-            int g = car.Drivetrain.Gear;
-            if (g != lastGear) { lastGear = g; gear.text = g < 0 ? "R" : g == 0 ? "N" : Numbers[g]; }
-            int m = Race.Manual ? 1 : 0;
-            if (m != lastMode) { lastMode = m; mode.text = Race.Manual ? "MAN" : "AUT"; }
-            float revs = car.DisplayRpm;
-            int r = Mathf.RoundToInt(revs / 100f);
-            if (r != lastRpm)
-            {
-                lastRpm = r;
-                rpm.text = Thousands(r);
-                rpmBar.rectTransform.anchorMax = new Vector2(Mathf.Clamp01(revs / TopRpm), 1f);
-                Color want = revs > car.Drivetrain.RedlineRpm * 0.93f ? UiKit.Red : UiKit.Paper;
-                if (rpmBar.color != want) rpmBar.color = want;
-            }
-            int l = Mathf.RoundToInt(PlayerInput.ThrottleLimit * 100f);
-            if (l != lastLimit) { lastLimit = l; limit.text = l >= 100 ? "" : "ACEL. ATÉ " + l + "%"; }
+            if (ControlSettings.SimplePanel) SimpleNumbers(car);
+            else dials.Follow(car, Race.Manual, PlayerInput.ThrottleLimit, Numbers);
 
             if (!Race.Free) RaceNumbers(p);
             DriftNumbers();
@@ -427,6 +510,28 @@ namespace RallyCar
             fps.text = !Menus.Meter ? Numbers[Mathf.Clamp(Mathf.RoundToInt(Quality.Fps), 0, 399)] + " FPS"
                 : Mathf.RoundToInt(Quality.Fps) + " FPS   " + Quality.FrameMs.ToString("0.0") + " ms   1% " + Quality.WorstMs.ToString("0.0") + " ms\n"
                   + Menus.TierNames[(int)Quality.Tier] + "   resolução " + Mathf.RoundToInt(Quality.Scale * 100f) + "%   economia " + Quality.Relief;
+        }
+
+        void SimpleNumbers(CarController car)
+        {
+            int v = Mathf.Clamp(Mathf.RoundToInt(car.SpeedKmh), 0, 399);
+            if (v != lastSpeed) { lastSpeed = v; speed.text = Numbers[v]; }
+            int g = car.Drivetrain.Gear;
+            if (g != lastGear) { lastGear = g; gear.text = g < 0 ? "R" : g == 0 ? "N" : Numbers[g]; }
+            int m = Race.Manual ? 1 : 0;
+            if (m != lastMode) { lastMode = m; mode.text = Race.Manual ? "MAN" : "AUT"; }
+            float revs = car.DisplayRpm;
+            int r = Mathf.RoundToInt(revs / 100f);
+            if (r != lastRpm)
+            {
+                lastRpm = r;
+                rpm.text = Thousands(r);
+                rpmBar.rectTransform.anchorMax = new Vector2(Mathf.Clamp01(revs / TopRpm), 1f);
+                Color want = revs > car.Drivetrain.RedlineRpm * 0.93f ? UiKit.Red : UiKit.Paper;
+                if (rpmBar.color != want) rpmBar.color = want;
+            }
+            int l = Mathf.RoundToInt(PlayerInput.ThrottleLimit * 100f);
+            if (l != lastLimit) { lastLimit = l; limit.text = l >= 100 ? "" : "ACEL. ATÉ " + l + "%"; }
         }
 
         const string WaitText = "ESPERANDO OS OUTROS JOGADORES";
@@ -484,133 +589,6 @@ namespace RallyCar
         {
             hundreds = Mathf.Clamp(hundreds, 0, rpmTexts.Length - 1);
             return rpmTexts[hundreds] ?? (rpmTexts[hundreds] = hundreds * 100 + " RPM");
-        }
-    }
-
-    /// <summary>Mapa pequeno: estradas desenhadas uma vez em uma textura e um ponto para cada carro.</summary>
-    public class MiniMap : MonoBehaviour
-    {
-        const int Size = 192;
-        RaceManager race;
-        RawImage picture;
-        readonly RectTransform[] dots = new RectTransform[RaceManager.MaxCars];
-        readonly Image[] marks = new Image[RaceManager.MaxCars];
-        static readonly Color Friend = new Color(0.30f, 0.72f, 1f, 1f);
-        Texture2D texture;
-        Rect area;
-
-        public void Setup(UiKit ui, RaceManager manager)
-        {
-            race = manager;
-            ui.Box((RectTransform)transform, ui.Panel, UiKit.Ink, false);
-            RectTransform r = UiKit.Fill("Desenho", transform);
-            picture = r.gameObject.AddComponent<RawImage>();
-            picture.raycastTarget = false;
-            for (int i = dots.Length - 1; i >= 0; i--)
-            {
-                dots[i] = UiKit.Rect("Carro", r, new Vector2(0.5f, 0.5f), 0f, 0f, i == 0 ? 20f : 14f, i == 0 ? 20f : 14f);
-                marks[i] = ui.Box(dots[i], ui.Disc, i == 0 ? UiKit.Red : UiKit.Amber, false);
-            }
-        }
-
-        void OnDestroy() { if (texture != null) Destroy(texture); }
-
-        public void Draw()
-        {
-            if (texture != null) Destroy(texture);
-            texture = Paint(race.World.Track, Size, out area);
-            picture.texture = texture;
-        }
-
-        /// <summary>Desenha as estradas de um mapa em branco sobre fundo transparente.</summary>
-        public static Texture2D Paint(TrackLayout track, int size, out Rect area)
-        {
-            Vector3 min = Vector3.positiveInfinity, max = Vector3.negativeInfinity;
-            foreach (RoadPath.Sample s in track.Samples) { min = Vector3.Min(min, s.Position); max = Vector3.Max(max, s.Position); }
-            foreach (SideRoad e in track.Extra) foreach (RoadPath.Sample s in e.Samples) { min = Vector3.Min(min, s.Position); max = Vector3.Max(max, s.Position); }
-            float side = Mathf.Max(max.x - min.x, max.z - min.z) * 1.14f;
-            Vector3 c = (min + max) * 0.5f;
-            area = new Rect(c.x - side * 0.5f, c.z - side * 0.5f, side, side);
-            Color32[] p = new Color32[size * size];
-            for (int i = 0; i < p.Length; i++) p[i] = new Color32(255, 255, 255, 0);
-            foreach (SideRoad e in track.Extra) Line(p, size, e, area, 1.5f, 120);
-            Line(p, size, track, area, 2.4f, 235);
-            Texture2D t = new Texture2D(size, size, TextureFormat.RGBA32, false);
-            t.wrapMode = TextureWrapMode.Clamp;
-            t.SetPixels32(p);
-            t.Apply(false, true);
-            return t;
-        }
-
-        /// <summary>Fundo do mapa grande: a cor do chão de cada região, água, cidade e o relevo sombreado.</summary>
-        public static Texture2D Land(World world, int size, Rect area)
-        {
-            TrackLayout track = world.Track;
-            Biomes b = track.Biomes;
-            float[] mix = b != null ? new float[b.Sheets.Length] : null;
-            float[] high = new float[size * size];
-            Color32[] p = new Color32[size * size];
-            float step = area.width / size;
-            for (int j = 0; j < size; j++)
-                for (int i = 0; i < size; i++)
-                {
-                    float x = area.x + (i + 0.5f) * step, z = area.y + (j + 0.5f) * step, h = world.Tiles.GroundHeight(x, z);
-                    high[j * size + i] = h;
-                    Color c = Color.clear;
-                    if (b == null) c = track.Map.LooseA;
-                    else
-                    {
-                        b.Weigh(x, z, mix);
-                        for (int k = 0; k < mix.Length; k++) c += b.Sheets[k].LooseA * mix[k];
-                    }
-                    if (track.CityDistance(x, z) < 0f) c = new Color(0.36f, 0.37f, 0.40f);
-                    float light = Mathf.Clamp(1f + (i > 0 ? h - high[j * size + i - 1] : 0f) / step * 1.2f - (j > 0 ? h - high[(j - 1) * size + i] : 0f) / step * 0.8f, 0.55f, 1.35f) * 0.72f;
-                    c = h < track.WaterLevel(x, z) ? new Color(0.10f, 0.28f, 0.42f) : c * light;
-                    c.a = 1f;
-                    p[j * size + i] = c;
-                }
-            Texture2D t = new Texture2D(size, size, TextureFormat.RGBA32, false);
-            t.wrapMode = TextureWrapMode.Clamp;
-            t.SetPixels32(p);
-            t.Apply(false, true);
-            return t;
-        }
-
-        static void Line(Color32[] p, int size, RoadPath road, Rect area, float radius, byte alpha)
-        {
-            int n = Mathf.CeilToInt(radius + 1f);
-            for (int i = 0; i < road.Samples.Length; i++)
-            {
-                float x = (road.Samples[i].Position.x - area.x) / area.width * size, y = (road.Samples[i].Position.z - area.y) / area.height * size;
-                for (int a = -n; a <= n; a++)
-                    for (int b = -n; b <= n; b++)
-                    {
-                        int px = (int)x + a, py = (int)y + b;
-                        if (px < 0 || py < 0 || px >= size || py >= size) continue;
-                        float d = Mathf.Sqrt((px + 0.5f - x) * (px + 0.5f - x) + (py + 0.5f - y) * (py + 0.5f - y));
-                        byte v = (byte)(alpha * Mathf.Clamp01(radius + 0.5f - d));
-                        if (p[py * size + px].a < v) p[py * size + px].a = v;
-                    }
-            }
-        }
-
-        void LateUpdate()
-        {
-            if (texture == null || race.Cars == null) return;
-            for (int i = 0; i < dots.Length; i++)
-            {
-                // Quem saiu da corrida não aparece no mapa. Azul é gente, amarelo é o computador.
-                bool there = race.Running(i);
-                if (dots[i].gameObject.activeSelf != there) dots[i].gameObject.SetActive(there);
-                if (!there) continue;
-                Color want = i == 0 ? UiKit.Red : race.IsBot(i) ? UiKit.Amber : Friend;
-                if (marks[i].color != want) marks[i].color = want;
-                Vector3 p = race.Cars[i].transform.position;
-                Vector2 at = new Vector2(Mathf.Clamp01((p.x - area.x) / area.width), Mathf.Clamp01((p.z - area.y) / area.height));
-                // Movimento menor que um pixel não refaz a interface.
-                if ((dots[i].anchorMin - at).sqrMagnitude < 0.00002f) continue;
-                dots[i].anchorMin = dots[i].anchorMax = at;
-            }
         }
     }
 }

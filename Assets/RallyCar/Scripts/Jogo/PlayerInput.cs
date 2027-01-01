@@ -48,6 +48,9 @@ namespace RallyCar
         public Vector2 Look { get; private set; }
         public bool Pause { get; private set; }
 
+        /// <summary>Com um menu aberto, o controle navega nele (UI/MenusFocus.cs) e não dirige; só o botão de pausa continua valendo.</summary>
+        public static bool InMenu;
+
         float steer, throttle, brake;
 
         void Awake() { ThrottleLimit = 1f; }
@@ -90,7 +93,8 @@ namespace RallyCar
             brake = Mathf.MoveTowards(brake, keyBrake, dt * (keyBrake > 0f ? 3.5f : 8f));
 
             DriveInput d = new DriveInput { Steer = steer, Throttle = throttle, Brake = brake, Handbrake = hand };
-            if (g != null)
+            if (g != null && InMenu) Pause |= g.startButton.wasPressedThisFrame;
+            else if (g != null)
             {
                 float x = ControlSettings.Stick(g.leftStick.x.ReadUnprocessedValue());
                 if (Mathf.Abs(x) > Mathf.Abs(d.Steer)) d.Steer = x;

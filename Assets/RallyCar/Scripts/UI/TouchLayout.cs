@@ -169,6 +169,7 @@ namespace RallyCar
         public System.Action<float, bool> Moved;
         float value;
 
+        public float Value { get { return value; } }
         public void Set(float v) { value = Mathf.Clamp01(v); if (Level != null) Level.anchorMax = new Vector2(value, 1f); }
         public void OnPointerDown(PointerEventData e) { Read(e, false); }
         public void OnDrag(PointerEventData e) { Read(e, false); }
