@@ -228,12 +228,32 @@ namespace RallyCar
                 float u0 = -1f + 2f * i / n, u1 = -1f + 2f * (i + 1) / n;
                 Color c = White;
                 // Vão da cabine: aberto, para a câmera interna enxergar o painel.
-                if (z0 > r0 + 0.17f && z1 < f0 - 0.18f && i > 0 && i < n - 1) continue;
+                if (z0 > r0 + 0.17f && z1 < f0 - 0.18f)
+                {
+                    if (i > 0 && i < n - 1) continue;
+                    // A beirada para onde a cabine começa: por dentro não aparece lataria na soleira do vidro.
+                    if (fine && !spec.Open)
+                    {
+                        float edge = Mathf.Min(CabinEdge(z0), CabinEdge(z1)) - 0.012f, ua = Mathf.Min(1f, edge / LidPoint(a, 1f).x), ub = Mathf.Min(1f, edge / LidPoint(b, 1f).x);
+                        if (ua >= 1f && ub >= 1f) continue;
+                        Set(m, 1f, Paint);
+                        if (i == 0) m.Quad(LidPoint(a, -1f), LidPoint(b, -1f), LidPoint(b, -ub), LidPoint(a, -ua), c); else m.Quad(LidPoint(a, ua), LidPoint(b, ub), LidPoint(b, 1f), LidPoint(a, 1f), c);
+                        continue;
+                    }
+                }
                 // Caçamba aberta.
                 if (spec.Bed && z0 > Tail + 0.08f && z1 < r0 + 0.02f && i > 0 && i < n - 1) continue;
                 Set(m, 1f, Paint);
                 m.Quad(LidPoint(a, u0), LidPoint(b, u0), LidPoint(b, u1), LidPoint(a, u1), c);
             }
+        }
+
+        /// <summary>Meia largura da cabine na cintura, contando os cantos redondos.</summary>
+        float CabinEdge(float z)
+        {
+            float front, rear, width, e = spec.Boxy ? 0.24f : spec.Round ? 0.46f : 0.36f;
+            CabinSize(0f, out front, out rear, out width);
+            return width * Mathf.Pow(Mathf.Max(0f, 1f - Mathf.Pow(Mathf.Clamp01(Mathf.Abs(z - (front + rear) * 0.5f) * 2f / (front - rear)), 2f / e)), e * 0.5f);
         }
 
         Vector3 LidPoint(float[] k, float u)
@@ -881,7 +901,7 @@ namespace RallyCar
                 m.Ellipsoid(P(mx, my + 0.002f, mz + 0.030f), P(0.092f, 0.036f, 0.056f), around, around / 2, 1.7f, Black);
                 Set(m, chrome ? 0f : 1f, chrome ? Metal : Paint);
                 m.Ellipsoid(P(mx, my + 0.014f, mz + 0.034f), P(0.095f, 0.040f, 0.060f), around, around / 2, 1.8f, chrome ? Steel : White);
-                Set(m, 0f, Glass);
+                Set(m, 0f, Mirror);
                 m.Ellipsoid(P(mx, my + 0.008f, mz - 0.018f), P(0.078f, 0.032f, 0.014f), around, around / 2, 2.2f, GlassTint);
                 if (!spec.Boxy && !spec.Round)
                 {
@@ -1173,78 +1193,6 @@ namespace RallyCar
                     if (side > 0) m.Quad(a, b, c, d, color); else m.Quad(a, d, c, b, color);
                 }
             }
-        }
-
-        // ------------------------------------------------------------ interior
-        /// <summary>Painel, colunas, gaiola e bancos. As faces olham para dentro: só aparecem na câmera interna.</summary>
-        public MeshBuilder Interior()
-        {
-            MeshBuilder m = new MeshBuilder();
-            Color cloth = new Color(0.035f, 0.035f, 0.04f, 0.8f), dash = new Color(0.045f, 0.047f, 0.05f, 0.9f);
-            Set(m, 0f, Cloth);
-            // Painel com aba curva.
-            m.Hexahedron(P(-0.72f, 0.62f, 0.40f), P(0.72f, 0.62f, 0.40f), P(0.72f, 0.62f, 0.95f), P(-0.72f, 0.62f, 0.95f),
-                         P(-0.72f, 0.925f, 0.48f), P(0.72f, 0.925f, 0.48f), P(0.72f, 0.955f, 0.98f), P(-0.72f, 0.955f, 0.98f), dash);
-            m.Hexahedron(P(-0.58f, 0.92f, 0.46f), P(-0.14f, 0.92f, 0.46f), P(-0.14f, 0.92f, 0.72f), P(-0.58f, 0.92f, 0.72f),
-                         P(-0.55f, 1.035f, 0.47f), P(-0.17f, 1.035f, 0.47f), P(-0.17f, 0.99f, 0.72f), P(-0.55f, 0.99f, 0.72f), dash);
-            m.Box(P(0f, 0.55f, 0.20f), P(0.24f, 0.35f, 0.60f), dash);
-            // Alavanca do câmbio sequencial e do freio de mão hidráulico.
-            Set(m, 0f, Metal);
-            m.Cylinder(P(-0.05f, 0.70f, 0.22f), P(-0.08f, 0.99f, 0.18f), 0.012f, 0.010f, 8, Steel, Steel);
-            m.Cylinder(P(0.05f, 0.70f, 0.15f), P(0.05f, 0.94f, 0.04f), 0.013f, 0.013f, 8, new Color(0.6f, 0.05f, 0.03f, 1f), Steel);
-            Set(m, 0f, Rubber);
-            m.Cylinder(P(-0.08f, 0.97f, 0.18f), P(-0.085f, 1.04f, 0.17f), 0.026f, 0.022f, 10, Black, Black);
-            // Forro do teto, colunas e portas (faces para dentro).
-            Set(m, 0f, Cloth);
-            m.Quad(P(-0.56f, 1.405f, 0.20f), P(-0.56f, 1.405f, -1.35f), P(0.56f, 1.405f, -1.35f), P(0.56f, 1.405f, 0.20f), cloth);
-            m.Quad(P(0.56f, 1.405f, 0.20f), P(0.56f, 1.405f, -1.35f), P(-0.56f, 1.405f, -1.35f), P(-0.56f, 1.405f, 0.20f), cloth);
-            for (int side = -1; side <= 1; side += 2)
-            {
-                Vector3 a = P(side * 0.735f, 0.30f, 0.95f), b = P(side * 0.735f, 0.30f, -1.3f), c = P(side * 0.735f, 0.955f, -1.3f), d = P(side * 0.735f, 0.955f, 0.95f);
-                if (side < 0) m.Quad(a, d, c, b, cloth); else m.Quad(a, b, c, d, cloth);
-                // Gaiola de proteção tubular.
-                Set(m, 0f, Paint);
-                Color cage = new Color(0.62f, 0.63f, 0.65f, 1f);
-                m.Tube(new[] { P(side * 0.70f, 0.60f, 0.86f), P(side * 0.695f, 0.96f, 0.86f), P(side * 0.60f, 1.25f, 0.42f), P(side * 0.535f, 1.375f, 0.17f), P(side * 0.535f, 1.375f, -0.42f), P(side * 0.66f, 0.95f, -0.46f), P(side * 0.68f, 0.35f, -0.46f) }, 0.021f, 8, cage, false);
-                Set(m, 0f, Cloth);
-            }
-            Set(m, 0f, Paint);
-            m.Tube(new[] { P(-0.535f, 1.375f, 0.17f), P(0.535f, 1.375f, 0.17f) }, 0.021f, 8, new Color(0.62f, 0.63f, 0.65f, 1f), false);
-            // Bancos concha.
-            for (int side = -1; side <= 1; side += 2)
-            {
-                Set(m, 0f, Cloth);
-                Color seat = side < 0 ? new Color(0.30f, 0.02f, 0.02f, 0.9f) : cloth;
-                m.Box(P(side * 0.36f, 0.45f, -0.25f), P(0.46f, 0.18f, 0.50f), seat);
-                m.Box(P(side * 0.36f, 0.86f, -0.58f), P(0.46f, 0.80f, 0.12f), seat);
-            }
-            // Desenhado para o compacto; desloca para o olho do piloto de cada carro e ajusta à largura da cabine.
-            Vector3 shift = spec.DriverEye - P(-0.36f, 1.17f, -0.22f);
-            float wide = w1 / 0.575f;
-            for (int i = 0; i < m.Vertices.Count; i++) { Vector3 v = m.Vertices[i]; m.Vertices[i] = P(v.x * wide, v.y + shift.y, v.z + shift.z); }
-            return m.Smoothed(35f);
-        }
-
-        /// <summary>Volante com a origem no centro; o eixo é +Z e gira em torno dele.</summary>
-        public static MeshBuilder SteeringWheel()
-        {
-            MeshBuilder m = new MeshBuilder();
-            Set(m, 0f, Cloth);
-            List<Vector3> ring = new List<Vector3>();
-            for (int i = 0; i < 28; i++) { float a = i * 2f * Mathf.PI / 28f; ring.Add(P(Mathf.Sin(a) * 0.165f, Mathf.Max(Mathf.Cos(a) * 0.165f, -0.14f), 0f)); }
-            m.Tube(ring, 0.017f, 8, new Color(0.05f, 0.05f, 0.055f, 1f), true);
-            Set(m, 0f, Metal);
-            foreach (float a in new[] { 1.65f, -1.65f, 3.14159f })
-            {
-                Vector3 d = P(Mathf.Sin(a), Mathf.Cos(a), 0f), t = P(d.y, -d.x, 0f);
-                m.Box(d * 0.085f + P(0f, 0f, 0.008f), P(0.035f, 0.14f, 0.006f), t, d, P(0f, 0f, 1f), Steel);
-            }
-            Set(m, 0f, Rubber);
-            m.Cylinder(P(0f, 0f, 0.05f), P(0f, 0f, -0.022f), 0.045f, 0.040f, 16, Dark, Dark);
-            // Marca vermelha no topo: mostra quanto o volante girou.
-            Set(m, 0f, Paint);
-            m.Box(P(0f, 0.165f, 0f), P(0.035f, 0.037f, 0.037f), new Color(0.8f, 0.05f, 0.03f, 1f));
-            return m.Smoothed(40f);
         }
     }
 }

@@ -82,7 +82,7 @@ namespace RallyCar
         float tail;
         Camera cam;
         CarController car;
-        CarEffects effects;
+        CarInterior inside;
         World world;
         Vector3 heading, aim, shake;
         Vector3 level = Vector3.up; // inclinação da cabeça do piloto, sem os solavancos da suspensão
@@ -94,7 +94,9 @@ namespace RallyCar
         {
             cam = GetComponent<Camera>();
             car = target;
-            effects = target.GetComponent<CarEffects>();
+            inside = target.GetComponent<CarInterior>();
+            if (inside == null) inside = target.gameObject.AddComponent<CarInterior>();
+            inside.Setup(target);
             world = scenery;
             car.Impact += OnImpact;
             Snap();
@@ -116,7 +118,6 @@ namespace RallyCar
         public void SetView(CameraView view)
         {
             View = view;
-            effects.ShowInterior(view == CameraView.Interior && !Orbit);
             Snap();
         }
 
@@ -143,16 +144,15 @@ namespace RallyCar
             float dt = Time.deltaTime;
             Transform t = car.transform;
             float speed = car.SpeedKmh, fov;
-            effects.ShowInterior(View == CameraView.Interior && !Orbit);
 
             // Tremor: velocidade, neve funda e pancadas.
             bump = Mathf.MoveTowards(bump, 0f, dt * 2.2f);
             float vertical = car.Body.linearVelocity.y;
             if (car.GroundedWheels > 0 && vertical - lastVertical > 3f) bump = Mathf.Max(bump, 0.35f);
             lastVertical = vertical;
-            // Só as pancadas balançam a câmera; de dentro sobra um fio de vibração da velocidade, que não embaralha a vista.
+            // Só as pancadas balançam a câmera.
             bool outside = Outside;
-            float strength = outside ? bump * 0.035f : car.GroundedWheels > 0 ? Mathf.Clamp01(speed / 190f) * 0.002f + bump * 0.06f : bump * 0.05f;
+            float strength = outside ? bump * 0.035f : bump * 0.05f;
             float time = Time.time * (outside ? 11f : 23f);
             shake = new Vector3(Mathf.PerlinNoise(time, 0f) - 0.5f, Mathf.PerlinNoise(0f, time) - 0.5f, 0f) * (strength * 2f);
 
@@ -209,7 +209,7 @@ namespace RallyCar
             else
             {
                 bool bonnet = View == CameraView.Bonnet;
-                Vector3 eye = t.TransformPoint(bonnet ? car.Spec.BonnetEye : car.Spec.DriverEye);
+                Vector3 eye = t.TransformPoint(bonnet ? car.Spec.BonnetEye : CarMeshes.Eye(car.Spec));
                 // Olha um pouco para dentro da curva, como um piloto.
                 float turn = Mathf.Clamp(car.Wheels[0].steerAngle * 0.22f, -7f, 7f);
                 // O pescoço amortece: a cabeça acompanha ladeiras e curvas, mas não cada buraco que a suspensão sente.
@@ -218,6 +218,8 @@ namespace RallyCar
                 nod = Mathf.Lerp(nod, t.forward.y, neck);
                 Vector3 ahead = new Vector3(t.forward.x, nod, t.forward.z);
                 Quaternion head = Vector3.Dot(level, t.up) > 0.5f ? Quaternion.LookRotation(ahead, level) : t.rotation; // capotando, vai junto
+                // De dentro o painel está a um palmo do rosto: meio caminho entre o carro e o horizonte, para nenhum dos dois sacudir.
+                if (!bonnet) head = Quaternion.Slerp(t.rotation, head, 0.5f);
                 Quaternion q = head * Quaternion.Euler((bonnet ? 4f : 3f) + pitch * 0.6f, turn + yaw, 0f);
                 transform.SetPositionAndRotation(eye + t.rotation * (shake * 0.5f), q);
                 fov = (bonnet ? 66f : 64f) + rush * (bonnet ? 11f : 8f) + car.Draft * 2f;
@@ -225,6 +227,7 @@ namespace RallyCar
             // Telas mais largas que 16:9 mantêm o campo vertical; mais estreitas abrem um pouco.
             float narrow = Mathf.Clamp(1.7778f / Mathf.Max(cam.aspect, 0.6f), 1f, 1.5f);
             cam.fieldOfView = Mathf.Min(fov * narrow, 95f);
+            inside.Show(View == CameraView.Interior && !Orbit, Orbit, transform.position);
         }
     }
 }
