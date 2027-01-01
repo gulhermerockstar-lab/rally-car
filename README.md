@@ -1,8 +1,8 @@
 # Rally Car
 
-Rally em 3D para um jogador ou até 4 pela internet, feito na **Unity 6 com URP**, para jogar no navegador do celular (deitado) e do computador. São 8 carros, 8 mapas e corridas de até 8 carros (ou passeio sem corrida), com câmbio automático ou manual, acelerador regulável e freio de mão para drift. Moedas, carros e recordes ficam salvos no próprio aparelho ou, com o modo online ligado, na conta do jogador.
+Rally em 3D para um jogador ou até 4 pela internet, feito na **Unity 6 com URP**, para jogar no navegador do celular (deitado) e do computador. São 13 carros, 5 motos, 9 mapas (um deles é um mundo aberto) e corridas de até 8 carros (ou passeio sem corrida), com câmbio automático ou manual, acelerador regulável e freio de mão para drift. Moedas, carros e recordes ficam salvos no próprio aparelho ou, com o modo online ligado, na conta do jogador.
 
-Tudo é gerado por código: pistas, cidade, vegetação, carros, texturas, céu e sons. O único arquivo externo é a fonte Saira Condensed (licença livre OFL, em `Assets/RallyCar/Fontes`).
+Tudo é gerado por código: pistas, cidade, vegetação, carros, motos, texturas, céu e sons. O único arquivo externo é a fonte Saira Condensed (licença livre OFL, em `Assets/RallyCar/Fontes`).
 
 ## Abrir na Unity
 
@@ -70,6 +70,8 @@ O site precisa ser `https://`. Itch.io e GitHub Pages já são.
 | Automático ou manual | T | Direcional para cima | Menu ou pausa |
 | Câmera | C | Y / △ | CÂMERA |
 | Voltar à pista | R | Select | PISTA ou o botão grande que aparece quando o carro está preso ou perdido |
+| Dar grau (moto) | W + S | Analógico esquerdo para baixo + gatilho | Volante puxado para baixo + ACELERA |
+| Farol | F | – | FAROL |
 | Traçado ideal | L | – | Tela de mapas ou Opções |
 | Pausar | Esc ou P | Start | PAUSA |
 
@@ -104,6 +106,8 @@ Todos os carros e marcas são inventados. Você começa com o Kiska R, o Vale Br
 | Cidade Neon | Noite, asfalto molhado, prédios e letreiros | 7000 |
 
 - **Garagem:** troque de carro com as setas ou deslizando o dedo. Pintura, rodas, aerofólio, adesivos, número, faróis e suspensão são grátis.
+- **Motos:** da de rally à de Grande Prêmio. Direcional para baixo com o acelerador aberto levanta a frente; no grau o câmbio segura a marcha e o motor corta giro, e o tempo empinado vira pontos e moedas. De moto os adversários também vêm de moto. Fichas em `Scripts/Nucleo/Garage.cs`, desenho em `BikeMeshes.cs`, empinada e inclinação em `CarController.cs`.
+- **Mundo aberto (Grande Rota):** liga todos os lugares do jogo por rodovia, com dia e noite e faróis, sem corrida; dá para andar sozinho ou com amigos pela internet. Regiões e estradas em `Scripts/Nucleo/Biomes.cs`.
 - **Peças:** motor (até troca por 6 cilindros ou V8), turbo, escapamento, câmbio, pneus, freios, suspensão e peso, pagos com moedas e guardados por carro. Mudam força, peso, trocas de marcha e aderência; motor e escapamento mudam o ronco. Dá para ver e ouvir antes de comprar. Regras e preços em `Scripts/Nucleo/CarParts.cs`.
 - **Fogo no escapamento:** sai ao tirar o pé, na troca de marcha e no corte de giro; quanto melhor o escapamento, mais fogo (`Backfire.cs`).
 - **Voltas:** 1, 2, 3, 5 ou 10, na tela de mapas. O prêmio acompanha o número de voltas e cada número tem o seu recorde.

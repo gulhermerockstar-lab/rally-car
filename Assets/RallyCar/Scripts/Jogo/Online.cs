@@ -326,7 +326,7 @@ namespace RallyCar
             text.Append(number); Put(p.x, 100f); Put(p.y, 100f); Put(p.z, 100f);
             Put(q.x, 10000f); Put(q.y, 10000f); Put(q.z, 10000f); Put(q.w, 10000f);
             Put(v.x, 100f); Put(v.y, 100f); Put(v.z, 100f); Put(w.x, 100f); Put(w.y, 100f); Put(w.z, 100f);
-            Put(c.Input.Steer, 100f); Put(c.Input.Throttle, 100f); Put(c.Input.Brake, 100f); Put(c.Lift > 1f ? 2f + c.Lift * 0.01f : c.Input.Handbrake, 100f); Put(total, 10f);
+            Put(c.Input.Steer, 100f); Put(c.Input.Throttle, 100f); Put(c.Lift > 1f ? 0f : c.Input.Brake, 100f); Put(c.Lift > 1f ? 2f + c.Lift * 0.01f : c.Input.Handbrake, 100f); Put(total, 10f);
         }
 
         void Put(float value, float scale) { text.Append(',').Append(Mathf.RoundToInt(value * scale)); }
