@@ -79,6 +79,14 @@ No automático, segurar o freio com o carro parado engata a ré. A câmera passa
 
 **Drift:** entre na curva a uns 80 km/h, vire, puxe o freio de mão por meio segundo e solte. Controle o resto com o acelerador e o volante para o lado contrário.
 
+## O que há de melhor por dentro
+
+- **Carros:** interior completo em seis estilos, com painel, ponteiros e volante funcionando, vidro transparente e câmera de dentro (`CarInteriorMesh.cs`, `CarInterior.cs`). Um controle de estabilidade ajuda em desvios. Para o drift, puxe o freio de mão com o volante virado e segure o acelerador.
+- **Mundo:** serras, vilas e estradas ligadas ao mapa grande, carregadas por partes (`Relief.cs`, `World.cs`). Prédios com sacadas e lojas, casas de telha, placas brasileiras (`Facades.cs`, `StreetProps.cs`). Capim, moitas e pedras em volta da câmera (`Meadow.cs`), mar com arrebentação, neblina com altura e chuva com rajadas.
+- **Trânsito:** 23 tipos de veículo com setas, luz de freio, massa e comportamento próprios. Os 16 modelos prontos são de Polyfork (CC BY 4.0, ver [CREDITOS.md](CREDITOS.md)) e saem de `Ferramentas/transito.py`.
+- **Conta:** progresso, controles da tela, volumes e regras da corrida seguem a pessoa. O que foi feito sem internet ou em dois aparelhos é somado sem perder nem contar em dobro (`AccountMerge.cs`). A qualidade da imagem é de cada aparelho.
+- **Testes:** `bash Ferramentas/testes/rodar.sh` confere malhas, pistas, conta, rede e som sem abrir a Unity.
+
 ## Carros, mapas e moedas
 
 Os nomes são zoados e sorteados ("Vespa Pernilonga", "Jegue Turbinado"): cada aparelho recebe os seus, e o botão **SORTEAR NOMES** da garagem troca todos. Marcas e emblemas não existem. Você começa com o compacto, o Vale Branco e 500 moedas; o resto é comprado na garagem e na tela de mapas com moedas ganhas nas corridas. Não existe compra com dinheiro real. Quem tinha um veículo que saiu do jogo recebe de volta o preço dele e das peças.

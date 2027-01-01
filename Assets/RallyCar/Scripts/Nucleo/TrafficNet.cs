@@ -221,13 +221,16 @@ namespace RallyCar
                 Vector3 end = road.Samples[road.Samples.Length - 1].Position;
                 float d, l, h;
                 track.Project(end.x, end.z, out d, out l, out h);
-                if (a == null || Mathf.Abs(l) > 12f) continue;
                 float room = map.Wide > 0f ? 32f : 24f;
+                if (Mathf.Abs(l) > 12f) continue;
+                // Anel: sai da estrada principal e volta para ela mais adiante.
+                bool ring = a == null && Meets(road.Samples[0].Position, room, cuts, out a);
+                if (a == null) continue;
                 Cut cut = new Cut { At = d, Room = room, Node = Add(new Node { Position = track.At(d).Position }) };
                 cuts.Add(cut);
-                Light(a);
+                if (!ring) Light(a);
                 float from = 0f, to = road.Length;
-                while (from < to && Flat(road.At(from).Position - a.Position) < StopLine + 1.5f) from += 1f;
+                while (from < to && Flat(road.At(from).Position - a.Position) < (ring ? room - 2f : StopLine + 1.5f)) from += 1f;
                 while (to > from && Flat(road.At(to).Position - cut.Node.Position) < room - 2f) to -= 1f;
                 Strip(road, from, to, a, cut.Node, 18f);
             }
@@ -253,6 +256,17 @@ namespace RallyCar
                 }
             }
             else if (map.Road == Surface.Asphalt) Main(0f, track.Length, null, null, cuts);
+        }
+
+        /// <summary>Cruzamento novo na estrada principal, onde começa uma estrada que não vem da cidade.</summary>
+        bool Meets(Vector3 p, float room, List<Cut> cuts, out Node node)
+        {
+            float d, l, h;
+            node = null;
+            track.Project(p.x, p.z, out d, out l, out h);
+            if (Mathf.Abs(l) > 12f) return false;
+            cuts.Add(new Cut { At = d, Room = room, Node = node = Add(new Node { Position = track.At(d).Position }) });
+            return true;
         }
 
         bool Outside(float d) { Vector3 p = track.At(d).Position; return track.CityDistance(p.x, p.z) > 0f; }

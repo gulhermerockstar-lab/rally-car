@@ -179,6 +179,8 @@ namespace RallyCar
             for (float d = 260f; d < t.Length - 100f; d += 640f)
             {
                 RoadPath.Sample s = t.At(d), a = t.At(d + 520f), b = t.At(d - 520f);
+                // As pernas não caem na boca de uma estrada: o pórtico anda até passar dela.
+                for (float u = 20f; u < 200f && (w.ExtraDistance(s.Position.x + s.Right.x * 13.2f, s.Position.z + s.Right.z * 13.2f) < 12f || w.ExtraDistance(s.Position.x - s.Right.x * 13.2f, s.Position.z - s.Right.z * 13.2f) < 12f); u += 20f) s = t.At(d + u);
                 Keep(w, new Item { Kind = Kind.Gantry, Position = s.Position, Yaw = Mathf.Atan2(s.Forward.x, s.Forward.z), Size = 1f, Variant = MapInfo.IndexOf(w.SheetAt(a.Position.x, a.Position.z).Key) * 16 + MapInfo.IndexOf(w.SheetAt(b.Position.x, b.Position.z).Key) });
                 for (int side = -1; side <= 1; side += 2) { Vector3 p = s.Position + s.Right * t.Out(side * 9.4f); w.Take(p.x, p.z, 2f); }
             }
@@ -1365,9 +1367,9 @@ namespace RallyCar
             if (t.CityDistance(s.Position.x, s.Position.z) < 14f) return false;
             // As torres dos pórticos e o vão livre em volta deles.
             for (int i = 0; !t.Map.Explore && i < t.Checkpoints.Length; i++) { float g = Mathf.Abs(Mathf.Repeat(d + 2f - t.Checkpoints[i] + t.Length * 0.5f, t.Length) - t.Length * 0.5f); if (g < (i == t.Checkpoints.Length - 1 ? 44f : 7f)) return false; }
-            if (t.Map.Rail == Rail.Concrete) return true;
             // Entradas das trilhas e avenidas, e os postos, ficam abertos.
-            for (int i = 0; t.Map.Explore && i < t.Extra.Length; i++) if (t.Extra[i].Near(x, z, 40f)) return false;
+            for (int i = 0; i < t.Extra.Length; i++) if (t.Extra[i].Near(x, z, 40f)) return false;
+            if (t.Map.Rail == Rail.Concrete) return true;
             bool sea = t.Coast(x, z) < 72f && t.Coast(s.Position.x, s.Position.z) > t.Coast(x, z) + 4f && Mathf.Repeat(d, 180f) < 130f;
             if (sea) return true;
             if (t.Map.Lake && t.LakeDistance(x, z) < 1.55f && t.LakeDistance(x, z) < t.LakeDistance(s.Position.x, s.Position.z)) return true;

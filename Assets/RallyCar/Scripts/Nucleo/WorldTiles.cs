@@ -13,8 +13,8 @@ namespace RallyCar
     {
         public const float TileSize = 156f, Cell = 6f;
         public const int CellsPerTile = 26;
-        /// <summary>Tamanho de um ponto do mapa de sombras calculado no carregamento.</summary>
-        public const float ShadeTexel = 1.21875f;
+        /// <summary>Tamanho de um ponto do mapa de sombras calculado no carregamento; mais grosso nos mapas muito grandes.</summary>
+        public readonly float ShadeTexel;
 
         public struct Tree { public Vector3 Position; public Vector3 Scale; public float Yaw; public int Variant, Flora; public bool NearRoad; }
         public struct Rock { public Vector3 Position; public Vector3 Scale; public float Yaw, Shade; public int Shape; public bool Fine; }
@@ -39,20 +39,23 @@ namespace RallyCar
 
         public readonly TrackLayout Track;
         /// <summary>Faixas e cruzamentos do trânsito; nulo nos mapas sem cidade nem asfalto.</summary>
-        public readonly TrafficNet Roads;
+        public TrafficNet Roads { get; private set; }
         public readonly MapInfo Map;
         public readonly Tile[] Tiles;
         public readonly int Columns, Rows;
         public readonly int ShadeWidth, ShadeHeight;
         /// <summary>Luz do sol que chega ao chão: 255 = pleno sol, 0 = sombra. Calculada uma vez no carregamento.</summary>
-        public readonly byte[] Shade;
+        public byte[] Shade { get; private set; }
 
         readonly int cols, rows;
         readonly float originX, originZ;
         readonly float[] heights;
         float[] roofs; // topo dos prédios em cada célula, para esconder o que está atrás
 
-        public WorldTiles(TrackLayout track)
+        public WorldTiles(TrackLayout track) : this(track, true) { }
+
+        /// <param name="now">Falso: quem chama termina o trabalho com Prepare, em pedaços, e a tela de carregamento não trava.</param>
+        public WorldTiles(TrackLayout track, bool now)
         {
             Track = track;
             Map = track.Map;
@@ -68,18 +71,53 @@ namespace RallyCar
             Tiles = new Tile[Columns * Rows];
             for (int i = 0; i < Tiles.Length; i++) Tiles[i] = new Tile { X = i % Columns, Z = i / Columns };
             foreach (Tile t in Tiles) { Vector2 c = TileCenter(t); t.Region = RegionAt(c.x, c.y); }
-            if (TrafficNet.Fits(Map)) Roads = new TrafficNet(track);
+            int dots = Columns * Rows > 400 ? 96 : 128;
+            ShadeTexel = TileSize / dots;
+            ShadeWidth = Columns * dots;
+            ShadeHeight = Rows * dots;
+            if (!now) return;
+            IEnumerator<bool> all = Prepare();
+            while (all.MoveNext()) { }
+        }
+
+        /// <summary>Espalha tudo pelo mapa e calcula alturas e sombras. Cada passo dura poucos milésimos de segundo.</summary>
+        public IEnumerator<bool> Prepare()
+        {
+            // As alturas que as contas seguintes vão pedir, fila por fila.
+            for (int j = 0; j < rows; j += 2)
+            {
+                for (int i = 0; i < cols; i += 2) Height(i, j);
+                if (j % 8 == 0) { Done = 0.3f * j / rows; yield return true; }
+            }
+            if (TrafficNet.Fits(Map)) Roads = new TrafficNet(Track);
+            yield return true;
+            Done = 0.35f;
             PlanCity();
+            yield return true;
             Props.Plan(this);
-            PlanTrees();
+            yield return true;
+            Done = 0.5f;
+            IEnumerator<bool> trees = PlanTrees();
+            while (trees.MoveNext()) yield return true;
+            Done = 0.65f;
             PlanRocks();
+            yield return true;
             for (int i = 0; i < Tiles.Length; i++) Limits(Tiles[i]);
-            ShadeWidth = Columns * 128;
-            ShadeHeight = Rows * 128;
+            Done = 0.75f;
             Shade = new byte[ShadeWidth * ShadeHeight];
             IEnumerator<bool> sun = BakeSun(SkyModel.SunDirection, Shade);
-            while (sun.MoveNext()) { }
+            while (sun.MoveNext()) yield return true;
         }
+
+        /// <summary>Quanto de Prepare já foi feito, de 0 a 1.</summary>
+        public float Done { get; private set; }
+
+        /// <summary>
+        /// Empresta a memória da sombra para a próxima conta; Return devolve. Ela já está na placa de vídeo, e no mundo aberto são
+        /// vários megabytes: um par de listas serve para o jogo inteiro, em vez de um novo a cada vez que o sol anda.
+        /// </summary>
+        public byte[] TakeShade() { byte[] s = Shade ?? new byte[ShadeWidth * ShadeHeight]; Shade = null; return s; }
+        public void Return(byte[] shade) { Shade = shade; }
 
         // ------------------------------------------------------------ relevo
         float X(int i) { return originX + i * Cell; }
@@ -120,9 +158,12 @@ namespace RallyCar
         }
 
         /// <param name="stride">1 = perto; 2 = longe, com um quarto dos triângulos.</param>
-        public MeshBuilder Terrain(Tile t, int stride)
+        /// <param name="into">Montador que já existe, para não gerar lixo de memória com o jogo andando.</param>
+        public MeshBuilder Terrain(Tile t, int stride, MeshBuilder into = null)
         {
-            MeshBuilder m = new MeshBuilder() { Floor = true };
+            MeshBuilder m = into ?? new MeshBuilder();
+            m.Clear();
+            m.Floor = true;
             int n = CellsPerTile / stride + 1;
             for (int j = 0; j < n; j++)
                 for (int i = 0; i < n; i++) Ground(m, t.X * CellsPerTile + i * stride, t.Z * CellsPerTile + j * stride, stride, 0f);
@@ -135,7 +176,7 @@ namespace RallyCar
                 {
                     int i = side == 0 ? k : side == 1 ? n - 1 : side == 2 ? n - 1 - k : 0, j = side == 0 ? 0 : side == 1 ? k : side == 2 ? n - 1 : n - 1 - k;
                     Ground(m, t.X * CellsPerTile + i * stride, t.Z * CellsPerTile + j * stride, stride, 0f);
-                    Ground(m, t.X * CellsPerTile + i * stride, t.Z * CellsPerTile + j * stride, stride, 4f);
+                    Ground(m, t.X * CellsPerTile + i * stride, t.Z * CellsPerTile + j * stride, stride, 6f);
                     if (k == n - 1) continue;
                     int v = start + k * 2;
                     m.Triangles.Add(v); m.Triangles.Add(v + 2); m.Triangles.Add(v + 1);
@@ -178,10 +219,10 @@ namespace RallyCar
             {
                 if (!Track.Extra[i].Near(x, z, TrackLayout.RoadMeshHalfWidth)) continue;
                 Track.Extra[i].Project(x, z, out distance, out lateral, out road);
-                if (Mathf.Abs(lateral) < TrackLayout.RoadMeshHalfWidth) h = Mathf.Max(h, road + Track.RoadProfile(lateral));
+                if (Mathf.Abs(lateral) < TrackLayout.RoadMeshHalfWidth) h = Mathf.Max(h, Track.RoadSurface(Track.Extra[i], x, z, lateral, road));
             }
             Track.Project(x, z, out distance, out lateral, out road);
-            if (Mathf.Abs(lateral) < TrackLayout.RoadMeshHalfWidth) h = Mathf.Max(h, road + Track.RoadProfile(lateral));
+            if (Mathf.Abs(lateral) < TrackLayout.RoadMeshHalfWidth) h = Mathf.Max(h, Track.RoadSurface(Track, x, z, lateral, road));
             if (Map.Lake && Track.LakeDistance(x, z) < 1.1f) h = Mathf.Max(h, Track.LakeLevel);
             return h;
         }
@@ -207,9 +248,11 @@ namespace RallyCar
         public static int ChunksOf(RoadPath path) { int n = path.Closed ? path.Samples.Length : path.Samples.Length - 1; return (n + TrackLayout.ChunkSamples - 1) / TrackLayout.ChunkSamples; }
 
         /// <summary>Um pedaço de cerca de 96 m de estrada, com a versão simples para longe.</summary>
-        public MeshBuilder Road(RoadPath path, int chunk, bool far)
+        public MeshBuilder Road(RoadPath path, int chunk, bool far, MeshBuilder into = null)
         {
-            MeshBuilder m = new MeshBuilder() { Floor = true };
+            MeshBuilder m = into ?? new MeshBuilder();
+            m.Clear();
+            m.Floor = true;
             float[] across = far ? AcrossFar : Across;
             int start = chunk * TrackLayout.ChunkSamples, count = path.Closed ? path.Samples.Length : path.Samples.Length - 1;
             int length = Mathf.Min(TrackLayout.ChunkSamples, count - start), stride = far ? 4 : 1, lines = 0;
@@ -220,7 +263,9 @@ namespace RallyCar
                 for (int c = 0; c < across.Length; c++)
                 {
                     float lateral = across[c], d = Mathf.Abs(lateral);
-                    Vector3 along = RoadPoint(path, i + 1, lateral) - RoadPoint(path, i - 1, lateral), side = RoadPoint(path, i, lateral + 0.4f) - RoadPoint(path, i, lateral - 0.4f);
+                    // A aba que mergulha no terreno recebe a luz do acostamento: com a inclinação dela mesma virava um risco escuro na beira.
+                    float lit = Mathf.Clamp(lateral, -8.7f, 8.7f);
+                    Vector3 along = RoadPoint(path, i + 1, lit) - RoadPoint(path, i - 1, lit), side = RoadPoint(path, i, lit + 0.4f) - RoadPoint(path, i, lit - 0.4f);
                     Vector3 n = Vector3.Cross(along, side);
                     float packed = 1f - Noise.SmoothStep(5.2f, 7f, d + 0.6f * Noise.Smooth(distance / 5f, lateral));
                     float ao = 1f - 0.22f * Noise.SmoothStep(5f, 6.4f, d) * (1f - Noise.SmoothStep(6.4f, 8f, d)) * Mathf.Min(1f, Map.Berm * 1.6f);
@@ -234,6 +279,24 @@ namespace RallyCar
             return m;
         }
 
+        /// <summary>Ladrilhos que um pedaço de estrada atravessa.</summary>
+        public void TilesOf(RoadPath path, int chunk, List<int> into)
+        {
+            into.Clear();
+            int start = chunk * TrackLayout.ChunkSamples;
+            float wide = 12f + path.Wide;
+            for (int k = 0; k <= TrackLayout.ChunkSamples; k += 4)
+            {
+                int i = path.Closed ? (start + k) % path.Samples.Length : Mathf.Min(start + k, path.Samples.Length - 1);
+                Vector3 p = path.Samples[i].Position;
+                for (int c = 0; c < 4; c++)
+                {
+                    int t = TileIndex(p.x + (c % 2 * 2 - 1) * wide, p.z + (c / 2 * 2 - 1) * wide);
+                    if (!into.Contains(t)) into.Add(t);
+                }
+            }
+        }
+
         Vector3 RoadPoint(RoadPath path, int i, float lateral)
         {
             int n = path.Samples.Length;
@@ -242,21 +305,25 @@ namespace RallyCar
             // Barranco irregular, como neve ou terra empurrada pela máquina.
             float d = Mathf.Abs(lateral), lump = Noise.SmoothStep(6.2f, 7.4f, d) * (1f - Noise.SmoothStep(8.9f, 9.6f, d)) * Mathf.Min(1f, Map.Berm * 1.4f);
             Vector3 p = s.Position + s.Right * path.Out(lateral);
-            p.y += Track.RoadProfile(lateral) + lump * 0.22f * Noise.Smooth(i * 0.42f, lateral * 0.8f + 30f);
+            p.y = Track.RoadSurface(path, p.x, p.z, lateral, p.y, lump * 0.22f * Noise.Smooth(i * 0.42f, lateral * 0.8f + 30f));
             return p;
         }
 
         // ------------------------------------------------------------ lago e montanhas
-        public MeshBuilder Lake()
+        public MeshBuilder Lake() { return Lake(0); }
+
+        /// <param name="index">0 = o lago do mapa; depois vêm os outros (MapInfo.Ponds).</param>
+        public MeshBuilder Lake(int index)
         {
+            Vector4 at = index == 0 ? new Vector4(Map.LakeCenter.x, Map.LakeCenter.y, Map.LakeRadius.x, Map.LakeRadius.y) : Map.Ponds[index - 1];
             MeshBuilder m = new MeshBuilder();
             const int rings = 10, sectors = 48;
-            Vector3 center = new Vector3(Map.LakeCenter.x, Track.LakeLevel, Map.LakeCenter.y);
+            Vector3 center = new Vector3(at.x, Track.LakeLevel, at.y);
             for (int r = 0; r <= rings; r++)
                 for (int s = 0; s <= sectors; s++)
                 {
                     float a = s * 2f * Mathf.PI / sectors, k = 1.3f * r / rings;
-                    Vector3 p = center + new Vector3(Mathf.Sin(a) * Map.LakeRadius.x * k, 0f, Mathf.Cos(a) * Map.LakeRadius.y * k);
+                    Vector3 p = center + new Vector3(Mathf.Sin(a) * at.z * k, 0f, Mathf.Cos(a) * at.w * k);
                     // R = neve soprada sobre o gelo perto da margem.
                     // Na água, R = quanto é raso.
                     m.Vertex(p, Vector3.up, new Vector2(p.x, p.z), new Color(Noise.SmoothStep(Map.Water ? 0.62f : 0.74f, 0.98f, Track.LakeDistance(p.x, p.z)), 1f, 0f, 1f));
@@ -269,7 +336,8 @@ namespace RallyCar
         public MeshBuilder Sea()
         {
             MeshBuilder m = new MeshBuilder();
-            const int across = 26, down = 100;
+            const int across = 26;
+            int down = Mathf.Max(100, Mathf.CeilToInt(Map.HalfZ * 2f / 28f / 0.8f));
             for (int j = 0; j <= down; j++)
             {
                 // Dentro do mapa, linhas a cada 16 m; fora dele, cada vez mais longe.
@@ -291,25 +359,46 @@ namespace RallyCar
             return m;
         }
 
+        /// <summary>
+        /// Montanhas do horizonte. Nascem por baixo da borda do terreno, na altura dele, e continuam o relevo para fora: não há vão nem
+        /// degrau entre o mapa e o fundo.
+        /// </summary>
         public MeshBuilder Mountains()
         {
             MeshBuilder m = new MeshBuilder();
-            const int sectors = 180, rings = 18;
-            float size = Mathf.Max(Map.HalfX, Map.HalfZ) / 624f;
+            const int rings = 22;
+            int sectors = Mathf.Clamp((int)((Map.HalfX + Map.HalfZ) * 4f / 42f), 180, 400);
             Vector3[] p = new Vector3[(sectors + 1) * (rings + 1)];
-            for (int r = 0; r <= rings; r++)
+            Color[] ground = new Color[sectors + 1];
+            float[] mix = Track.Biomes != null ? new float[Track.Biomes.Sheets.Length] : null;
+            for (int s = 0; s <= sectors; s++)
             {
-                float t = r / (float)rings, radius = Map.Explore ? 1470f + 1900f * Mathf.Pow(t, 1.15f) : 560f * size + 1250f * Mathf.Pow(t, 1.25f);
-                for (int s = 0; s <= sectors; s++)
+                Vector2 edge = Rim(s % sectors, sectors), way = (edge - Map.Center).normalized;
+                ground[s] = Color.Lerp(Map.LooseA, Map.LooseB, 0.5f);
+                if (mix != null)
                 {
-                    float a = (s % sectors) * 2f * Mathf.PI / sectors;
-                    float x = Map.Center.x + Mathf.Sin(a) * radius, z = Map.Center.y + Mathf.Cos(a) * radius;
-                    float lift = Map.Explore ? Noise.SmoothStep(1950f, 2700f, radius) : Noise.SmoothStep(0f, 0.62f, t);
-                    float range = 0.55f + 0.45f * Noise.Smooth(Mathf.Sin(a) * 1.7f + 4f + Map.Offset, Mathf.Cos(a) * 1.7f + 8f);
-                    float y = -8f + 26f * Noise.Smooth(x / 160f, z / 160f) * (1f - lift) + lift * range * Map.Peaks * (90f + 420f * Mathf.Pow(Noise.Ridged(x / 520f + 3f, z / 520f, 5), 1.7f));
-                    // Em volta do mundo aberto as montanhas começam bem fora dele e sobem de baixo do chão.
-                    if (Map.Explore) y -= 70f * (1f - Noise.SmoothStep(1560f, 2050f, radius));
-                    if (Map.Sea) y = Track.SeaLevel - 12f + (y - Track.SeaLevel + 12f) * Noise.SmoothStep(-0.42f, -0.02f, Mathf.Sin(a)); // horizonte aberto sobre o mar
+                    Track.Biomes.Weigh(edge.x, edge.y, mix);
+                    Color sum = new Color(0f, 0f, 0f, 0f);
+                    for (int k = 0; k < mix.Length; k++) sum += Color.Lerp(Track.Biomes.Sheets[k].LooseA, Track.Biomes.Sheets[k].LooseB, 0.5f) * mix[k];
+                    ground[s] = sum;
+                }
+                ground[s].a = 1f;
+                // O ponto mais baixo da borda até os vizinhos: a montanha nunca fura o terreno.
+                float low = float.MaxValue;
+                for (int k = -6; k <= 6; k++)
+                {
+                    Vector2 q = Rim((s % sectors) + k / 6f, sectors) - way * 2f;
+                    low = Mathf.Min(low, MeshHeight(q.x, q.y));
+                }
+                for (int r = 0; r <= rings; r++)
+                {
+                    float t = r / (float)rings, away = r == 0 ? -26f : 2150f * Mathf.Pow((r - 1f) / (rings - 1f), 1.5f), x = edge.x + way.x * away, z = edge.y + way.y * away;
+                    float lift = Noise.SmoothStep(0f, 900f, away), coast = Track.Coast(x, z);
+                    float range = 0.6f + 0.4f * Noise.Smooth(way.x * 1.7f + 4f + Map.Offset, way.y * 1.7f + 8f);
+                    float y = low - (r == 0 ? 9f : 0.6f) + Noise.SmoothStep(0f, 260f, away) * (Map.Range * 0.5f * Relief.Eroded(x / 520f + 2.7f, z / 520f) + 8f * Noise.Smooth(x / 120f, z / 120f))
+                        + lift * range * Map.Peaks * (60f + 470f * Mathf.Pow(Noise.Ridged(x / 620f + 3f, z / 620f, 5), 1.8f));
+                    // Horizonte aberto sobre o mar.
+                    if (Map.Sea) y = Track.SeaLevel - 12f + (y - Track.SeaLevel + 12f) * Noise.SmoothStep(-20f, 60f, coast) * (1f - 0.9f * lift * (1f - Noise.SmoothStep(60f, 1100f, coast)));
                     p[r * (sectors + 1) + s] = new Vector3(x, y - (t > 0.9f ? 160f * (t - 0.9f) / 0.1f : 0f), z);
                 }
             }
@@ -320,10 +409,21 @@ namespace RallyCar
                     Vector3 across = p[r * (sectors + 1) + (s + 1) % sectors] - p[r * (sectors + 1) + (s + sectors - 1) % sectors];
                     Vector3 outward = p[Mathf.Min(r + 1, rings) * (sectors + 1) + s] - p[Mathf.Max(r - 1, 0) * (sectors + 1) + s];
                     Vector3 n = Vector3.Cross(outward, across);
-                    m.Vertex(p[i], n / n.magnitude, new Vector2(p[i].x, p[i].z), new Color(Mathf.Min(1f, 0.27f * Map.Stone.r), Mathf.Min(1f, 0.28f * Map.Stone.g), Mathf.Min(1f, 0.32f * Map.Stone.b), 1f));
+                    // No pé, a cor do chão vizinho; a pedra e a neve (UV) entram aos poucos, senão a borda do mapa vira um risco.
+                    float away = r < 2 ? 0f : 2150f * Mathf.Pow((r - 1f) / (rings - 1f), 1.5f), bare = Noise.SmoothStep(20f, 380f, away);
+                    Color stone = new Color(Mathf.Min(1f, 0.27f * Map.Stone.r), Mathf.Min(1f, 0.28f * Map.Stone.g), Mathf.Min(1f, 0.32f * Map.Stone.b), 1f);
+                    m.Vertex(p[i], n / n.magnitude, new Vector2(Noise.SmoothStep(60f, 620f, away), 0f), Color.Lerp(ground[s], stone, bare));
                 }
             Grid(m, sectors + 1, rings + 1);
             return m;
+        }
+
+        /// <summary>Ponto da borda do mapa, dando a volta em sentido horário a partir do norte.</summary>
+        Vector2 Rim(float s, int sectors)
+        {
+            float a = s * 2f * Mathf.PI / sectors, dx = Mathf.Sin(a), dz = Mathf.Cos(a);
+            float k = Mathf.Min(Map.HalfX / Mathf.Max(Mathf.Abs(dx), 1e-5f), Map.HalfZ / Mathf.Max(Mathf.Abs(dz), 1e-5f));
+            return new Vector2(Map.Center.x + dx * k, Map.Center.y + dz * k);
         }
 
         // ------------------------------------------------------------ plantio
@@ -352,13 +452,15 @@ namespace RallyCar
             }
         }
 
-        void PlanTrees()
+        IEnumerator<bool> PlanTrees()
         {
             if (Track.HasCity) PlanAvenueTrees();
             const float step = 8.5f;
             float spanX = Columns * TileSize - 28f, spanZ = Rows * TileSize - 28f;
             int across = (int)(spanX / step), down = (int)(spanZ / step);
             for (int j = 0; j < down; j++)
+            {
+                if (j % 6 == 5) yield return true;
                 for (int i = 0; i < across; i++)
                 {
                     float x = originX + 14f + (i + Noise.Hash(i, j)) * step, z = originZ + 14f + (j + Noise.Hash(i + 977, j)) * step;
@@ -366,21 +468,24 @@ namespace RallyCar
                     float density = Noise.Smooth(x / 85f + 11f, z / 85f) * 0.62f + Noise.Smooth(x / 30f, z / 30f + 6f) * 0.3f;
                     float chance = Mathf.Clamp01(0.10f + density * 0.95f), luck = Noise.Hash(i, j + 4211);
                     if (luck > chance * 0.8f) continue;
-                    int region = RegionAt(x, z);
+                    int region = Track.Biomes == null ? 0 : Track.Biomes.Pick(x, z, Noise.Hash(i + 61, j + 1733));
                     MapInfo sheet = Flora[region];
                     chance *= sheet.TreeDensity;
                     if (luck > chance * 0.62f) continue;
-                    float distance, lateral, road;
-                    Track.Project(x, z, out distance, out lateral, out road);
-                    float d = Mathf.Abs(lateral), extra = ExtraDistance(x, z);
+                    float distance, lateral = RoadField.Far, road, away = Track.RoadDistance(x, z);
+                    bool wild = away > TrackLayout.Wild;
+                    // Longe das estradas o bosque é mais ralo, e para onde a serra fica íngreme.
+                    if (wild && luck > chance * 0.27f) continue;
+                    if (!wild) Track.Project(x, z, out distance, out lateral, out road);
+                    float d = Mathf.Abs(lateral), extra = wild ? 9999f : ExtraDistance(x, z);
                     if (d < 13f || extra < 12.5f || Map.Lake && Track.LakeDistance(x, z) < 1.25f || Track.Coast(x, z) < 12f || Track.CityDistance(x, z) < 8f) continue;
                     // Bosques separados por campo aberto; mais árvores perto da pista, menos no fundo.
-                    if (Map.Explore) d = Mathf.Min(d, extra);
+                    if (Track.Extra.Length > 0) d = Mathf.Min(d, extra);
                     if (luck > chance * (d < 60f ? 0.62f : d < 150f ? 0.42f : 0.27f)) continue;
                     if (NearHouse(x, z) || !Free(x, z, 1.5f)) continue;
                     // Nada de árvore pendurada em paredão, e coqueiro gosta de praia.
                     float h = MeshHeight(x, z);
-                    if (sheet.Mesa > 0f && Mathf.Abs(MeshHeight(x + 4f, z) - MeshHeight(x - 4f, z)) + Mathf.Abs(MeshHeight(x, z + 4f) - MeshHeight(x, z - 4f)) > 5f) continue;
+                    if ((sheet.Mesa > 0f || away > 90f) && Mathf.Abs(MeshHeight(x + 4f, z) - MeshHeight(x - 4f, z)) + Mathf.Abs(MeshHeight(x, z + 4f) - MeshHeight(x, z - 4f)) > (sheet.Mesa > 0f ? 5f : 13f)) continue;
                     float scale = 0.72f + 0.75f * Noise.Hash(i + 5, j + 99);
                     Tiles[TileIndex(x, z)].Trees.Add(new Tree
                     {
@@ -388,14 +493,16 @@ namespace RallyCar
                         Scale = new Vector3(scale, scale * (0.9f + 0.3f * Noise.Hash(i + 3, j)), scale), NearRoad = d < 48f
                     });
                 }
-            PlanShrubs();
-        }
-
-        /// <summary>Moitas na beira da estrada: enchem o que aparece de perto. São só enfeite, o carro passa por cima.</summary>
-        void PlanShrubs()
-        {
+            }
+            // Moitas na beira de cada estrada: enchem o que aparece de perto. São só enfeite, o carro passa por cima.
+            yield return true;
             PlanShrubs(Track, 0);
-            if (Map.Explore) for (int i = 0; i < Track.Extra.Length; i++) PlanShrubs(Track.Extra[i], (i + 1) * 100003);
+            for (int i = 0; i < Track.Extra.Length; i++)
+            {
+                yield return true;
+                PlanShrubs(Track.Extra[i], (i + 1) * 100003);
+            }
+            yield return true;
         }
 
         void PlanShrubs(RoadPath path, int salt)
@@ -460,13 +567,14 @@ namespace RallyCar
                 for (int i = 0; i < across; i++)
                 {
                     float x = originX + (i + Noise.Hash(i + 400, j)) * step, z = originZ + (j + Noise.Hash(i, j + 400)) * step;
-                    float distance, lateral, road;
-                    Track.Project(x, z, out distance, out lateral, out road);
+                    float distance, lateral = RoadField.Far, road;
+                    bool wild = Track.RoadDistance(x, z) > TrackLayout.Wild;
+                    if (!wild) Track.Project(x, z, out distance, out lateral, out road);
                     float d = Mathf.Abs(lateral), lake = Map.Lake ? Track.LakeDistance(x, z) : 9f;
                     bool shore = lake > 1.02f && lake < 1.3f;
                     if (d < 14.5f || lake < 1.02f || Noise.Hash(i + 9, j + 900) > (shore ? 0.75f : Map.Explore ? 0.34f : Map.RockChance)) continue;
                     if (Map.Explore && !shore && Noise.Hash(i + 9, j + 900) > SheetAt(x, z).RockChance) continue;
-                    if (ExtraDistance(x, z) < 14f || Track.CityDistance(x, z) < 10f || NearHouse(x, z) || !Free(x, z, 2f) || Track.Coast(x, z) < -6f) continue;
+                    if (!wild && ExtraDistance(x, z) < 14f || Track.CityDistance(x, z) < 10f || NearHouse(x, z) || !Free(x, z, 2f) || Track.Coast(x, z) < -6f) continue;
                     float size = 0.6f + 1.9f * Mathf.Pow(Noise.Hash(i + 70, j), 2f);
                     Tiles[TileIndex(x, z)].Rocks.Add(new Rock
                     {
@@ -554,8 +662,8 @@ namespace RallyCar
         void PlanHouses()
         {
             // Casas de sítio espalhadas pelo campo, com a porta para a estrada.
-            int tries = Map.Explore ? 260 : 60;
-            for (int k = 0; k < tries && houses.Count < Map.Houses; k++)
+            int tries = Map.Explore ? 420 : 60, villages = PlanVillages();
+            for (int k = 0; k < tries && houses.Count < Map.Houses + villages; k++)
             {
                 RoadPath path = (Map.Explore ? k % 4 != 0 : k % 3 == 2) && Track.Extra.Length > 0 ? (RoadPath)Track.Extra[(Map.Explore ? k * 7 : k / 3) % Track.Extra.Length] : Track;
                 RoadPath.Sample s = path.At((Map.Explore ? Noise.Hash(k, 61) : (k + 0.5f * Noise.Hash(k, 61)) / 60f) * path.Length);
@@ -567,10 +675,57 @@ namespace RallyCar
                 float low = 9999f, high = -9999f;
                 for (int c = 0; c < 4; c++) { float g = MeshHeight(p.x + (c % 2 * 2 - 1) * 6f, p.z + (c / 2 * 2 - 1) * 5f); low = Mathf.Min(low, g); high = Mathf.Max(high, g); }
                 if (high - low > 1.6f || NearHouse(p.x, p.z)) continue;
-                houses.Add(p);
-                bool turned = Mathf.Abs(s.Right.x) > 0.7f;
-                Add(new Building { Center = new Vector3(p.x, high + 1.3f, p.z), Size = new Vector3(turned ? 8f : 11f, 3.8f, turned ? 11f : 8f), House = true, Color = SheetAt(p.x, p.z).Theme == Theme.Coast ? new Color(0.78f, 0.77f, 0.73f, 1f) : SheetAt(p.x, p.z).Theme == Theme.Autumn || SheetAt(p.x, p.z).Theme == Theme.Snow ? new Color(0.34f, 0.21f, 0.12f, 1f) : Walls[k % 5], Seed = k });
+                Settle(p, high, Mathf.Abs(s.Right.x) > 0.7f, k);
             }
+        }
+
+        void Settle(Vector3 p, float high, bool turned, int k)
+        {
+            houses.Add(p);
+            Theme theme = SheetAt(p.x, p.z).Theme;
+            Add(new Building { Center = new Vector3(p.x, high + 1.3f, p.z), Size = new Vector3(turned ? 8f : 11f, 3.8f, turned ? 11f : 8f), House = true, Color = theme == Theme.Coast ? new Color(0.78f, 0.77f, 0.73f, 1f) : theme == Theme.Autumn || theme == Theme.Snow ? new Color(0.34f, 0.21f, 0.12f, 1f) : Walls[k % 5], Seed = k });
+        }
+
+        /// <summary>Vilas: casas em fila dos dois lados da estrada mais próxima do ponto pedido.</summary>
+        int PlanVillages()
+        {
+            for (int v = 0; v < Map.Villages.Length; v++)
+            {
+                Vector3 at = Map.Villages[v];
+                RoadPath path = null;
+                float best = 160f, along = 0f, d, l, h;
+                for (int i = -1; i < Track.Extra.Length; i++)
+                {
+                    RoadPath r = i < 0 ? (RoadPath)Track : Track.Extra[i];
+                    if (!r.Near(at.x, at.y, best)) continue;
+                    r.Project(at.x, at.y, out d, out l, out h);
+                    if (Mathf.Abs(l) < best) { best = Mathf.Abs(l); along = d; path = r; }
+                }
+                if (path == null) continue;
+                // Do meio para as pontas, até juntar todas ou a vila ficar comprida demais.
+                for (int k = 0, built = 0; k < 44 && built < (int)at.z; k++)
+                {
+                    float off = (k / 4 + 0.5f) * 24f * (k / 2 % 2 == 0 ? 1f : -1f) + 6f * (Noise.Hash(k, v + 71) - 0.5f), side = k % 2 == 0 ? 1f : -1f;
+                    if (along + off < 30f || along + off > path.Length - 30f) continue;
+                    RoadPath.Sample s = path.At(along + off);
+                    Vector3 p = s.Position + s.Right * path.Out(side * (23f + 5f * Noise.Hash(k, v + 72)));
+                    if (!Lot(p, 3.2f, out h)) continue;
+                    Settle(p, h, Mathf.Abs(s.Right.x) > 0.7f, 1000 + v * 64 + k);
+                    built++;
+                }
+            }
+            return houses.Count;
+        }
+
+        /// <summary>Terreno livre para uma casa; "high" é o canto mais alto dela.</summary>
+        bool Lot(Vector3 p, float slope, out float high)
+        {
+            float d, l, h, low = 9999f;
+            high = -9999f;
+            Track.Project(p.x, p.z, out d, out l, out h);
+            if (Mathf.Abs(l) < 20f || ExtraDistance(p.x, p.z) < 20f || Track.CityDistance(p.x, p.z) < 40f || Track.Coast(p.x, p.z) < 45f || Map.Lake && Track.LakeDistance(p.x, p.z) < 1.3f || !Inside(p.x, p.z, 40f) || NearHouse(p.x, p.z)) return false;
+            for (int c = 0; c < 4; c++) { float g = MeshHeight(p.x + (c % 2 * 2 - 1) * 6f, p.z + (c / 2 * 2 - 1) * 5f); low = Mathf.Min(low, g); high = Mathf.Max(high, g); }
+            return high - low <= slope;
         }
 
         void Add(Building b)
@@ -666,14 +821,16 @@ namespace RallyCar
         }
 
         // ------------------------------------------------------------ luzes da noite
-        public int GlowWidth { get { return Columns * 64; } }
-        public int GlowHeight { get { return Rows * 64; } }
+        /// <summary>Pontos de luz por ladrilho: metade no mundo aberto, onde a textura ficaria grande demais para o celular.</summary>
+        int GlowDots { get { return Columns * Rows > 400 ? 32 : 64; } }
+        public int GlowWidth { get { return Columns * GlowDots; } }
+        public int GlowHeight { get { return Rows * GlowDots; } }
 
         /// <summary>Luz de postes e letreiros no chão, calculada no carregamento: 4 bytes por ponto de 2,4 m. Só nos mapas noturnos.</summary>
         public byte[] BakeLamps()
         {
             int w = GlowWidth, h = GlowHeight;
-            const float texel = TileSize / 64f;
+            float texel = TileSize / GlowDots;
             float[] sum = new float[w * h * 3];
             List<Props.Lamp> lamps = new List<Props.Lamp>(Props.Lamps(this));
             Props.StreetLamps(this, lamps);
@@ -866,6 +1023,7 @@ namespace RallyCar
 
         // ------------------------------------------------------------ sombras pré-calculadas
         /// <summary>Calcula a sombra em pedaços pequenos; quem chama decide quantos faz por quadro.</summary>
+        byte[] work;
         public IEnumerator<bool> BakeSun(Vector3 sun, byte[] done)
         {
             float flat = Mathf.Sqrt(sun.x * sun.x + sun.z * sun.z), slope = sun.y / flat, sx = sun.x / flat, sz = sun.z / flat;
@@ -886,7 +1044,7 @@ namespace RallyCar
                     coarse[j * w + i] = lit;
                     if (i == w - 1 && j % 4 == 3) yield return true;
                 }
-            byte[] map = new byte[ShadeWidth * ShadeHeight];
+            byte[] map = work ?? (work = new byte[ShadeWidth * ShadeHeight]);
             for (int y = 0; y < ShadeHeight; y++)
             {
                 float fy = Mathf.Min((y + 0.5f) * ShadeTexel / (2f * Cell), h - 1.001f);

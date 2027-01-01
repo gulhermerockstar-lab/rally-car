@@ -198,6 +198,10 @@ namespace RallyCar
         /// <summary>Falso quando a estrada passa com certeza mais longe do que "range": bem mais barato que Project.</summary>
         public bool Near(float x, float z, float range)
         {
+            // Com muitas estradas no mapa, quase sempre basta a caixa em volta dela.
+            if (!boxed) Box();
+            float out0 = range + Wide;
+            if (x < low.x - out0 || z < low.y - out0 || x > high.x + out0 || z > high.y + out0) return false;
             int cx = Mathf.FloorToInt(x / CellSize), cz = Mathf.FloorToInt(z / CellSize);
             long key = ((long)cx << 32) ^ (uint)cz;
             float min;
@@ -208,7 +212,22 @@ namespace RallyCar
                 for (int i = 0; i < Samples.Length; i += Stride) min = Mathf.Min(min, SqDistance(i, mx, mz));
                 reach[key] = min = Mathf.Sqrt(min) - CellSize * 0.7072f - Stride * Step;
             }
-            return min < range + Wide;
+            return min < out0;
+        }
+
+        bool boxed;
+        Vector2 low, high;
+        void Box()
+        {
+            low = new Vector2(float.MaxValue, float.MaxValue);
+            high = new Vector2(float.MinValue, float.MinValue);
+            for (int i = 0; i < Samples.Length; i++)
+            {
+                Vector3 p = Samples[i].Position;
+                low.x = Mathf.Min(low.x, p.x); low.y = Mathf.Min(low.y, p.z);
+                high.x = Mathf.Max(high.x, p.x); high.y = Mathf.Max(high.y, p.z);
+            }
+            boxed = true;
         }
         readonly Dictionary<long, float> reach = new Dictionary<long, float>();
 

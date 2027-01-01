@@ -7,6 +7,7 @@ Shader "RallyCar/Objeto"
         [NoScaleOffset] _DetalheMapa ("Relevo (normal XY, altura B)", 2D) = "grey" {}
         _Liso ("Lisura", Range(0, 1)) = 0.25
         _NeveTopo ("Cobertura em cima", Range(0, 1)) = 0
+        _NeveVertice ("Cobertura graduada pelo UV: 0 no pe da montanha, 1 no alto", Range(0, 1)) = 0
         _TopoCor ("Cor da cobertura: neve, grama ou terra", Color) = (0.945, 0.958, 0.977, 1)
         _Folha ("1 = textura em cinza, cor pelo vertice", Range(0, 1)) = 0
         _Detalhe ("Forca do relevo", Range(0, 2)) = 0
@@ -26,7 +27,7 @@ Shader "RallyCar/Objeto"
         CBUFFER_START(UnityPerMaterial)
             float4 _BaseMap_ST;
             half4 _TopoCor;
-            half _Folha, _Liso, _NeveTopo, _Detalhe, _DetalheEscala, _Translucido, _Cutoff, _Vento;
+            half _Folha, _Liso, _NeveTopo, _NeveVertice, _Detalhe, _DetalheEscala, _Translucido, _Cutoff, _Vento;
         CBUFFER_END
         TEXTURE2D(_BaseMap); SAMPLER(sampler_BaseMap);
         TEXTURE2D(_DetalheMapa); SAMPLER(sampler_DetalheMapa);
@@ -121,7 +122,7 @@ Shader "RallyCar/Objeto"
                           + (SAMPLE_TEXTURE2D(_DetalheMapa, sampler_DetalheMapa, float2(g.y - g.x * 0.25, i.positionWS.y * 0.6) * 0.016).z - 0.5) * 0.45;
                 }
                 half corte = lerp(0.42, 0.71, longeM);
-                half topo = smoothstep(corte, corte + 0.16, N.y + (altura - 0.5) * (0.6 - 0.45 * longeM) + rasgo) * _NeveTopo;
+                half topo = smoothstep(corte, corte + 0.16, N.y + (altura - 0.5) * (0.6 - 0.45 * longeM) + rasgo - _NeveVertice * 1.3 * saturate(1.0 - i.uv.x)) * _NeveTopo;
                 albedo = lerp(albedo, _TopoCor.rgb * (0.74 + 0.16 * altura), topo);
 
                 albedo *= 1.0 - 0.22 * _Chuva * (1.0 - topo);
