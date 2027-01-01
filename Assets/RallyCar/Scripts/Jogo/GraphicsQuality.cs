@@ -38,10 +38,10 @@ namespace RallyCar
         const int MaxRelief = 3;
         CarEffects[] cars = new CarEffects[0];
         float scale = 1f, baseScale = 1f, original = 1f, baseShadow, window, settle;
-        int frames, slow, fast, lifts;
+        int frames, slow, fast, lifts, cascades = 1;
         // Celular: a economia aprendida em uma corrida vale para as próximas. Mudar a imagem no meio dela trava.
         static readonly int[] StepRelief = { 0, 1, 1, 2, 3, 3 };
-        static readonly float[] StepScale = { 1f, 0.92f, 0.84f, 0.76f, 0.68f, 0.60f };
+        static readonly float[] StepScale = { 1f, 0.96f, 0.92f, 0.88f, 0.82f, 0.76f };
         int step, seconds, heavy;
         float total;
         bool racing, rescued;
@@ -177,14 +177,15 @@ namespace RallyCar
             asset = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
             original = asset != null ? asset.renderScale : 1f;
             // No celular o 3D usa menos pontos que a tela; os textos e botões continuam nítidos.
-            scale = baseScale = original * (IsMobile ? 0.78f : 1f);
+            scale = baseScale = original * (IsMobile ? 0.86f : 1f);
             if (asset != null) asset.renderScale = scale;
             baseShadow = asset != null ? asset.shadowDistance : 0f;
+            cascades = asset != null ? asset.shadowCascadeCount : 1;
             occlusion = null;
             if (asset != null && asset.rendererDataList.Length > 0 && asset.rendererDataList[0] != null && asset.rendererDataList[0].rendererFeatures.Count > 0)
                 occlusion = asset.rendererDataList[0].rendererFeatures[0];
 
-            // Baixa: sem brilho interno da neve por pixel, sem reflexo planar, sem fachos e sem motion blur.
+            // Baixa: sem brilho interno da neve por pixel, sem reflexo planar, sem fachos.
             Keyword("RALLY_LEVE", tier == QualityTier.Low);
             Keyword("RALLY_PROFUNDIDADE", tier == QualityTier.High);
             if (Volume != null)
@@ -223,14 +224,14 @@ namespace RallyCar
         {
             Relief = level;
             bool low = Tier == QualityTier.Low, high = Tier == QualityTier.High;
-            // 1: motion blur, oclusão em tela e metade das partículas. 2: reflexo do lago, reflexo do cenário no carro e sombra mais curta. 3: bloom.
-            Enable<MotionBlur>(level < 1);
+            // 1: oclusão em tela e metade das partículas. 2: reflexo do lago, reflexo do cenário no carro e sombra mais curta. 3: bloom.
             Enable<Bloom>(level < 3);
             if (occlusion != null) occlusion.SetActive(level < 1);
             if (Reflection != null) Reflection.Configure(low || level >= 2 ? 0 : high ? 720 : 400, high && level < 1 ? 1 : 2);
             // Reflexo do cenário no carro: computador na Média ou na Alta, enquanto houver folga.
             if (Probe != null) Probe.Configure(low || IsMobile || level >= 2 ? 0 : high ? 128 : 64, high ? 260f : 160f, high ? 0.22f : 0.4f);
             if (asset != null) asset.shadowDistance = baseShadow * (level >= 2 ? 0.7f : 1f);
+            if (asset != null) asset.shadowCascadeCount = level >= 1 ? Mathf.Min(cascades, 2) : cascades;
             float particles = (low ? 0.45f : high ? 1f : 0.75f) * (level >= 1 ? 0.6f : 1f);
             if (Snow != null) Snow.SetAmount(particles);
             if (Weather != null) Weather.SetAmount(particles);
@@ -257,6 +258,7 @@ namespace RallyCar
             if (asset == null) return;
             asset.renderScale = original;
             asset.shadowDistance = baseShadow;
+            asset.shadowCascadeCount = cascades;
             if (occlusion != null) occlusion.SetActive(true);
         }
 
@@ -307,12 +309,12 @@ namespace RallyCar
 
         void Reduce()
         {
-            if (Relief < 1) Relieve(1);
-            else if (scale > baseScale * 0.86f) SetScale(scale - baseScale * 0.08f);
+            // Primeiro saem os efeitos; a nitidez é a última a cair, e pouco: imagem embaçada incomoda mais.
+            if (Relief < 2) Relieve(Relief + 1);
+            else if (scale > baseScale * 0.94f) SetScale(baseScale * 0.92f);
             else if (Relief < MaxRelief) Relieve(Relief + 1);
-            else if (scale > baseScale * 0.70f) SetScale(scale - baseScale * 0.08f);
             else if (Automatic && Tier > QualityTier.Low) Apply(Tier - 1);
-            else if (scale > baseScale * 0.55f) SetScale(scale - baseScale * 0.08f);
+            else if (scale > baseScale * 0.82f) SetScale(scale - baseScale * 0.08f);
         }
 
         /// <summary>Poucas tentativas por corrida, para a imagem não ficar oscilando.</summary>

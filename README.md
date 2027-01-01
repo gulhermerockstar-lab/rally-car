@@ -162,7 +162,7 @@ Limites: as posições vão direto de um aparelho para o outro (WebRTC), então 
 - Árvores, pedras e carros têm versões leves para longe; árvores repetidas são desenhadas em lote (GPU instancing). Os shaders são compatíveis com o SRP Batcher.
 - A luz e a sombra do cenário fixo são calculadas uma vez, ao criar cada bloco, e guardadas nos vértices. Sombra em tempo real só até 28, 45 ou 70 m, conforme a qualidade.
 - Partículas, marcas de pneu, vozes de áudio e malhas são reaproveitadas, sem criar memória nova a cada quadro.
-- Resolução dinâmica e qualidade automática: primeiro saem os efeitos pesados, depois cai a resolução e só por último o nível de qualidade.
+- Resolução dinâmica e qualidade automática: primeiro saem os efeitos pesados, depois cai um pouco a resolução e o nível de qualidade; a imagem nunca fica abaixo de 76% da nitidez do nível.
 - No celular a imagem não muda no meio da corrida, porque isso trava: o jogo mede cada corrida e ajusta antes da próxima (`GraphicsQuality.EndRace`). Só socorre na hora abaixo de 22 quadros por segundo, uma vez por corrida.
 - Carros, sons e efeitos são preparados atrás da tela de carregamento, e as moedas de drift são gravadas só na pausa ou na chegada.
 - **Opções > Quadros por seg.** fixa 30 ou 60; 30 constantes parecem mais lisos que 45 irregulares.
@@ -183,7 +183,7 @@ Limites: as posições vão direto de um aparelho para o outro (WebRTC), então 
 | 8. Subsurface scattering | Luz azulada que atravessa a neve | Versão simples |
 | 9. Particles | Neve, poeira ou lama em cada roda e flocos em dois tamanhos 1:2 | Menos partículas |
 | 10. Volumetric light | Neblina iluminada pelo sol e clarão de explosões e raios | Igual |
-| 11. Motion blur | Só na Alta; nas outras, flocos esticados e campo de visão | Desligado |
+| 11. Motion blur | Retirado: borrava o próprio carro; a velocidade aparece nos flocos esticados e no campo de visão | Desligado |
 | 12. Color grade | Tonemapping, tom dividido, vinheta e bloom | Sem bloom |
 
 A qualidade é escolhida pelo tipo de aparelho e pode ser trocada no menu. No modo automático o jogo se ajusta sozinho para manter a fluidez.

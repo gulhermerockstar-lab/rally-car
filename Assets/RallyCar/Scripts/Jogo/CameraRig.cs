@@ -60,12 +60,26 @@ namespace RallyCar
         /// <summary>Volta a câmera para trás do carro.</summary>
         void Straight() { yaw = pitch = 0f; rest = Hold; TouchPad.Look = Vector2.zero; }
 
+        /// <summary>Altura do carro sem os pulinhos da suspensão. Acompanha ladeiras sem atraso, porque também aprende a velocidade de subida.</summary>
+        float Ride(float y, float dt)
+        {
+            const float quick = 6f;
+            ride += climb * dt;
+            float miss = y - ride;
+            ride += miss * (1f - Mathf.Exp(-2f * quick * dt));
+            climb += miss * quick * quick * dt;
+            // Saltos e quedas: nunca se afasta mais de meio metro do carro.
+            ride = Mathf.Clamp(ride, y - 0.5f, y + 0.5f);
+            return ride;
+        }
+
         float tail;
         Camera cam;
         CarController car;
         CarEffects effects;
         World world;
-        Vector3 heading, shake;
+        Vector3 heading, aim, shake;
+        float ride, climb, pace; // altura, subida e velocidade do carro já filtradas, para a câmera de trás não tremer
         float distance = 5.6f, bump, orbitAngle = 205f, lastVertical;
 
         public void Setup(CarController target, World scenery)
@@ -98,7 +112,10 @@ namespace RallyCar
         {
             if (car == null) return;
             Vector3 f = car.transform.forward;
-            heading = new Vector3(f.x, 0f, f.z).normalized;
+            heading = aim = new Vector3(f.x, 0f, f.z).normalized;
+            ride = car.transform.position.y;
+            climb = 0f;
+            pace = car.Body != null ? car.SpeedKmh : 0f;
             distance = 5.6f;
             bump = 0f;
             Straight();
@@ -118,8 +135,10 @@ namespace RallyCar
             float vertical = car.Body.linearVelocity.y;
             if (car.GroundedWheels > 0 && vertical - lastVertical > 3f) bump = Mathf.Max(bump, 0.35f);
             lastVertical = vertical;
-            float strength = car.GroundedWheels > 0 ? Mathf.Clamp01(speed / 190f) * 0.012f + bump * 0.09f : bump * 0.05f;
-            float time = Time.time * 23f;
+            // Por fora, só as pancadas balançam a câmera; a vibração da velocidade fica para o capô e o interior.
+            bool outside = View == CameraView.Chase;
+            float strength = outside ? bump * 0.035f : car.GroundedWheels > 0 ? Mathf.Clamp01(speed / 190f) * 0.008f + bump * 0.09f : bump * 0.05f;
+            float time = Time.time * (outside ? 11f : 23f);
             shake = new Vector3(Mathf.PerlinNoise(time, 0f) - 0.5f, Mathf.PerlinNoise(0f, time) - 0.5f, 0f) * (strength * 2f);
 
             if (!Orbit) Turn(Time.unscaledDeltaTime);
@@ -146,8 +165,14 @@ namespace RallyCar
                 v.y = 0f;
                 Vector3 forward = new Vector3(t.forward.x, 0f, t.forward.z).normalized;
                 Vector3 want = v.magnitude > 4f && car.ForwardSpeed > 0f ? Vector3.Slerp(forward, v.normalized, 0.45f) : forward;
-                heading = Vector3.Slerp(heading, want, 1f - Mathf.Exp(-dt * 6.5f)).normalized;
-                distance = Mathf.Lerp(distance, 5.2f + Mathf.Max(0f, -2.08f - car.Spec.Keys[0][0]) + speed * 0.0075f, 1f - Mathf.Exp(-dt * 3f));
+                // Dois filtros seguidos: a velocidade só muda a cada passo da física, e um filtro só deixaria passar os degraus.
+                float soft = 1f - Mathf.Exp(-dt * 13f);
+                aim = Vector3.Slerp(aim, want, soft).normalized;
+                heading = Vector3.Slerp(heading, aim, soft).normalized;
+                pace = Mathf.Lerp(pace, speed, 1f - Mathf.Exp(-dt * 6f));
+                Vector3 at = t.position;
+                at.y = Ride(at.y, dt);
+                distance = Mathf.Lerp(distance, 5.2f + Mathf.Max(0f, -2.08f - car.Spec.Keys[0][0]) + pace * 0.0075f, 1f - Mathf.Exp(-dt * 3f));
                 float high = 2.5f + (car.Spec.Cabin[7] + car.Spec.Lift - 1.425f) * 0.8f, far = distance;
                 Vector3 side = heading;
                 // Câmera girada: passa a olhar para o carro, e não para a estrada na frente dele.
@@ -159,11 +184,11 @@ namespace RallyCar
                     far = Mathf.Cos(angle) * radius;
                     high = Mathf.Sin(angle) * radius;
                 }
-                Vector3 p = t.position - side * far + Vector3.up * high;
+                Vector3 p = at - side * far + Vector3.up * high;
                 p.y = Mathf.Max(p.y, world.Tiles.GroundHeight(p.x, p.z) + 0.8f);
-                Vector3 look = t.position + Vector3.up * (1f - 0.25f * turned) + side * (5f * (1f - turned)) - p;
+                Vector3 look = at + Vector3.up * (1f - 0.25f * turned) + side * (5f * (1f - turned)) - p;
                 transform.SetPositionAndRotation(p + shake, Quaternion.LookRotation(look));
-                fov = 58f + Mathf.Clamp01(speed / 170f) * 16f + car.Draft * 4f;
+                fov = 58f + Mathf.Clamp01(pace / 170f) * 16f + car.Draft * 4f;
             }
             else
             {

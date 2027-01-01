@@ -196,7 +196,7 @@ namespace RallyCar.EditorTools
             return b;
         }
 
-        // ------------------------------------------------------------ itens 11 e 12: motion blur e acabamento de cinema
+        // ------------------------------------------------------------ item 12: acabamento de cinema
         /// <param name="tier">0 = Baixa, 1 = Média, 2 = Alta.</param>
         public static VolumeProfile Grade(int tier)
         {
@@ -239,14 +239,7 @@ namespace RallyCar.EditorTools
                 bloom.highQualityFiltering.Override(false);
                 bloom.downscale.Override(tier == 2 ? BloomDownscaleMode.Half : BloomDownscaleMode.Quarter);
             }
-            if (tier == 2)
-            {
-                MotionBlur blur = Add<MotionBlur>(p);
-                blur.mode.Override(MotionBlurMode.CameraOnly);
-                blur.quality.Override(MotionBlurQuality.Medium);
-                blur.intensity.Override(0.32f);
-                blur.clamp.Override(0.045f);
-            }
+            // Sem motion blur: ele borrava o próprio carro, que anda junto com a câmera.
             EditorUtility.SetDirty(p);
             return p;
         }
