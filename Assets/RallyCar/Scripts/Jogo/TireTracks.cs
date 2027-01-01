@@ -126,7 +126,7 @@ namespace RallyCar
         void Wheel(int i)
         {
             CarController.WheelState s = car.States[i];
-            if (!s.Grounded || car.Spec.Bike && i % 2 == 1) { linked[i] = false; return; }
+            if (!s.Grounded) { linked[i] = false; return; }
             Vector3 point = s.Point + s.Normal * 0.025f;
             if (!linked[i])
             {

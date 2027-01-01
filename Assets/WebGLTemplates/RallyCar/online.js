@@ -114,7 +114,7 @@
   }
   function enter(r) {
     me = { gamertag: r.gamertag, admin: r.admin, trocar: false };
-    game("AccountIn", r.gamertag + ";" + (r.admin ? 1 : 0) + ";" + r.revisao + "\n" + (r.dados || ""));
+    game("AccountIn", r.gamertag + ";" + (r.admin ? 1 : 0) + ";" + r.revisao + ";" + (r.poder ? 1 : 0) + "\n" + (r.dados || ""));
   }
 
   function change() {
@@ -328,8 +328,11 @@
     else if (m.t === "go") { if (race.loaded) go(); else race.early = true; }
     else if (m.t === "chegou") { var who = m.s === undefined ? m.de : m.s | 0; if (who === m.de || who > 3 && who < 12) game("OnlineFinish", who + ";" + (m.v | 0)); }
     else if (m.t === "saiu") { drop(m.de); }
+    else if (m.t === "explodir") { if (mighty(m.de)) game("OnlineBoom", m.s | 0); }
     else if (m.para === race.me) signal(m, o);
   }
+  // Só vale o pedido de quem tem esse poder no banco.
+  function mighty(slot) { return !!room && (room.jogadores || []).some(function (p) { return p.lugar === slot && p.poder; }); }
   // Largada assim que o último avisa, sem esperar o próximo segundo.
   function allReady() {
     var slots = Object.keys(race.others).map(Number);
@@ -413,6 +416,7 @@
       if (!race) return;
       if (p[0] === "pronto") { race.loaded = true; race.readyAt = Date.now(); if (race.early) go(); step(); }
       else if (p[0] === "chegou") { var tell = function () { var m = { t: "chegou", v: +p[1] }; if (p.length > 2) m.s = +p[2]; say(m); }; tell(); setTimeout(tell, 1500); setTimeout(tell, 4000); }
+      else if (p[0] === "explodir") say({ t: "explodir", s: +p[1] });
       else if (p[0] === "saiu") { say({ t: "saiu" }); endRace(); poll(0); }
     },
     estado: function (text) {

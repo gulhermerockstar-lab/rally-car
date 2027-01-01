@@ -110,9 +110,12 @@ namespace RallyCar
         public Color Fog = new Color(0.42f, 0.47f, 0.60f), FogSun = new Color(1.05f, 0.68f, 0.42f);
         public float FogDensity = 0.00125f;
         public bool Snowfall = true;
-        /// <summary>Hora do dia: cores que multiplicam o sol e o céu, estrelas e luzes acesas (0 a 1).</summary>
-        public Color SunTint = Color.white, SkyTint = Color.white;
-        public float Stars, Night, Wet;
+        /// <summary>Hora do dia na opção automática: 1 manhã, 2 dia, 3 entardecer, 4 noite.</summary>
+        public int Hour = 3;
+        /// <summary>Prédios com contorno de neon e holograma no parque.</summary>
+        public bool Neon;
+        /// <summary>Asfalto molhado mesmo sem chuva.</summary>
+        public float Wet;
 
         public float HalfX { get { return TilesX * WorldTiles.TileSize * 0.5f; } }
         public float HalfZ { get { return TilesZ * WorldTiles.TileSize * 0.5f; } }
@@ -152,7 +155,7 @@ namespace RallyCar
             },
             new MapInfo
             {
-                Key = "serra", Name = "SERRA ALTA", Summary = "Cascalho, grampos e subidas fortes", Price = 800, Laps = 2, Reward = 1.25f,
+                Hour = 1, Key = "serra", Name = "SERRA ALTA", Summary = "Cascalho, grampos e subidas fortes", Price = 800, Laps = 2, Reward = 1.25f,
                 Center = V(330f, 110f), Hills = 46f, HillsScale = 330f, Bumps = 6f, Edge = 46f, RoadSmooth = 46, Berm = 0.30f, Offset = 61f,
                 Controls = new[]
                 {
@@ -171,7 +174,7 @@ namespace RallyCar
             },
             new MapInfo
             {
-                Key = "terra", Name = "SERTÃO", Summary = "Terra solta, poeira, lama e saltos", Price = 1500, Laps = 2, Reward = 1.5f,
+                Hour = 2, Key = "terra", Name = "SERTÃO", Summary = "Terra solta, poeira, lama e saltos", Price = 1500, Laps = 2, Reward = 1.5f,
                 Center = V(330f, 110f), Hills = 11f, HillsScale = 170f, Bumps = 3.5f, Edge = 15f, Berm = 0.45f, Offset = 143f,
                 Controls = new[]
                 {
@@ -190,7 +193,7 @@ namespace RallyCar
             },
             new MapInfo
             {
-                Key = "aberto", Name = "MUNDO ABERTO", Summary = "Cidade, asfalto e estradas do campo", Price = 2500, Laps = 1, Reward = 1.8f,
+                Hour = 2, Key = "aberto", Name = "MUNDO ABERTO", Summary = "Cidade, asfalto e estradas do campo", Price = 2500, Laps = 1, Reward = 1.8f,
                 Center = V(0f, 0f), TilesX = 12, TilesZ = 10, Hills = 15f, HillsScale = 260f, Bumps = 3f, Edge = 14f, RoadSmooth = 34, Berm = 0.10f, Offset = 217f,
                 StartOffset = 60f, Checkpoints = 8, CityMin = V(-720f, -240f), CityBlocks = 5,
                 Controls = new[]
@@ -216,7 +219,7 @@ namespace RallyCar
             },
             new MapInfo
             {
-                Key = "litoral", Name = "COSTA AZUL", Summary = "Asfalto na beira da praia e coqueiros", Price = 3200, Laps = 2, Reward = 1.9f,
+                Hour = 2, Key = "litoral", Name = "COSTA AZUL", Summary = "Asfalto na beira da praia e coqueiros", Price = 3200, Laps = 2, Reward = 1.9f,
                 Center = V(60f, -20f), Hills = 24f, HillsScale = 300f, Bumps = 4f, Edge = 26f, RoadSmooth = 40, Berm = 0.10f, Offset = 311f,
                 Sea = true, CoastLine = -262f, Peaks = 0.55f, Houses = 12,
                 Controls = new[]
@@ -232,12 +235,11 @@ namespace RallyCar
                 Blend = Blend.Shore, BlendA = C(0.80f, 0.70f, 0.52f), BlendB = C(0.93f, 0.86f, 0.70f),
                 PatchA = C(0.55f, 0.46f, 0.33f), PatchB = C(0.76f, 0.67f, 0.50f), Leaf = new Color(0.24f, 0.42f, 0.13f, 1f), RockTop = C(0.55f, 0.55f, 0.38f), Mountain = C(0.33f, 0.43f, 0.27f),
                 Snow = 0f, RockCover = 0.35f, MountainCover = 0.9f, Dust = new Color(0.90f, 0.82f, 0.68f, 1f),
-                Fog = new Color(0.50f, 0.64f, 0.80f), FogSun = new Color(1.10f, 0.82f, 0.58f), FogDensity = 0.00085f, Snowfall = false,
-                SunTint = new Color(1.05f, 1.22f, 1.42f), SkyTint = new Color(0.80f, 1.02f, 1.28f)
+                Fog = new Color(0.50f, 0.64f, 0.80f), FogSun = new Color(1.10f, 0.82f, 0.58f), FogDensity = 0.00085f, Snowfall = false
             },
             new MapInfo
             {
-                Key = "outono", Name = "BOSQUE DOURADO", Summary = "Folhas caídas, lago e ponte coberta", Price = 4000, Laps = 2, Reward = 2f,
+                Hour = 1, Key = "outono", Name = "BOSQUE DOURADO", Summary = "Folhas caídas, lago e ponte coberta", Price = 4000, Laps = 2, Reward = 2f,
                 Center = V(40f, -30f), Hills = 26f, HillsScale = 240f, Bumps = 5f, Edge = 24f, RoadSmooth = 36, Berm = 0.32f, Offset = 407f,
                 Lake = true, Water = true, LakeCenter = V(170f, 20f), LakeRadius = V(96f, 78f), Houses = 14,
                 Controls = new[]
@@ -253,8 +255,7 @@ namespace RallyCar
                 Blend = Blend.Patches, BlendA = C(0.52f, 0.23f, 0.08f), BlendB = C(0.80f, 0.49f, 0.14f),
                 PatchA = C(0.20f, 0.14f, 0.10f), PatchB = C(0.34f, 0.24f, 0.16f), Leaf = new Color(0.90f, 0.90f, 0.90f, 1f), RockTop = C(0.50f, 0.36f, 0.16f), Mountain = C(0.56f, 0.34f, 0.15f),
                 Snow = 0f, RockCover = 0.6f, MountainCover = 0.85f, Peaks = 0.75f, Dust = new Color(0.68f, 0.55f, 0.42f, 1f),
-                Fog = new Color(0.60f, 0.53f, 0.50f), FogSun = new Color(1.25f, 0.82f, 0.46f), FogDensity = 0.0017f, Snowfall = false,
-                SunTint = new Color(1.06f, 1.10f, 1.02f), SkyTint = new Color(1.05f, 1f, 0.94f)
+                Fog = new Color(0.60f, 0.53f, 0.50f), FogSun = new Color(1.25f, 0.82f, 0.46f), FogDensity = 0.0017f, Snowfall = false
             },
             new MapInfo
             {
@@ -273,12 +274,11 @@ namespace RallyCar
                 Blend = Blend.Slope, BlendA = C(0.50f, 0.21f, 0.12f), BlendB = C(0.78f, 0.42f, 0.25f), Strata = 1f, Stone = new Color(1.75f, 1.0f, 0.68f, 1f),
                 PatchA = C(0.55f, 0.30f, 0.17f), PatchB = C(0.76f, 0.47f, 0.28f), Leaf = new Color(0.30f, 0.42f, 0.20f, 1f), RockTop = C(0.74f, 0.43f, 0.27f), Mountain = C(0.62f, 0.33f, 0.21f),
                 Snow = 0f, RockCover = 0.4f, MountainCover = 0.5f, Peaks = 0.7f, Dust = new Color(0.84f, 0.56f, 0.38f, 1f),
-                Fog = new Color(0.66f, 0.45f, 0.40f), FogSun = new Color(1.30f, 0.72f, 0.38f), FogDensity = 0.00125f, Snowfall = false,
-                SunTint = new Color(1.10f, 1.05f, 0.92f), SkyTint = new Color(0.95f, 0.98f, 1.10f)
+                Fog = new Color(0.66f, 0.45f, 0.40f), FogSun = new Color(1.30f, 0.72f, 0.38f), FogDensity = 0.00125f, Snowfall = false
             },
             new MapInfo
             {
-                Key = "neon", Name = "CIDADE NEON", Summary = "Noite, asfalto molhado e letreiros", Price = 7000, Laps = 1, Reward = 2.5f,
+                Hour = 4, Neon = true, Key = "neon", Name = "CIDADE NEON", Summary = "Noite, asfalto molhado e letreiros", Price = 7000, Laps = 1, Reward = 2.5f,
                 Center = V(70f, 20f), TilesX = 9, TilesZ = 9, Hills = 5f, HillsScale = 300f, Bumps = 1.5f, Edge = 16f, RoadSmooth = 40, Berm = 0.08f, Offset = 631f,
                 StartOffset = 60f, Checkpoints = 8, CityMin = V(-384f, -384f), CityBlocks = 8, CityTall = 2.3f,
                 Controls = new[]
@@ -293,13 +293,12 @@ namespace RallyCar
                 LooseA = C(0.24f, 0.29f, 0.19f), LooseB = C(0.36f, 0.40f, 0.26f), RoadA = C(0.150f, 0.155f, 0.175f), RoadB = C(0.25f, 0.255f, 0.28f),
                 PatchA = C(0.15f, 0.15f, 0.17f), PatchB = C(0.25f, 0.25f, 0.28f), Leaf = new Color(0.27f, 0.37f, 0.14f, 1f), RockTop = C(0.40f, 0.42f, 0.35f), Mountain = C(0.30f, 0.33f, 0.40f),
                 Snow = 0f, RockCover = 0.5f, MountainCover = 0.6f, Peaks = 0.5f, Dust = new Color(0.55f, 0.57f, 0.66f, 1f),
-                Fog = new Color(0.050f, 0.050f, 0.115f), FogSun = new Color(0.22f, 0.08f, 0.24f), FogDensity = 0.0016f, Snowfall = false,
-                SunTint = new Color(0.085f, 0.15f, 0.36f), SkyTint = new Color(0.10f, 0.075f, 0.22f), Stars = 1f, Night = 1f, Wet = 1f
+                Fog = new Color(0.050f, 0.050f, 0.115f), FogSun = new Color(0.22f, 0.08f, 0.24f), FogDensity = 0.0016f, Snowfall = false, Wet = 1f
             },
             // Mundo aberto: uma rodovia de quatro faixas dá a volta e passa por todas as paisagens do jogo; avenidas e trilhas ligam tudo à cidade.
             new MapInfo
             {
-                Key = "mundo", Name = "GRANDE ROTA", Summary = "Todas as paisagens ligadas por rodovia", Price = 0, Laps = 1, Reward = 1f, Explore = true, Cycle = true,
+                Neon = true, Key = "mundo", Name = "GRANDE ROTA", Summary = "Todas as paisagens ligadas por rodovia", Price = 0, Laps = 1, Reward = 1f, Explore = true, Cycle = true,
                 Center = V(0f, 0f), TilesX = 20, TilesZ = 18, HillsScale = 270f, RoadSmooth = 60, Berm = 0.10f, Offset = 757f, Wide = 4f,
                 StartOffset = 0f, Checkpoints = 1, CityMin = V(-384f, -384f), CityBlocks = 8, CityTall = 2.1f, Houses = 34, Peaks = 0.8f,
                 Zones = new[]
@@ -342,7 +341,7 @@ namespace RallyCar
                 LooseA = C(0.33f, 0.41f, 0.19f), LooseB = C(0.52f, 0.55f, 0.27f), RoadA = C(0.185f, 0.19f, 0.205f), RoadB = C(0.30f, 0.305f, 0.32f),
                 PatchA = C(0.15f, 0.15f, 0.17f), PatchB = C(0.25f, 0.25f, 0.28f), Leaf = new Color(0.27f, 0.37f, 0.14f, 1f), RockTop = C(0.45f, 0.48f, 0.28f), Mountain = C(0.86f, 0.88f, 0.92f),
                 Snow = 0f, RockCover = 0.5f, MountainCover = 0.9f, Dust = new Color(0.72f, 0.60f, 0.46f, 1f),
-                Fog = new Color(0.45f, 0.49f, 0.60f), FogDensity = 0.00085f, Snowfall = false, Night = 1f
+                Fog = new Color(0.45f, 0.49f, 0.60f), FogDensity = 0.00085f, Snowfall = false
             }
         };
     }

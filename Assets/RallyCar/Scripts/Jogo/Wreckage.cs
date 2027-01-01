@@ -178,7 +178,7 @@ namespace RallyCar
             Quaternion turned = car.Body.rotation;
             Vector3 f = turned * Vector3.forward, r = turned * Vector3.right, p = car.Body.position;
             CarSpec spec = car.Spec;
-            float half = spec.Bike ? 0.35f : spec.HalfTrack + 0.12f, nose = spec.Keys[spec.Keys.Length - 1][0], tail = spec.Keys[0][0];
+            float half = spec.HalfTrack + 0.12f, nose = spec.Keys[spec.Keys.Length - 1][0], tail = spec.Keys[0][0];
             // A caixa avança até onde o carro estará no próximo passo: a peça cede antes do contato.
             Vector3 mid = p + f * ((nose + tail) * 0.5f) + v * (dt * 0.9f);
             float length = (nose - tail) * 0.5f + Mathf.Abs(Vector3.Dot(v, f)) * dt * 0.9f + 0.06f, width = half + Mathf.Abs(Vector3.Dot(v, r)) * dt * 0.9f + 0.05f, bottom = p.y + 0.1f, top = p.y + spec.Cabin[7] + 0.1f;
@@ -277,7 +277,7 @@ namespace RallyCar
             car.Body.linearVelocity += change;
             Vector3 arm = point - car.Body.position;
             float twist = Mathf.Clamp((arm.z * change.x - arm.x * change.z) * 0.22f, -1.6f, 1.6f);
-            if (!car.Spec.Bike) car.Body.angularVelocity += Vector3.up * twist;
+            car.Body.angularVelocity += Vector3.up * twist;
             car.Struck(point, change);
         }
 

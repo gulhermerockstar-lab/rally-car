@@ -211,13 +211,11 @@ namespace RallyCar
 
         static void Keyword(string name, bool on) { if (on) Shader.EnableKeyword(name); else Shader.DisableKeyword(name); }
 
+        [System.NonSerialized] public Weather Weather;
         float dust = 1f;
-        bool rich, bright;
-        /// <summary>Quantos carros iluminam a pista de verdade.</summary>
-        public int Beams = 4;
 
         /// <summary>Ajusta os efeitos de um carro ao nível atual; também para os que são criados depois.</summary>
-        public void Dress(CarEffects car) { if (car != null) car.SetQuality(dust, rich, bright); }
+        public void Dress(CarEffects car) { if (car != null) car.SetQuality(dust); }
 
         /// <summary>Desliga efeitos pesados em degraus, do que menos se nota para o que mais se nota.</summary>
         void Relieve(int level)
@@ -232,10 +230,8 @@ namespace RallyCar
             if (asset != null) asset.shadowDistance = baseShadow * (level >= 2 ? 0.7f : 1f);
             float particles = (low ? 0.45f : high ? 1f : 0.75f) * (level >= 1 ? 0.6f : 1f);
             if (Snow != null) Snow.SetAmount(particles);
+            if (Weather != null) Weather.SetAmount(particles);
             dust = particles;
-            rich = !low;
-            bright = !low && level < 2;
-            Beams = low ? 2 : high && level < 2 ? 8 : 4;
             for (int i = 0; i < cars.Length; i++) Dress(cars[i]);
             if (Main != null)
             {

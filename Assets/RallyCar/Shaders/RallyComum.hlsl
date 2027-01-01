@@ -18,6 +18,7 @@ float3 Inteira(float3 p, float peca)
     int n = (int)(peca + 0.5);
     return LOAD_TEXTURE2D_LOD(_Quebrados, int2(n & 255, n >> 8), 0).r > 0.5 ? float3(0, 0, 0) : p;
 }
+half _Chuva;           // chão molhado pela chuva, de 0 a 1 (Weather.cs)
 float4 _Noite;         // x = 0 de dia e 1 à noite, y = altura do chão da cidade
 
 half3 AplicarNevoa(half3 cor, float3 positionWS)
@@ -71,41 +72,6 @@ half4 CorBioma(float2 xz, float quadro)
     return SAMPLE_TEXTURE2D_LOD(_BiomaMapa, sampler_LinearClamp, uv, 0);
 }
 
-// Faróis de todos os carros por perto (HeadLights.cs). Direção: xyz = para onde aponta, w = luz de freio.
-#define MAX_FAROIS 8
-float4 _FarolPos[MAX_FAROIS];   // w = força
-float4 _FarolDir[MAX_FAROIS];
-half4 _FarolCor[MAX_FAROIS];    // a = cosseno da abertura
-float _FarolQtd;
-
-half3 Farois(float3 p, half3 N, half3 V, half3 difusa, half liso)
-{
-    half3 soma = 0;
-    int n = (int)_FarolQtd;
-    for (int k = 0; k < MAX_FAROIS; k++)
-    {
-        if (k >= n) break;
-        float3 v = p - _FarolPos[k].xyz;
-        float d2 = dot(v, v), d = sqrt(d2);
-        half3 L = v / max(d, 0.05);
-        half frente = dot(L, _FarolDir[k].xyz);
-        // Dois lóbulos: um facho aberto perto e um miolo comprido. Acima da linha do farol a luz é cortada, como no farol baixo.
-        half abre = _FarolCor[k].a, aberto = smoothstep(abre, lerp(abre, 1.0, 0.75), frente), miolo = smoothstep(0.965, 0.998, frente);
-        half corte = 1.0 - 0.90 * smoothstep(0.02, 0.10, L.y - _FarolDir[k].y);
-        half alcance = saturate(1.0 - d / 130.0);
-        half luz = (aberto * 60.0 / (d2 + 60.0) + miolo * 1100.0 / (d2 + 1400.0)) * corte * alcance * alcance * _FarolPos[k].w;
-        half ndl = saturate(dot(N, -L) * 0.75 + 0.25);
-        soma += _FarolCor[k].rgb * luz * ndl * difusa * (9.0 / (1.0 + 1.8 * difusa));
-        // Reflexo na pista lisa ou molhada, na direção de quem olha.
-        half3 H = normalize(V - L);
-        soma += _FarolCor[k].rgb * luz * liso * liso * pow(saturate(dot(N, H)), 8.0 + 90.0 * liso) * 1.6;
-        // Clarão vermelho das lanternas no chão atrás do carro.
-        float3 r = v + _FarolDir[k].xyz * 4.6;
-        soma += half3(1.0, 0.05, 0.02) * difusa * _FarolDir[k].w * _FarolPos[k].w * saturate(1.0 - dot(r, r) / 14.0) * 0.55;
-    }
-    return soma;
-}
-
 InputData MontarInput(float3 positionWS, half3 normalWS, half3 viewWS, float4 positionCS)
 {
     InputData i = (InputData)0;
@@ -134,7 +100,7 @@ SurfaceData MontarSuperficie(half3 albedo, half metal, half liso, half ao)
     return s;
 }
 
-/// Iluminação do jogo: sol com sombra mista (tempo real perto, pronta longe), céu, reflexo e o farol do jogador.
+/// Iluminação do jogo: sol com sombra mista (tempo real perto, pronta longe), céu e reflexo.
 /// Faz a mesma conta do UniversalFragmentPBR, sem os recursos que o jogo não usa.
 half3 Iluminar(InputData d, SurfaceData s, half pronta, out Light sol)
 {
@@ -156,7 +122,6 @@ half3 Iluminar(InputData d, SurfaceData s, half pronta, out Light sol)
     uint luzes = GetAdditionalLightsCount();
     for (uint k = 0u; k < luzes; k++) cor += LightingPhysicallyBased(b, GetAdditionalLight(k, d.positionWS), d.normalWS, d.viewDirectionWS);
 #endif
-    if (_FarolQtd > 0.0) cor += Farois(d.positionWS, d.normalWS, d.viewDirectionWS, b.diffuse, s.smoothness);
     if (_Noite.x > 0.0)
         cor += b.diffuse * LuzPronta(d.positionWS.xz + d.normalWS.xz * 1.5) * (ao.indirectAmbientOcclusion * (0.35 + 0.65 * saturate(d.normalWS.y)) * saturate((_Noite.y + 11.0 - d.positionWS.y) * 0.12)) * _Noite.x;
     return cor;

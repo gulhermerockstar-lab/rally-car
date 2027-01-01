@@ -149,6 +149,77 @@ namespace RallyCar
             return Normalize(a, 0.9f);
         }
 
+        /// <summary>Pneu estourando: estalo seco e o ar que escapa.</summary>
+        public static float[] Tyre()
+        {
+            int n = Rate * 55 / 100;
+            float[] a = new float[n];
+            float low = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float t = (float)i / Rate, w = Noise.Hash(i, 61) * 2f - 1f;
+                low += (w - low) * 0.5f;
+                float bang = (Mathf.Sin(6.2832f * 130f * t * (1f - t)) * 1.3f + w * 0.9f) * Mathf.Exp(-t * 42f);
+                a[i] = (bang + (w - low) * Mathf.Exp(-t * 7f) * 0.32f) * Mathf.Clamp01((n - i) / 500f);
+            }
+            return Normalize(a, 0.95f);
+        }
+
+        /// <summary>Explosão: golpe muito grave, estrondo e destroços caindo.</summary>
+        public static float[] Boom()
+        {
+            int n = Rate * 26 / 10;
+            float[] a = new float[n];
+            float low = 0f, deep = 0f, chip = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float t = (float)i / Rate, w = Noise.Hash(i, 62) * 2f - 1f;
+                low += (w - low) * 0.16f;
+                deep += (w - deep) * 0.018f;
+                if (Noise.Hash(i, 63) > 0.9994f && t > 0.25f) chip = 1f;
+                chip *= 0.9965f;
+                float hit = Mathf.Sin(6.2832f * (38f * t + 2.6f * (1f - Mathf.Exp(-t * 16f)))) * Mathf.Exp(-t * 3.6f) * 1.5f;
+                float roar = low * Mathf.Exp(-t * 4.5f) * 2.4f + deep * Mathf.Exp(-t * 1.9f) * 5.5f;
+                a[i] = Shape((hit + roar + w * Mathf.Exp(-t * 55f) * 1.2f + (w - low) * chip * 0.10f * Mathf.Exp(-t * 1.1f)) * 1.5f) * Mathf.Clamp01((n - i) / 4000f);
+            }
+            return Normalize(a, 0.98f);
+        }
+
+        /// <summary>Chuva: chiado constante com gotas mais perto.</summary>
+        public static float[] Rain()
+        {
+            int n = Rate * 3, fade = Rate / 2;
+            float[] a = new float[n + fade];
+            float low = 0f, deep = 0f, drop = 0f, pitch = 0f;
+            for (int i = 0; i < a.Length; i++)
+            {
+                float w = Noise.Hash(i, 91) * 2f - 1f;
+                low += (w - low) * 0.55f;
+                deep += (w - deep) * 0.06f;
+                if (Noise.Hash(i, 92) > 0.9975f) { drop = 0.35f + 0.65f * Noise.Hash(i, 93); pitch = 900f + 2600f * Noise.Hash(i, 94); }
+                drop *= 0.985f;
+                a[i] = (low - deep) * 0.55f + deep * 0.9f + Mathf.Sin(6.2832f * pitch * i / Rate) * drop * 0.30f;
+            }
+            return Normalize(Loop(a, n, fade), 0.7f);
+        }
+
+        /// <summary>Trovão: estalo e um ronco grave que rola por alguns segundos.</summary>
+        public static float[] Thunder()
+        {
+            int n = Rate * 5;
+            float[] a = new float[n];
+            float low = 0f, deep = 0f, swell = 0.5f;
+            for (int i = 0; i < n; i++)
+            {
+                float t = (float)i / Rate, w = Noise.Hash(i, 95) * 2f - 1f;
+                low += (w - low) * 0.10f;
+                deep += (low - deep) * 0.030f;
+                swell += (Noise.Hash(i / 3600, 96) - swell) * 0.0005f;
+                a[i] = Shape(deep * 16f * (0.25f + 1.3f * swell) * Mathf.Exp(-t * 0.75f) * Mathf.Clamp01(t * 9f) + low * Mathf.Exp(-t * 7f) * 1.3f) * Mathf.Clamp01((n - i) / 9000f);
+            }
+            return Normalize(a, 0.9f);
+        }
+
         /// <summary>Zunido das engrenagens de competição: acompanha a velocidade, não o giro.</summary>
         public static float[] Gears()
         {

@@ -9,7 +9,7 @@ namespace RallyCar
     /// <summary>Menu principal, garagem com loja e personalização, escolha de mapa, opções, editor de controles, pausa e resultado.</summary>
     public class Menus : MonoBehaviour
     {
-        enum Page { None, Home, Garage, Workshop, Parts, Maps, Options, Layout, Install, Pause, Finish }
+        enum Page { None, Home, Garage, Workshop, Parts, Maps, Options, Layout, Install, Pause, Finish, World }
 
         public static readonly string[] TierNames = { "BAIXA", "MÉDIA", "ALTA" };
         static readonly string[] LevelNames = { "FÁCIL", "MÉDIA", "DIFÍCIL" };
@@ -57,7 +57,7 @@ namespace RallyCar
         GameObject freeButton;
         int shownMap;
         // Opções.
-        Text gearboxValue, qualityValue, meterValue, rateValue, lineOption, lampsValue, clockValue, homeRun;
+        Text gearboxValue, qualityValue, meterValue, rateValue, lineOption, clockValue, weatherValue, homeRun;
         SlideBar volume, engineVolume, musicVolume, alphaBar;
         Text layoutName;
         // Resultado.
@@ -83,6 +83,7 @@ namespace RallyCar
             BuildOptions();
             BuildLayout();
             BuildInstall();
+            BuildWorld();
             wallet = UiKit.Rect("Moedas", root, TopRight, -36f, -30f, 260f, 84f);
             ui.Box(wallet, ui.Panel, UiKit.Solid, false);
             ui.Box(UiKit.Rect("Moeda", wallet, Left, 20f, 0f, 44f, 44f), ui.Disc, UiKit.Amber, false);
@@ -119,7 +120,7 @@ namespace RallyCar
         public void Show(RaceState s)
         {
             if (layout.Editing) layout.Edit(false);
-            Go(s == RaceState.Menu ? Page.Home : s == RaceState.Paused ? Page.Pause : s == RaceState.Finished ? Page.Finish : Page.None);
+            Go(s == RaceState.Menu ? Page.Home : s == RaceState.Paused ? race.MapWanted ? Page.World : Page.Pause : s == RaceState.Finished ? Page.Finish : Page.None);
         }
 
         void Go(Page next)
@@ -138,7 +139,8 @@ namespace RallyCar
                 case Page.Parts: OpenParts(); break;
                 case Page.Maps: RefreshMaps(); StartCoroutine(DrawRoutes()); break;
                 case Page.Options: RefreshOptions(); break;
-                case Page.Pause: restart.text = race.Versus ? "VOLTAR À SALA" : "RECOMEÇAR"; break;
+                case Page.World: OpenWorld(); break;
+                case Page.Pause: mapButton.SetActive(race.Free); restart.text = race.Versus ? "VOLTAR À SALA" : "RECOMEÇAR"; break;
                 case Page.Finish: RefreshFinish(); break;
             }
             RefreshScreen();
@@ -146,15 +148,18 @@ namespace RallyCar
 
         void Update()
         {
+            if (page == Page.World) FollowWorld();
             Keyboard k = Keyboard.current;
             if (k == null || page == Page.None) return;
             int way = (k.rightArrowKey.wasPressedThisFrame ? 1 : 0) - (k.leftArrowKey.wasPressedThisFrame ? 1 : 0);
             if (way != 0 && page == Page.Garage) TurnCar(way);
             if (way != 0 && page == Page.Maps) PickMap((shownMap + way + MapInfo.All.Length) % MapInfo.All.Length);
+            if (page == Page.World && k.mKey.wasPressedThisFrame && Time.frameCount > openedAt) { CloseWorld(); return; }
             if (!k.escapeKey.wasPressedThisFrame) return;
             if (page == Page.Garage || page == Page.Maps) Home();
             else if (page == Page.Workshop) Go(Page.Garage);
             else if (page == Page.Parts) CloseParts();
+            else if (page == Page.World) CloseWorld();
             else if (page == Page.Options || page == Page.Install) Go(before);
             else if (page == Page.Layout) CloseLayout();
         }
@@ -209,13 +214,13 @@ namespace RallyCar
             homeRun = Press(side, TopLeft, 0f, -330f, 272f, 130f, "CORRER", 62, UiKit.Red, delegate { race.LoadMap(Profile.Map, true, false); });
             Press(side, TopLeft, 288f, -330f, 272f, 130f, "MUNDO\nABERTO", 46, new Color(0.10f, 0.42f, 0.30f, 0.96f), delegate { race.LoadMap(MapInfo.IndexOf("mundo"), true, true); });
             onlineLabel = Press(side, TopLeft, 0f, -474f, 560f, 104f, "ONLINE", 50, UiKit.Solid, delegate { race.Net.OpenPanel(); });
-            Press(side, TopLeft, 0f, -592f, 272f, 100f, "GARAGEM\nCARROS E MOTOS", 34, UiKit.Solid, delegate { shownCar = Profile.Car; Go(Page.Garage); });
+            Press(side, TopLeft, 0f, -592f, 272f, 100f, "GARAGEM", 46, UiKit.Solid, delegate { shownCar = Profile.Car; Go(Page.Garage); });
             Press(side, TopLeft, 288f, -592f, 272f, 100f, "MAPAS", 46, UiKit.Solid, delegate { shownMap = Profile.Map; Go(Page.Maps); });
             Press(side, TopLeft, 0f, -706f, 272f, 92f, "OPÇÕES", 42, UiKit.Solid, delegate { before = Page.Home; Go(Page.Options); });
             screenLabel = Press(side, TopLeft, 288f, -706f, 272f, 92f, "TELA CHEIA", 42, UiKit.Solid, FullScreen);
             // Atalhos só fazem sentido para quem tem teclado.
             UiKit.Shade(ui.Label(UiKit.Rect("Teclas", side, TopLeft, 4f, -816f, 700f, 110f),
-                touching ? "" : "W/S acelera e freia   A/D vira   de moto: W + S dá grau\nEspaço freio de mão   E/Q marchas   T câmbio   C câmera   R volta à pista   L traçado   F farol   Z/X limite", 30, UiKit.Paper, TextAnchor.UpperLeft, false));
+                touching ? "" : "W/S acelera e freia   A/D vira\nEspaço freio de mão   E/Q marchas   T câmbio   C câmera   R volta à pista   L traçado   M mapa (passeio)   Z/X limite", 30, UiKit.Paper, TextAnchor.UpperLeft, false));
         }
 
         void RefreshHome()
@@ -269,12 +274,8 @@ namespace RallyCar
             RectTransform t = UiKit.Rect("Contador", m, BottomRight, -220f, 60f, 520f, 130f);
             carCount = ui.Label(t, "", 44, UiKit.Paper, TextAnchor.MiddleCenter, true);
             UiKit.Shade(carCount);
-            Press(m, TopRight, -386f, -140f, 400f, 84f, "SORTEAR NOMES", 42, UiKit.Solid, delegate { Profile.DrawNames(); race.Net.SendNames(); race.Refit(); RefreshGarage(); });
-            kindLabel = Press(m, TopRight, -36f, -140f, 330f, 84f, "VER MOTOS", 42, UiKit.Red, delegate { shownCar = CarSpec.All[shownCar].Bike ? 0 : FirstBike; RefreshGarage(); });
+            Press(m, TopRight, -36f, -140f, 400f, 84f, "SORTEAR NOMES", 42, UiKit.Solid, delegate { Profile.DrawNames(); race.Net.SendNames(); race.Refit(); RefreshGarage(); });
         }
-
-        Text kindLabel;
-        static int FirstBike { get { int i = 0; while (i < CarSpec.All.Length - 1 && !CarSpec.All[i].Bike) i++; return i; } }
 
         void Swipe(RectTransform parent)
         {
@@ -319,10 +320,7 @@ namespace RallyCar
             bool enough = Profile.CanPay(s.Price);
             buyLabel.text = enough ? "COMPRAR  " + s.Price : "FALTAM " + (s.Price - Profile.Coins) + " MOEDAS";
             buyLabel.transform.parent.GetComponent<Button>().interactable = enough;
-            bool bike = CarSpec.All[shownCar].Bike;
-            int first = bike ? FirstBike : 0, many = bike ? CarSpec.All.Length - FirstBike : FirstBike;
-            kindLabel.text = bike ? "VER CARROS" : "VER MOTOS";
-            carCount.text = (bike ? "MOTO " : "CARRO ") + (shownCar - first + 1) + " / " + many + (mine ? "" : "   " + s.Price + " MOEDAS");
+            carCount.text = "CARRO " + (shownCar + 1) + " / " + CarSpec.All.Length + (mine ? "" : "   " + s.Price + " MOEDAS");
         }
 
         // ------------------------------------------------------------ personalização
@@ -332,12 +330,12 @@ namespace RallyCar
             Swipe(m);
             RectTransform c = UiKit.Rect("Oficina", m, Left, 70f, 0f, 640f, 1010f);
             ui.Box(c, ui.Panel, UiKit.Solid, true);
-            string[] names = { "PINTURA", "ACABAMENTO", "RODAS", "COR DA RODA", "AEROFÓLIO", "ADESIVO", "COR ADESIVO", "NÚMERO", "FARÓIS", "SUSPENSÃO" };
+            string[] names = { "PINTURA", "ACABAMENTO", "RODAS", "COR DA RODA", "AEROFÓLIO", "ADESIVO", "COR ADESIVO", "NÚMERO", "SUSPENSÃO" };
             RectTransform list = UiKit.Rect("Lista", c, TopLeft, 30f, -30f, 580f, 840f);
             for (int i = 0; i < names.Length; i++)
             {
-                int part = i;
-                partValues[i] = Stepper(list, -i * 83f, 580f, names[i], delegate (int way) { Change(part, way); }, out partSwatches[i]);
+                int part = i < 8 ? i : 9; // a cor da lente (8) continua gravada, mas não se escolhe mais
+                partValues[i] = Stepper(list, -i * 91f, 580f, names[i], delegate (int way) { Change(part, way); }, out partSwatches[i]);
             }
             Press(c, TopLeft, 30f, -872f, 282f, 104f, "PRONTO", 48, UiKit.Red, delegate { Profile.SaveLook(shownCar); Go(Page.Garage); });
             Press(c, TopLeft, 328f, -872f, 282f, 104f, "ORIGINAL", 42, Quiet, delegate { Profile.ResetLook(shownCar); race.Refit(); RefreshWorkshop(); });
@@ -356,15 +354,13 @@ namespace RallyCar
             CarLook l = Profile.Look(shownCar);
             Swatch(0, CarLook.Paints[l.Paint]);
             partValues[1].text = CarLook.Finishes[l.Finish];
-            bool bike = CarSpec.All[shownCar].Bike;
-            partValues[2].text = (bike ? CarLook.BikeWheels : CarLook.Wheels)[l.Wheel];
+            partValues[2].text = CarLook.Wheels[l.Wheel];
             Swatch(3, CarLook.Rims[l.Rim]);
-            partValues[4].text = (bike ? CarLook.BikeWings : CarLook.Wings)[l.Wing];
+            partValues[4].text = CarLook.Wings[l.Wing];
             partValues[5].text = CarLook.Decals[l.Decal];
             Swatch(6, CarLook.Paints[l.DecalColor]);
             partValues[7].text = l.Number.ToString();
-            Swatch(8, CarLook.LightColors[l.Light]);
-            partValues[9].text = CarLook.Heights[l.Height];
+            partValues[8].text = CarLook.Heights[l.Height];
         }
 
         void Swatch(int i, Color c)
@@ -535,7 +531,7 @@ namespace RallyCar
             MapInfo map = MapInfo.All[shownMap];
             int laps = Profile.LapsOn(map);
             float run = PlayerPrefs.GetFloat("rally.melhorCorrida" + (shownMap == 0 ? "" : "." + map.Key) + Profile.LapSuffix(map, laps), 0f);
-            mapBest.text = map.Explore ? "Rodovia de " + (WorldKm / 10f).ToString("0.0") + " km, trilhas e cidade   •   sem corrida: só explorar   •   drift e grau valem moedas" : laps + (laps > 1 ? " voltas" : " volta") + "   •   vitória vale " + Profile.Reward(1, map, Profile.Level, false, laps, Profile.Rivals) + " moedas" + (run > 0f ? "   •   recorde " + RaceManager.FormatTime(run) : "");
+            mapBest.text = map.Explore ? "Rodovia de " + (WorldKm / 10f).ToString("0.0") + " km, trilhas e cidade   •   sem corrida: só explorar   •   drift vale moedas" : laps + (laps > 1 ? " voltas" : " volta") + "   •   vitória vale " + Profile.Reward(1, map, Profile.Level, false, laps, Profile.Rivals) + " moedas" + (run > 0f ? "   •   recorde " + RaceManager.FormatTime(run) : "");
             rivalsValue.text = Profile.Rivals == 0 ? "NENHUM" : Profile.Rivals.ToString();
             levelValue.text = LevelNames[(int)Profile.Level];
             lapsValue.text = Profile.Laps == 0 ? "DO MAPA: " + map.Laps : laps.ToString();
@@ -575,13 +571,36 @@ namespace RallyCar
             qualityValue = Stepper(list, -312f, 800f, "QUALIDADE", delegate { quality.Next(); });
             meterValue = Stepper(list, -390f, 800f, "MEDIDOR", delegate { Meter = !Meter; PlayerPrefs.SetInt(MeterKey, Meter ? 1 : 0); RefreshOptions(); });
             rateValue = Stepper(list, -468f, 800f, "QUADROS POR SEG.", delegate (int way) { quality.StepRate(way); RefreshOptions(); });
-            lampsValue = Stepper(other, -78f, 800f, "FAROL", delegate (int way) { race.StepLamps(way); RefreshOptions(); });
-            clockValue = Stepper(other, -156f, 800f, "HORA DO MUNDO", delegate (int way) { race.StepClock(way); RefreshOptions(); });
+            clockValue = Stepper(other, -78f, 800f, "HORA DO DIA", delegate (int way) { race.StepClock(way); RefreshOptions(); });
+            weatherValue = Stepper(other, -156f, 800f, "CLIMA", delegate (int way) { race.Weather.Step(way); RefreshOptions(); });
             lineOption = Stepper(other, 0f, 800f, "TRAÇADO IDEAL", delegate (int way) { race.StepLine(way); RefreshOptions(); });
             screenLabel2 = Press(other, TopLeft, 0f, -240f, 392f, 76f, "TELA CHEIA", 42, Quiet, FullScreen);
             Press(other, TopLeft, 408f, -240f, 392f, 76f, "PRÓXIMA MÚSICA", 40, Quiet, WebBridge.NextTrack);
             Press(other, TopLeft, 0f, -324f, 800f, 76f, "EDITAR CONTROLES DA TELA", 42, Quiet, OpenLayout);
+            // Só para a conta que tem esse poder no banco.
+            enemyValue = Stepper(other, -408f, 800f, "INIMIGO", delegate (int way) { PickEnemy(way); RefreshOptions(); });
+            enemyRow = enemyValue.transform.parent.gameObject;
+            boomLabel = Press(other, TopLeft, 0f, -492f, 800f, 76f, "EXPLODIR E MANDAR PARA TRÁS", 42, UiKit.Red, delegate
+            {
+                if (race.State == RaceState.Paused) race.SetPaused(false);
+                race.Blow(enemy);
+            });
             Press(c, Bottom, 0f, 24f, 800f, 100f, "PRONTO", 50, UiKit.Red, delegate { Go(before); });
+        }
+
+        Text enemyValue, boomLabel;
+        GameObject enemyRow;
+        /// <summary>Carro escolhido para explodir; 0 = todos.</summary>
+        int enemy;
+
+        void PickEnemy(int way)
+        {
+            for (int tries = 0; tries <= race.Racers; tries++)
+            {
+                enemy = (enemy + way + race.Racers) % Mathf.Max(1, race.Racers);
+                if (enemy == 0 || race.Running(enemy)) return;
+            }
+            enemy = 0;
         }
 
         SlideBar Bar(Transform parent, float y, string label, System.Action<float, bool> moved)
@@ -601,8 +620,15 @@ namespace RallyCar
             qualityValue.text = quality.Automatic ? "AUTO: " + TierNames[(int)quality.Tier] : TierNames[(int)quality.Tier];
             rateValue.text = RateNames[quality.Rate];
             lineOption.text = LineShort[Profile.Line];
-            lampsValue.text = RaceManager.LampNames[race.Lamps];
             clockValue.text = RaceManager.ClockNames[race.Atmosphere.Clock];
+            weatherValue.text = Weather.Names[race.Weather.Mode];
+            bool racing = race.State == RaceState.Paused && race.Racers > 1;
+            enemyRow.SetActive(Profile.Power);
+            boomLabel.transform.parent.gameObject.SetActive(Profile.Power);
+            if (!racing || enemy >= race.Racers || enemy > 0 && !race.Running(enemy)) enemy = 0;
+            enemyValue.text = !racing ? "SÓ NA CORRIDA" : enemy == 0 ? "TODOS" : race.NameOf(enemy);
+            enemyValue.fontSize = enemyValue.text.Length > 10 ? 26 : 36;
+            boomLabel.transform.parent.GetComponent<Button>().interactable = racing;
             meterValue.text = Meter ? "LIGADO" : "DESLIGADO";
         }
 
@@ -690,12 +716,119 @@ namespace RallyCar
             alphaBar.Set(layout.Alpha);
         }
 
+        // ------------------------------------------------------------ mapa do passeio
+        GameObject mapButton;
+        RawImage land, roads;
+        RectTransform pin;
+        Text pinText;
+        Rect worldArea;
+        readonly RectTransform[] people = new RectTransform[RaceManager.MaxCars];
+        readonly List<Text> places = new List<Text>();
+        Vector2 chosen;
+        bool picked;
+        int drawn = -1, openedAt;
+        Text goLabel;
+
+        void BuildWorld()
+        {
+            RectTransform m = New(Page.World, true);
+            RectTransform board = UiKit.Rect("Mapa", m, Left, 60f, 0f, 1010f, 1010f);
+            ui.Box(board, ui.Panel, UiKit.Solid, true);
+            RectTransform pic = UiKit.Rect("Desenho", board, Center, 0f, 0f, 980f, 980f);
+            land = pic.gameObject.AddComponent<RawImage>();
+            MapTap tap = pic.gameObject.AddComponent<MapTap>();
+            tap.Tapped = PickPlace;
+            roads = UiKit.Fill("Estradas", pic).gameObject.AddComponent<RawImage>();
+            roads.raycastTarget = false;
+            for (int i = people.Length - 1; i >= 0; i--)
+            {
+                people[i] = UiKit.Rect("Carro", pic, Center, 0f, 0f, i == 0 ? 30f : 20f, i == 0 ? 30f : 20f);
+                ui.Box(people[i], ui.Disc, i == 0 ? UiKit.Red : UiKit.Amber, false);
+            }
+            pin = UiKit.Rect("Lugar", pic, Center, 0f, 0f, 44f, 44f);
+            ui.Box(pin, ui.Ring, UiKit.Paper, false);
+            ui.Box(UiKit.Rect("Ponto", pin, Center, 0f, 0f, 16f, 16f), ui.Disc, UiKit.Paper, false);
+
+            RectTransform side = UiKit.Rect("Lado", m, Left, 1110f, 0f, 560f, 1010f);
+            ui.Label(UiKit.Rect("Titulo", side, TopLeft, 0f, 0f, 560f, 110f), "MAPA", 110, UiKit.Paper, TextAnchor.MiddleLeft, true);
+            pinText = ui.Label(UiKit.Rect("Dica", side, TopLeft, 0f, -130f, 560f, 150f), "", 42, UiKit.Soft, TextAnchor.UpperLeft, false);
+            pinText.horizontalOverflow = HorizontalWrapMode.Wrap;
+            goLabel = Press(side, TopLeft, 0f, -300f, 560f, 130f, "IR PARA LÁ", 60, UiKit.Red, delegate { if (picked) race.Teleport(chosen.x, chosen.y); });
+            Press(side, TopLeft, 0f, -446f, 560f, 104f, "FECHAR", 46, Quiet, CloseWorld);
+        }
+
+        void OpenWorld()
+        {
+            race.MapWanted = false;
+            openedAt = Time.frameCount;
+            if (drawn != race.Going) { drawn = race.Going; DrawWorld(); }
+            picked = false;
+            pin.gameObject.SetActive(false);
+            goLabel.transform.parent.GetComponent<Button>().interactable = false;
+            pinText.text = "Toque no mapa para escolher o lugar. Você aparece na estrada mais próxima.";
+            FollowWorld();
+        }
+
+        void DrawWorld()
+        {
+            if (land.texture != null) Destroy(land.texture);
+            if (roads.texture != null) Destroy(roads.texture);
+            roads.texture = MiniMap.Paint(race.World.Track, 768, out worldArea);
+            land.texture = MiniMap.Land(race.World, 220, worldArea);
+            foreach (Text t in places) Destroy(t.gameObject);
+            places.Clear();
+            if (race.Map.Zones != null)
+                foreach (Biomes.Zone z in race.Map.Zones) Place(RallyCar.Props.PlaceOf(MapInfo.Of(z.Key)), z.At);
+            if (race.Map.CityBlocks > 0) Place("CIDADE", race.Map.CityMin + Vector2.one * (race.Map.CityBlocks * MapInfo.Street * 0.5f));
+        }
+
+        void Place(string name, Vector2 at)
+        {
+            Vector2 p = OnMap(at.x, at.y);
+            if (p.x < 0.03f || p.y < 0.03f || p.x > 0.97f || p.y > 0.97f) return;
+            foreach (Text other in places) if (other.text == name && (other.rectTransform.anchorMin - p).magnitude < 0.25f) return;
+            RectTransform r = UiKit.Rect("Lugar", land.transform, Center, 0f, 0f, 360f, 46f);
+            r.anchorMin = r.anchorMax = p;
+            Text t = ui.Label(r, name, 32, UiKit.Paper, TextAnchor.MiddleCenter, true);
+            UiKit.Shade(t);
+            places.Add(t);
+        }
+
+        Vector2 OnMap(float x, float z) { return new Vector2((x - worldArea.x) / worldArea.width, (z - worldArea.y) / worldArea.height); }
+
+        void PickPlace(Vector2 at)
+        {
+            Vector3 road = race.NearestRoad(worldArea.x + at.x * worldArea.width, worldArea.y + at.y * worldArea.height);
+            chosen = new Vector2(road.x, road.z);
+            picked = true;
+            pin.anchorMin = pin.anchorMax = OnMap(road.x, road.z);
+            pin.gameObject.SetActive(true);
+            goLabel.transform.parent.GetComponent<Button>().interactable = true;
+            int far = Mathf.RoundToInt((new Vector2(race.Player.transform.position.x, race.Player.transform.position.z) - chosen).magnitude / 10f) * 10;
+            pinText.text = "Lugar escolhido, a " + (far >= 1000 ? (far / 1000f).ToString("0.0") + " km" : far + " m") + " de você.";
+        }
+
+        void FollowWorld()
+        {
+            for (int i = 0; i < people.Length; i++)
+            {
+                bool on = race.Running(i);
+                if (people[i].gameObject.activeSelf != on) people[i].gameObject.SetActive(on);
+                if (!on) continue;
+                Vector3 p = race.Cars[i].transform.position;
+                people[i].anchorMin = people[i].anchorMax = OnMap(p.x, p.z);
+            }
+        }
+
+        void CloseWorld() { race.SetPaused(false); }
+
         // ------------------------------------------------------------ pausa e resultado
         void BuildPause()
         {
             RectTransform m = New(Page.Pause, true);
             RectTransform c = UiKit.Rect("Cartao", m, Center, 0f, 0f, 620f, 690f);
             ui.Box(c, ui.Panel, UiKit.Solid, true);
+            mapButton = Press(m, Center, 0f, 410f, 620f, 104f, "ABRIR O MAPA", 50, new Color(0.10f, 0.42f, 0.30f, 0.96f), delegate { race.MapWanted = false; Go(Page.World); }).transform.parent.gameObject;
             ui.Label(UiKit.Rect("Titulo", c, Top, 0f, -36f, 560f, 100f), "PAUSA", 92, UiKit.Paper, TextAnchor.MiddleCenter, true);
             Press(c, Top, 0f, -160f, 520f, 120f, "CONTINUAR", 54, UiKit.Red, delegate { race.SetPaused(false); });
             restart = Press(c, Top, 0f, -298f, 520f, 104f, "RECOMEÇAR", 44, Quiet, Again);

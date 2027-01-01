@@ -17,8 +17,6 @@ namespace RallyCar
         public int Multiplier { get; private set; }
         /// <summary>Verdadeiro enquanto o carro está de lado.</summary>
         public bool Sliding { get; private set; }
-        /// <summary>Os pontos em andamento são de grau (moto empinada), e não de drift.</summary>
-        public bool Wheelie { get; private set; }
         /// <summary>Pontos guardados na corrida e moedas que eles renderam.</summary>
         public int Total { get; private set; }
         public int Coins { get; private set; }
@@ -45,20 +43,16 @@ namespace RallyCar
         }
 
         /// <summary>Um passo da física. Devolve as moedas ganhas quando um drift termina; 0 no resto do tempo.</summary>
-        /// <param name="lift">Quanto a moto está empinada, em graus.</param>
-        public int Step(float dt, float speedKmh, float slip, int grounded, bool forward, float lift = 0f)
+        public int Step(float dt, float speedKmh, float slip, int grounded, bool forward)
         {
             float angle = Mathf.Abs(slip);
             Sliding = forward && grounded >= 2 && speedKmh > MinSpeed && angle > MinAngle && angle < MaxAngle;
-            bool up = forward && lift > 14f && speedKmh > 12f;
-            if (up || Sliding) Wheelie = up;
-            Sliding |= up;
             if (Sliding)
             {
                 idle = 0f;
                 held += dt;
                 Multiplier = Mathf.Min(MaxMultiplier, 1 + (int)(held / Step1));
-                Points += (up ? Mathf.Min(speedKmh + 25f, 160f) * lift * 0.055f : speedKmh * Mathf.Min(angle, 60f) * 0.085f) * Multiplier * dt;
+                Points += speedKmh * Mathf.Min(angle, 60f) * 0.085f * Multiplier * dt;
                 return 0;
             }
             if (Points <= 0f) return 0;

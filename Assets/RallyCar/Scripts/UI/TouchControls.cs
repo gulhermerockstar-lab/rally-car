@@ -11,35 +11,23 @@ namespace RallyCar
     public class TouchWheel : MonoBehaviour, IPointerDownHandler, IDragHandler, IPointerUpHandler
     {
         const float MaxAngle = 110f;
-        public RectTransform Rim, Bars;
-        public GameObject Hint;
+        public RectTransform Rim;
 
         int finger = int.MinValue;
-        float angle, lastFinger, pull;
+        float angle, lastFinger;
 
-        void OnDisable() { finger = int.MinValue; angle = pull = 0f; TouchPad.Steer = TouchPad.Pull = 0f; Turn(); }
+        void OnDisable() { finger = int.MinValue; angle = 0f; TouchPad.Steer = 0f; Turn(); }
 
         public void OnPointerDown(PointerEventData e)
         {
             if (finger != int.MinValue) return;
             finger = e.pointerId;
             lastFinger = FingerAngle(e);
-            if (TouchPad.Stick) Push(e);
-        }
-
-        /// <summary>Direcional da moto: distância do dedo ao centro, para os lados e para baixo.</summary>
-        void Push(PointerEventData e)
-        {
-            RectTransform r = (RectTransform)transform;
-            Vector2 center = RectTransformUtility.WorldToScreenPoint(null, transform.TransformPoint(r.rect.center)), d = (e.position - center) / Mathf.Max(1f, r.rect.width * 0.5f * transform.lossyScale.x);
-            angle = Mathf.Clamp(d.x / 0.8f, -1f, 1f) * MaxAngle;
-            pull = Mathf.Clamp01((-d.y - 0.28f) / 0.42f);
         }
 
         public void OnDrag(PointerEventData e)
         {
             if (e.pointerId != finger) return;
-            if (TouchPad.Stick) { Push(e); return; }
             float a = FingerAngle(e);
             // Diferença entre dois ângulos: funciona mesmo passando por cima ou por baixo do centro.
             angle = Mathf.Clamp(angle + Mathf.DeltaAngle(lastFinger, a), -MaxAngle, MaxAngle);
@@ -58,28 +46,13 @@ namespace RallyCar
 
         void Update()
         {
-            if (finger == int.MinValue) { angle = Mathf.MoveTowards(angle, 0f, Time.unscaledDeltaTime * 520f); pull = 0f; }
-            TouchPad.Pull = TouchPad.Stick ? Mathf.MoveTowards(TouchPad.Pull, pull, Time.unscaledDeltaTime * 6f) : 0f;
+            if (finger == int.MinValue) angle = Mathf.MoveTowards(angle, 0f, Time.unscaledDeltaTime * 520f);
             float s = angle / MaxAngle;
             TouchPad.Steer = Mathf.Sign(s) * Mathf.Pow(Mathf.Abs(s), 1.15f);
             Turn();
         }
 
-        void Turn()
-        {
-            if (Rim == null || Bars == null) return;
-            bool stick = TouchPad.Stick;
-            if (Bars.gameObject.activeSelf != stick || Rim.gameObject.activeSelf == stick)
-            {
-                Rim.gameObject.SetActive(!stick);
-                Bars.gameObject.SetActive(stick);
-                Hint.SetActive(stick);
-            }
-            if (!stick) { Rim.localRotation = Quaternion.Euler(0f, 0f, -angle); return; }
-            // O guidão desce junto com o dedo quando o piloto puxa.
-            Bars.localRotation = Quaternion.Euler(0f, 0f, -angle * 0.35f);
-            Bars.anchoredPosition = new Vector2(0f, -70f * TouchPad.Pull);
-        }
+        void Turn() { if (Rim != null) Rim.localRotation = Quaternion.Euler(0f, 0f, -angle); }
     }
 
     /// <summary>Acelerador regulável: a altura do dedo define quanto acelera. Soltar corta o acelerador.</summary>
@@ -169,6 +142,20 @@ namespace RallyCar
             if (flash <= 0f) return;
             flash = Mathf.Max(0f, flash - Time.unscaledDeltaTime * 5f);
             if (Graphic != null) Graphic.color = Color.Lerp(Idle, Active, flash);
+        }
+    }
+
+    /// <summary>Toque no mapa grande: devolve o ponto de 0 a 1 nos dois eixos.</summary>
+    public class MapTap : MonoBehaviour, IPointerClickHandler
+    {
+        public Action<Vector2> Tapped;
+
+        public void OnPointerClick(PointerEventData e)
+        {
+            RectTransform r = (RectTransform)transform;
+            Vector2 p;
+            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(r, e.position, e.pressEventCamera, out p)) return;
+            Tapped(new Vector2(Mathf.InverseLerp(r.rect.xMin, r.rect.xMax, p.x), Mathf.InverseLerp(r.rect.yMin, r.rect.yMax, p.y)));
         }
     }
 }

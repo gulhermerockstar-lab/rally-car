@@ -97,16 +97,18 @@ namespace RallyCar
             Net = gameObject.AddComponent<Online>();
             Net.Setup(this);
             Quality.Setup(effects);
-            lamps = gameObject.AddComponent<HeadLights>();
-            lamps.Setup(this, effects);
-            Lamps = PlayerPrefs.GetInt(LampsKey, 0);
-            Atmosphere.Clock = PlayerPrefs.GetInt(ClockKey, 0);
+            Atmosphere.Clock = Mathf.Clamp(PlayerPrefs.GetInt(ClockKey, 0), 0, ClockNames.Length - 1);
             Fleet(1);
             Cars[0].Impact += PlayerHit;
+            Cars[0].WheelHurt += i => Say(Player.Wrecked ? "" : Player.Tyres[i] == CarController.Tyre.Lost ? "PERDEU UMA RODA" : "PNEU ESTOUROU");
             Dress(0, Profile.Car, Profile.Look(Profile.Car), Profile.Parts(Profile.Car));
             guide = gameObject.AddComponent<RacingGuide>();
             guide.Setup(LineMaterial);
             Snowfall.Setup(CameraRig.transform);
+            Weather = new GameObject("Clima").AddComponent<Weather>();
+            Weather.Setup(Snowfall, Atmosphere, CameraRig.transform);
+            Atmosphere.SunMoved += World.MoveSun;
+            Quality.Weather = Weather;
             CameraRig.Setup(Cars[0], World);
             CameraRig.SetView(PlayerPrefs.GetInt(ViewKey, 0));
             StartCoroutine(Enter(Profile.Map));
@@ -124,6 +126,9 @@ namespace RallyCar
                 effects[i].Setup(World, i == 0);
                 audios[i] = car.GetComponent<CarAudio>();
                 audios[i].Setup(bank, i == 0);
+                int me = i;
+                car.Fragile = i == 0 ? 1f : 0.5f;
+                car.Exploded += () => Blast(me);
                 CarController[] more = Cars;
                 Array.Resize(ref more, i + 1);
                 more[i] = car;
@@ -171,11 +176,14 @@ namespace RallyCar
             World.Eye.enabled = false;
             loaded = map;
             MapInfo info = MapInfo.All[map];
+            Weather.Begin(info, info.Snowfall);
+            Atmosphere.Prepare(info, Weather.Now);
+            IEnumerator sky = Atmosphere.Wait();
             IEnumerator work = World.Load(info, p => Loading = p);
             while (work.MoveNext()) yield return null;
 
             Atmosphere.Apply(info);
-            Snowfall.gameObject.SetActive(info.Snowfall);
+            while (sky.MoveNext()) yield return null;
             ReadRecords();
             for (int i = 0; i < Cars.Length; i++)
             {
@@ -255,11 +263,7 @@ namespace RallyCar
         IEnumerator PickRivals(int from, int count, int middle, float stage, int hard)
         {
             // Ordem de preço também é ordem de desempenho: com mais adversários, a faixa de carros se abre.
-            // Quem está de moto corre contra motos.
-            int start = 0, end = CarSpec.All.Length;
-            while (CarSpec.All[start].Bike != CarSpec.All[middle].Bike) start++;
-            while (CarSpec.All[end - 1].Bike != CarSpec.All[middle].Bike) end--;
-            int range = Mathf.Clamp(count + 2, 5, end - start), first = Mathf.Clamp(middle - range / 2, start, end - range);
+            int range = Mathf.Clamp(count + 2, 5, CarSpec.All.Length), first = Mathf.Clamp(middle - range / 2, 0, CarSpec.All.Length - range);
             int[] pool = Shuffle(range), force = Shuffle(count), called = Shuffle(BotNames.Length);
             for (int k = 0; k < count; k++)
             {
@@ -336,6 +340,7 @@ namespace RallyCar
                 effects[i].OnPlaced();
                 Progress[i].Step(0f, Cars[i].RoadDistance, Cars[i].RoadLateral, 0f);
                 if (drivers[i] != null) drivers[i].Reset();
+                doomed[i] = limp[i] = 0f;
             }
             Position = rows[0] + 1;
             Drift.Clear();
@@ -412,8 +417,6 @@ namespace RallyCar
             }
             drivers[0] = null;
             Waiting = Versus;
-            TouchPad.Stick = Player.Spec.Bike;
-            lesson = Player.Spec.Bike ? 4f : 0f;
             PlaceOnGrid();
             CameraRig.Orbit = false;
             CameraRig.Shift = 0f;
@@ -576,22 +579,12 @@ namespace RallyCar
             Say("TRAÇADO " + LineNames[Profile.Line]);
         }
 
-        const string LampsKey = "rally.farol", ClockKey = "rally.hora";
-        HeadLights lamps;
-        public static readonly string[] LampNames = { "AUTOMÁTICO", "LIGADO", "DESLIGADO" }, ClockNames = { "DIA E NOITE", "SEMPRE DIA", "SEMPRE NOITE" };
-        /// <summary>Farol do jogador: 0 acende sozinho no escuro, 1 ligado, 2 desligado.</summary>
-        public int Lamps { get; private set; }
-
-        public void StepLamps(int way)
-        {
-            Lamps = (Lamps + way + 3) % 3;
-            PlayerPrefs.SetInt(LampsKey, Lamps);
-            Say("FAROL " + LampNames[Lamps]);
-        }
-
+        const string ClockKey = "rally.hora";
+        public static readonly string[] ClockNames = { "AUTOMÁTICO", "MANHÃ", "DIA", "ENTARDECER", "NOITE" };
+        public Weather Weather { get; private set; }
         public void StepClock(int way)
         {
-            Atmosphere.Clock = (Atmosphere.Clock + way + 3) % 3;
+            Atmosphere.Clock = (Atmosphere.Clock + way + ClockNames.Length) % ClockNames.Length;
             PlayerPrefs.SetInt(ClockKey, Atmosphere.Clock);
         }
 
@@ -612,29 +605,20 @@ namespace RallyCar
             Say(now);
         }
 
-        /// <summary>Hora do dia, neve caindo, faróis e o checkpoint aceso.</summary>
+        /// <summary>Hora do dia, neve caindo e o checkpoint aceso.</summary>
         void LateUpdate()
         {
             if (State == RaceState.Loading || World.Track == null) return;
             Vector3 eye = World.Eye.transform.position;
+            Weather.Follow(Map, Map.Explore ? World.Tiles.SheetAt(eye.x, eye.z).Snowfall : Map.Snowfall, Time.unscaledDeltaTime);
             Atmosphere.Follow(World.Track.Biomes, eye, World.Track.CityLevel);
-            if (Map.Explore)
-            {
-                bool snowing = World.Tiles.SheetAt(eye.x, eye.z).Snowfall;
-                if (Snowfall.gameObject.activeSelf != snowing) Snowfall.gameObject.SetActive(snowing);
-            }
+            // Chão molhado segura menos. Na sala online vale o piso seco para todos: cada um escolhe o clima que vê.
+            TrackLayout.Rain = Versus ? 0f : Mathf.Max(0f, Weather.Wet - Map.Wet);
             if (Map.Explore) NameRegion();
-            bool dark = Atmosphere.Night > 0.22f || Map.Snowfall;
-            for (int i = 0; i < Cars.Length; i++)
-            {
-                bool on = i == 0 && Lamps > 0 ? Lamps == 1 : dark;
-                effects[i].LightsOn = on;
-                effects[i].Idle = i == 0 && Lamps == 2 ? 0.03f : 0.5f;
-            }
             World.MarkGate(Free || State == RaceState.Menu ? -1 : PlayerProgress.NextCheckpoint, Time.time);
         }
 
-        void Say(string text) { if (Message != null) Message(text); }
+        void Say(string text) { if (Message != null && text.Length > 0) Message(text); }
 
         // Sair da aba ou bloquear o celular pausa a corrida.
         void OnApplicationFocus(bool focus) { if (!focus && !Application.isEditor) SetPaused(true); }
@@ -659,7 +643,7 @@ namespace RallyCar
             }
             if (PlayerInput.ToggleGearbox) ToggleGearbox();
             if (PlayerInput.ToggleLine && !Free) StepLine(1);
-            if (PlayerInput.Lights) StepLamps(1);
+            if (PlayerInput.Map) OpenMap();
             if (State == RaceState.Racing)
             {
                 if (Manual && PlayerInput.ShiftUp) Player.Drivetrain.ShiftUp();
@@ -714,10 +698,12 @@ namespace RallyCar
             for (int i = 1; i < Racers; i++)
             {
                 if (!Running(i)) continue;
-                if (Versus && Net.Steered(i)) Net.Guide(i, Cars[i], dt); else Drive(i, dt);
+                Cars[i].Puppet = Versus && Net.Steered(i);
+                if (Cars[i].Puppet) Net.Guide(i, Cars[i], dt); else Drive(i, dt);
             }
             if (Versus) Net.Send(Cars, Progress);
             if (phase == RaceState.Countdown) return;
+            for (int i = 0; i < Racers; i++) if (doomed[i] > 0f && (doomed[i] -= dt) <= 0f && Running(i)) SendBack(i);
 
             for (int i = 0; i < Racers; i++)
             {
@@ -732,8 +718,6 @@ namespace RallyCar
             }
             if (!Free) UpdatePosition();
             if (Phase == RaceState.Racing) CountDrift(dt);
-            if (lesson > 0f && Phase == RaceState.Racing && (lesson -= dt) <= 0f) Say("PUXE O DIRECIONAL PARA BAIXO\nE ACELERE PARA DAR GRAU");
-
             if (Phase == RaceState.Racing) WatchPlayer(dt);
         }
 
@@ -748,8 +732,9 @@ namespace RallyCar
             overturned = Player.transform.up.y < 0.35f && speed < 15f ? overturned + dt : 0f;
             stuck = pushing && speed < 6f ? stuck + dt : Mathf.Max(0f, stuck - dt * 2f);
             lost = !Free && Mathf.Abs(Player.RoadLateral) > 14f ? lost + dt : 0f;
-            NeedsHelp = overturned > 0.4f || stuck > 1.8f || lost > 1.5f || WrongWay;
-            if (overturned > 1.5f || stuck > 4f || Sunk(0)) Respawn(0);
+            NeedsHelp = Player.Broken || overturned > 0.4f || stuck > 1.8f || lost > 1.5f || WrongWay;
+            // Quebrado, quem decide a hora de restaurar é o jogador.
+            if ((overturned > 1.5f || stuck > 4f) && !Player.Broken || Sunk(0)) Respawn(0);
             if (ghost <= 0f) return;
             ghost -= dt;
             // Só volta a bater quando não há ninguém encostado.
@@ -759,12 +744,62 @@ namespace RallyCar
             Physics.IgnoreLayerCollision(PlayerLayer, RivalLayer, !contact);
         }
 
-        /// <summary>De moto, um aviso logo depois da largada ensina a empinar.</summary>
-        float lesson;
+        // ------------------------------------------------------------ carro quebrado
+        /// <summary>Segundos até um carro explodido de propósito voltar, e há quanto tempo um adversário anda quebrado.</summary>
+        readonly float[] doomed = new float[MaxCars], limp = new float[MaxCars];
+
+        /// <summary>Carro de outro aparelho que voltou inteiro.</summary>
+        public void Repaired(int i) { effects[i].OnPlaced(); }
+
+        /// <summary>A explosão empurra e estraga quem está perto.</summary>
+        void Blast(int i)
+        {
+            if (i == 0 && doomed[0] <= 0f) Say("CARRO DESTRUÍDO");
+            const float range = 9f;
+            for (int k = 0; k < Cars.Length; k++)
+            {
+                if (k == i || !Running(k) || Cars[k].Puppet || !contact && (k == 0 || i == 0)) continue;
+                Vector3 d = Cars[k].Body.position - Cars[i].Body.position;
+                float far = d.magnitude;
+                if (far > range || far < 0.1f) continue;
+                Cars[k].Shove((d / far + Vector3.up * 0.5f).normalized * ((range - far) * 1.1f));
+            }
+        }
+
+        /// <summary>Explode o carro de um adversário (0 = todos) e manda para o penúltimo checkpoint dele.</summary>
+        public void Blow(int target)
+        {
+            for (int k = 1; k < Racers; k++)
+                if (Running(k) && (target == 0 || target == k)) { if (Versus) Net.AskBoom(k); else Doom(k); }
+            Say(target == 0 ? "TODOS EXPLODIRAM" : NameOf(target) + " EXPLODIU");
+        }
+
+        public void Doom(int i)
+        {
+            if (i >= Cars.Length || !Running(i) || Phase != RaceState.Racing && Phase != RaceState.Finished || Progress[i].Finished) return;
+            doomed[i] = 2.4f;
+            Cars[i].Explode();
+            if (i == 0) Say("EXPLODIRAM O SEU CARRO");
+        }
+
+        /// <summary>Do penúltimo checkpoint em diante é preciso passar tudo de novo.</summary>
+        void SendBack(int i)
+        {
+            float d;
+            if (!Free) d = Progress[i].Rewind();
+            else
+            {
+                float[] gates = World.Track.Checkpoints;
+                int last = 0;
+                while (last < gates.Length - 1 && gates[last] <= Cars[i].RoadDistance) last++;
+                d = last >= 2 ? gates[last - 2] : 0f;
+            }
+            Put(i, d);
+        }
 
         void CountDrift(float dt)
         {
-            int coins = Drift.Step(dt, Player.SpeedKmh, Player.SlipAngle, Player.GroundedWheels, Player.ForwardSpeed > 0f, Player.Lift);
+            int coins = Drift.Step(dt, Player.SpeedKmh, Player.SlipAngle, Player.GroundedWheels, Player.ForwardSpeed > 0f);
             if (coins > 0) PayDrift(coins);
         }
 
@@ -772,18 +807,26 @@ namespace RallyCar
         {
             Profile.Earn(coins, true);
             voice.PlayOneShot(bank.Coin, 0.35f);
-            Say((Drift.Wheelie ? "GRAU  +" : "DRIFT  +") + coins + " MOEDAS");
+            Say("DRIFT  +" + coins + " MOEDAS");
         }
 
         void PlayerHit(float speed, Vector3 point)
         {
-            if (speed > 4.5f && Phase == RaceState.Racing && Drift.Drop()) Say(Drift.Wheelie ? "GRAU PERDIDO" : "DRIFT PERDIDO");
+            if (speed > 4.5f && Phase == RaceState.Racing && Drift.Drop()) Say("DRIFT PERDIDO");
         }
 
         void Drive(int i, float dt)
         {
             CarController c = Cars[i];
             if (Phase == RaceState.Countdown) { c.Input = new DriveInput { Throttle = 0.35f }; return; }
+            // Quebrado: sai da frente devagar e volta consertado.
+            limp[i] = c.Broken ? limp[i] + dt : 0f;
+            if (c.Broken && doomed[i] <= 0f && i > 0 && limp[i] > (c.Wrecked ? 4f : 7f))
+            {
+                float back = c.Wrecked ? Progress[i].LastGate : Progress[i].RespawnDistance();
+                if (Clear(i, back)) { Put(i, back); return; }
+            }
+            if (c.Wrecked) { c.Input = new DriveInput(); return; }
             // Carro mais próximo à frente, para desviar.
             float gap = 99f, side = 0f, length = World.Track.Length;
             for (int k = 0; k < Racers; k++)
@@ -818,7 +861,14 @@ namespace RallyCar
         {
             if (i == 0 && respawnCooldown > 0f) return;
             if (i == 0 && Free) { RespawnFree(); return; }
-            float d = Progress[i].RespawnDistance();
+            // Quebrado ou explodido, volta do último checkpoint; só fora da pista, volta do ponto mais perto.
+            Put(i, i == 0 && Player.Broken ? Progress[i].LastGate : Progress[i].RespawnDistance());
+        }
+
+        /// <summary>Coloca o carro consertado na pista, sem cair em cima de outro.</summary>
+        void Put(int i, float d)
+        {
+            doomed[i] = limp[i] = 0f;
             for (int tries = 0; tries < MaxCars && !Clear(i, d); tries++) d -= 8f;
             World.Require(World.Track.At(d).Position, 22f);
             Cars[i].Place(d, i == 0 ? 0f : natures[i].Lane);
@@ -830,9 +880,41 @@ namespace RallyCar
         /// <summary>No passeio livre volta para a estrada mais próxima, seja o circuito ou uma estrada do campo.</summary>
         void RespawnFree()
         {
-            Vector3 p = Player.Body.position;
-            RoadPath best = World.Track;
-            float at, side, height, nearest;
+            Ride(Player.Body.position);
+        }
+
+        /// <summary>Lugar escolhido no mapa: o carro aparece na estrada mais próxima dele.</summary>
+        public void Teleport(float x, float z)
+        {
+            if (!Free || State == RaceState.Loading || State == RaceState.Menu) return;
+            SetPaused(false);
+            Ride(new Vector3(x, 0f, z));
+        }
+
+        /// <summary>O jogador pediu o mapa grande; quem mostra é o menu.</summary>
+        public bool MapWanted;
+
+        public void OpenMap()
+        {
+            if (!Free || State != RaceState.Racing) return;
+            MapWanted = true;
+            SetPaused(true);
+        }
+
+        /// <summary>Estrada mais próxima de um ponto.</summary>
+        public Vector3 NearestRoad(float x, float z)
+        {
+            RoadPath road;
+            float at;
+            Nearest(x, z, out road, out at);
+            return road.At(at).Position;
+        }
+
+        void Nearest(float x, float z, out RoadPath best, out float at)
+        {
+            Vector3 p = new Vector3(x, 0f, z);
+            best = World.Track;
+            float side, height, nearest;
             best.Project(p.x, p.z, out at, out side, out height);
             nearest = Mathf.Abs(side);
             foreach (SideRoad road in World.Track.Extra)
@@ -842,6 +924,14 @@ namespace RallyCar
                 road.Project(p.x, p.z, out d, out l, out h);
                 if (Mathf.Abs(l) < nearest) { nearest = Mathf.Abs(l); best = road; at = d; }
             }
+        }
+
+        void Ride(Vector3 p)
+        {
+            RoadPath best;
+            float at;
+            Nearest(p.x, p.z, out best, out at);
+            doomed[0] = 0f;
             RoadPath.Sample s = best.At(at);
             // Mantém o sentido em que o carro estava andando.
             Vector3 facing = Vector3.Dot(Player.transform.forward, s.Forward) < 0f ? -s.Forward : s.Forward;

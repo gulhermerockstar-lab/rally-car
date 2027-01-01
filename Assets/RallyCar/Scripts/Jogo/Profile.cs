@@ -40,6 +40,8 @@ namespace RallyCar
         public static float MusicVolume { get; private set; }
         /// <summary>Conta de administrador: compra tudo sem gastar. Quem diz isso é o banco, a cada entrada.</summary>
         public static bool Infinite;
+        /// <summary>Pode explodir o carro dos outros pelo menu. Também é o banco que diz.</summary>
+        public static bool Power;
         /// <summary>Progresso mudou (moedas, compras ou visual).</summary>
         public static event System.Action Changed;
 
@@ -50,6 +52,7 @@ namespace RallyCar
             Read(MapsKey, maps);
             if (PlayerPrefs.GetInt(NamesKey, 0) == 0) PlayerPrefs.SetInt(NamesKey, Random.Range(1, 1000000));
             Nicknames.Apply(PlayerPrefs.GetInt(NamesKey, 1));
+            Refund();
             looks = new CarLook[CarSpec.All.Length];
             parts = new CarParts[looks.Length];
             for (int i = 0; i < looks.Length; i++) parts[i] = CarParts.Load(PlayerPrefs.GetString(PartsKey + CarSpec.All[i].Key, ""));
@@ -68,6 +71,39 @@ namespace RallyCar
             EngineVolume = Mathf.Clamp01(PlayerPrefs.GetFloat(EngineKey, 0.8f));
             MusicVolume = Mathf.Clamp01(PlayerPrefs.GetFloat(MusicKey, 0.45f));
             AudioListener.volume = Volume;
+        }
+
+        /// <summary>Motos e carros repetidos que saíram do jogo, com o preço que tinham.</summary>
+        static readonly Dictionary<string, int> Retired = new Dictionary<string, int>
+        {
+            { "motorali", 900 }, { "motard", 2800 }, { "bigtrail", 6000 }, { "superbike", 13000 }, { "motogp", 28000 },
+            { "seda", 1200 }, { "cupe", 2500 }, { "picape", 3200 }, { "suv", 4200 }, { "muscle", 3800 }, { "turbinado", 7800 }, { "gt", 9500 }, { "supercarro", 17000 },
+            { "cavalobravo", 7600 }, { "executivo", 12500 }, { "parrudo", 3500 }, { "sueco", 4700 }, { "esquentadinho", 1100 }
+        };
+
+        /// <summary>Quem tinha um deles recebe de volta o que pagou, no carro e nas peças.</summary>
+        static void Refund()
+        {
+            int back = 0;
+            foreach (KeyValuePair<string, int> old in Retired)
+            {
+                if (cars.Remove(old.Key)) back += old.Value;
+                string text = PlayerPrefs.GetString(PartsKey + old.Key, "");
+                if (text.Length > 0)
+                {
+                    CarParts p = CarParts.Load(text);
+                    CarSpec priced = new CarSpec { Price = old.Value };
+                    for (int i = 0; i < CarParts.Count; i++) for (int k = 1; k <= p.Owned[i]; k++) back += CarParts.Price(priced, i, k);
+                    PlayerPrefs.DeleteKey(PartsKey + old.Key);
+                }
+                PlayerPrefs.DeleteKey(LookKey + old.Key);
+            }
+            if (back == 0) return;
+            Coins = Mathf.Min(Coins + back, 99999999);
+            PlayerPrefs.SetInt(CoinsKey, Coins);
+            PlayerPrefs.SetString(CarsKey, string.Join(",", new List<string>(cars).ToArray()));
+            PlayerPrefs.SetInt(PendingKey, 1);
+            PlayerPrefs.Save();
         }
 
         /// <summary>Sorteia outros nomes zoados para todos os veículos. Ficam guardados neste aparelho.</summary>
@@ -190,6 +226,7 @@ namespace RallyCar
         {
             List<string> keys = new List<string> { CarsKey, MapsKey, CarKey, MapKey };
             foreach (CarSpec c in CarSpec.All) { keys.Add(LookKey + c.Key); keys.Add(PartsKey + c.Key); }
+            foreach (string old in Retired.Keys) keys.Add(PartsKey + old); // para devolver o que foi pago
             return keys;
         }
 
@@ -241,7 +278,7 @@ namespace RallyCar
             if (mine || empty) { PlayerPrefs.SetInt(PendingKey, 1); PlayerPrefs.Save(); return true; }
             PlayerPrefs.SetInt(PendingKey, 0);
             Import(data);
-            return false;
+            return PlayerPrefs.GetInt(PendingKey, 0) == 1; // devolução de moedas também precisa subir
         }
 
         public static void MarkSaved(int revision, bool complete)

@@ -150,10 +150,33 @@ Shader "RallyCar/Neve"
                 half liso = lerp(lerp(0.22, 0.30 + 0.28 * (1.0 - sulco.b), batida), 1.0 - vidro.a * 0.55, mascara);
                 liso = lerp(lerp(lerp(0.08, 0.14 + 0.16 * asfalto, batida), 0.62 + 0.2 * (1.0 - medio.b), mascara), liso, nevado);
                 // Asfalto molhado: poças lisas nas baixadas e brilho no resto.
-                half poca2 = _Molhado * asfalto * batida * smoothstep(0.42, 0.62, grande.b * 0.7 + medio.b * 0.3 + roda * 0.05);
-                liso = lerp(liso, lerp(0.55, 0.94, poca2), _Molhado * asfalto * batida);
-                albedo *= 1.0 - 0.35 * _Molhado * asfalto * batida;
+                half molhado = max(_Molhado, _Chuva), barro = _Chuva * (1.0 - nevado) * (1.0 - asfalto * batida), baixada = grande.b * 0.7 + medio.b * 0.3 + roda * 0.05;
+                half poca2 = molhado * asfalto * batida * smoothstep(0.42, 0.62, baixada);
+                liso = lerp(liso, lerp(0.55, 0.94, poca2), molhado * asfalto * batida);
+                albedo *= 1.0 - 0.35 * molhado * asfalto * batida;
+                // Chuva na terra e na grama: mais escuras, com lâminas de água nas baixadas da estrada.
+                half lamina = barro * batida * smoothstep(0.50, 0.66, baixada);
+                albedo *= 1.0 - barro * (0.30 + 0.15 * batida);
+                liso = lerp(liso, lerp(0.42, 0.90, lamina), barro * (0.55 + 0.45 * batida));
+                albedo *= 1.0 - 0.12 * _Chuva * nevado;
+                poca2 = max(poca2, lamina);
                 N = normalize(lerp(N, normalize(i.normalWS), poca2 * 0.92));
+            #if !defined(RALLY_LEVE)
+                // Anéis das gotas batendo na água.
+                if (_Chuva > 0.05 && poca2 > 0.05 && dist < 34.0)
+                {
+                    half2 onda = 0.0;
+                    for (int g = 0; g < 2; g++)
+                    {
+                        float2 q = p * (3.1 + 1.7 * g) + 17.0 * g, gc2 = floor(q);
+                        float sorte = Aleatorio(gc2 + 3.0), tempo = frac(_Time.y * 1.35 + sorte * 7.0);
+                        float2 v2 = q - gc2 - 0.3 - 0.4 * float2(frac(sorte * 57.0), frac(sorte * 131.0));
+                        float r2 = length(v2);
+                        onda += v2 / max(r2, 0.01) * sin((r2 - tempo * 0.42) * 46.0) * smoothstep(0.09, 0.0, abs(r2 - tempo * 0.42)) * (1.0 - tempo);
+                    }
+                    N = normalize(N + half3(onda.x, 0.0, onda.y) * 0.45 * poca2 * _Chuva * saturate(2.0 - dist / 17.0));
+                }
+            #endif
                 ao *= lerp(0.78 + 0.22 * altura, 1.0, mascara) * lerp(1.0, 0.70 + 0.60 * miudo, terra);
 
                 // Faixas pintadas, com borda suavizada pelo tamanho do ponto na tela.
@@ -174,14 +197,14 @@ Shader "RallyCar/Neve"
                 Light sol;
                 half3 cor = Iluminar(dados, sup, SombraPronta(p), sol);
 
-                if (_Molhado * asfalto > 0.0 && _Noite.x > 0.0)
+                if (molhado * asfalto > 0.0 && _Noite.x > 0.0)
                 {
                     // Reflexo comprido das luzes na pista: procura no mapa de luz na direção do olhar.
                     half3 r = reflect(-V, N);
                     float2 passo = normalize(r.xz + 0.0001) * 7.0;
                     half3 brilhos = LuzPronta(p + passo) * 0.5 + LuzPronta(p + passo * 2.1) * 0.35 + LuzPronta(p + passo * 3.4) * 0.25;
                     half rasante = pow(1.0 - saturate(dot(N, V)), 3.0);
-                    cor += brilhos * batida * _Molhado * (0.03 + 0.55 * rasante) * (0.45 + 0.75 * poca2) * (0.75 + 0.5 * grao.b);
+                    cor += brilhos * batida * molhado * (0.03 + 0.55 * rasante) * (0.45 + 0.75 * poca2) * (0.75 + 0.5 * grao.b);
                 }
 
             #if !defined(RALLY_LEVE)

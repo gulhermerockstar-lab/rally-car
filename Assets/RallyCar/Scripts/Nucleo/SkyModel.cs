@@ -3,22 +3,75 @@ using UnityEngine;
 namespace RallyCar
 {
     /// <summary>
-    /// Céu HDR de fim de tarde calculado por fórmula: degradê, brilho em volta do sol, disco solar e nuvens finas iluminadas por baixo.
-    /// A mesma função gera o panorama, o mapa de reflexos e as cores de ambiente, então tudo combina.
+    /// Céus do jogo: cores e luz medidas em fotos HDR de céus de verdade e, de reserva enquanto a foto não chega, um céu
+    /// de fim de tarde calculado por fórmula.
     /// </summary>
     public static class SkyModel
     {
-        /// <summary>Direção para o sol: baixo (11 graus), para sombras compridas atravessarem a estrada.</summary>
-        public static readonly Vector3 SunDirection = new Vector3(-0.80f, 0.195f, 0.57f).normalized;
-        public static readonly Color SunColor = new Color(1f, 0.66f, 0.39f, 1f); // linear
-        public const float SunIntensity = 3.1f;
+        // ------------------------------------------------------------ céus fotografados
+        /// <summary>Um céu: cores medidas na foto (lineares) e a luz que combina com ela.</summary>
+        public struct Look
+        {
+            public Vector3 Direction;
+            public Color Sun, Up, Side, Fog, Near, Sky;
+            public float Night, Stars;
+        }
 
+        /// <summary>Fotos em StreamingAssets/Ceus: as quatro horas do dia, nublado e fechado de chuva.</summary>
+        public static readonly string[] Files = { "manha", "dia", "tarde", "noite", "nublado", "tempestade" };
+
+        static Color C(float r, float g, float b) { return new Color(r, g, b, 1f); }
+        /// <summary>As fotos foram giradas para o sol de todas ficar neste rumo.</summary>
+        static Vector3 High(float degrees)
+        {
+            float a = degrees * Mathf.Deg2Rad;
+            return new Vector3(-0.80f, 0f, 0.57f).normalized * Mathf.Cos(a) + Vector3.up * Mathf.Sin(a);
+        }
+
+        static readonly Look[] Looks =
+        {
+            new Look { Direction = High(15f), Sun = C(2.75f, 2.12f, 1.38f), Up = C(0.31f, 0.45f, 0.57f), Side = C(0.45f, 0.53f, 0.55f), Fog = C(0.36f, 0.41f, 0.43f), Near = C(1.20f, 0.95f, 0.55f), Sky = Color.white },
+            new Look { Direction = High(48f), Sun = C(3.05f, 2.88f, 2.55f), Up = C(0.47f, 0.60f, 0.92f), Side = C(0.44f, 0.55f, 0.80f), Fog = C(0.42f, 0.48f, 0.60f), Near = C(0.72f, 0.80f, 0.94f), Sky = Color.white },
+            new Look { Direction = High(10f), Sun = C(2.95f, 1.72f, 0.82f), Up = C(0.24f, 0.34f, 0.56f), Side = C(0.45f, 0.46f, 0.55f), Fog = C(0.52f, 0.43f, 0.42f), Near = C(1.35f, 0.88f, 0.42f), Sky = Color.white },
+            new Look { Direction = High(38f), Sun = C(0.24f, 0.33f, 0.56f), Up = C(0.075f, 0.100f, 0.175f), Side = C(0.070f, 0.088f, 0.145f), Fog = C(0.050f, 0.060f, 0.088f), Near = C(0.065f, 0.085f, 0.130f), Sky = C(0.85f, 0.85f, 0.95f), Night = 1f, Stars = 1f },
+            new Look { Direction = High(50f), Sun = C(0.52f, 0.52f, 0.53f), Up = C(0.60f, 0.62f, 0.68f), Side = C(0.46f, 0.47f, 0.51f), Fog = C(0.36f, 0.365f, 0.39f), Near = C(0.38f, 0.38f, 0.40f), Sky = Color.white },
+            new Look { Direction = High(50f), Sun = C(0.20f, 0.21f, 0.23f), Up = C(0.36f, 0.375f, 0.40f), Side = C(0.27f, 0.28f, 0.30f), Fog = C(0.17f, 0.178f, 0.19f), Near = C(0.19f, 0.19f, 0.195f), Sky = Color.white }
+        };
+        /// <summary>Com o céu fechado, a hora do dia aparece como tinta sobre a foto.</summary>
+        static readonly Color[] Under = { C(0.80f, 0.80f, 0.84f), C(1f, 1f, 1f), C(0.66f, 0.55f, 0.50f), C(0.10f, 0.125f, 0.19f) };
+
+        /// <param name="sky">Posição em Files.</param>
+        /// <param name="hour">1 manhã, 2 dia, 3 entardecer, 4 noite.</param>
+        public static Look Of(int sky, int hour)
+        {
+            Look l = Looks[sky];
+            if (sky < 4) return l;
+            Color t = Under[Mathf.Clamp(hour, 1, 4) - 1];
+            l.Sun *= t; l.Fog *= t; l.Near *= t; l.Sky *= t; l.Up *= t; l.Side *= t;
+            if (hour == 4) { l.Night = 1f; l.Up += C(0.030f, 0.036f, 0.050f); l.Side += C(0.026f, 0.030f, 0.042f); }
+            return l;
+        }
+
+        public static Look Mix(Look a, Look b, float t)
+        {
+            return new Look
+            {
+                Direction = Vector3.Slerp(a.Direction, b.Direction, t).normalized, Sun = Color.Lerp(a.Sun, b.Sun, t), Up = Color.Lerp(a.Up, b.Up, t), Side = Color.Lerp(a.Side, b.Side, t),
+                Fog = Color.Lerp(a.Fog, b.Fog, t), Near = Color.Lerp(a.Near, b.Near, t), Sky = Color.Lerp(a.Sky, b.Sky, t), Night = Mathf.Lerp(a.Night, b.Night, t), Stars = Mathf.Lerp(a.Stars, b.Stars, t)
+            };
+        }
+
+        /// <summary>Direção para o sol, ou para a lua. Quem muda é Atmosphere.</summary>
+        public static Vector3 SunDirection = High(11f);
+        static readonly Vector3 Drawn = High(11f);
+
+        // ------------------------------------------------------------ céu de reserva, por fórmula
         /// <summary>Radiância linear na direção d.</summary>
         public static Color Radiance(Vector3 d, bool disc)
         {
             float up = Mathf.Max(d.y, 0f);
-            float toSun = Mathf.Max(Vector3.Dot(d, SunDirection), 0f);
-            Vector3 flat = new Vector3(d.x, 0f, d.z).normalized, sunFlat = new Vector3(SunDirection.x, 0f, SunDirection.z).normalized;
+            float toSun = Mathf.Max(Vector3.Dot(d, Drawn), 0f);
+            Vector3 flat = new Vector3(d.x, 0f, d.z).normalized, sunFlat = new Vector3(Drawn.x, 0f, Drawn.z).normalized;
             float azimuth = Mathf.Clamp01(Vector3.Dot(flat, sunFlat) * 0.5f + 0.5f); // o arredondamento passava de zero e a potência virava "não é número"
 
             Color zenith = new Color(0.085f, 0.17f, 0.36f), middle = new Color(0.30f, 0.42f, 0.60f), cold = new Color(0.50f, 0.52f, 0.66f), warm = new Color(1.15f, 0.66f, 0.36f);
@@ -54,7 +107,7 @@ namespace RallyCar
             Color[] map = new Color[width * height];
             for (int y = 0; y < height; y++)
             {
-                float lat = ((y + 0.5f) / height - 0.5f) * Mathf.PI;
+                float lat = (y + 0.5f) / height * 0.5f * Mathf.PI; // só do horizonte para cima
                 for (int x = 0; x < width; x++)
                 {
                     float lon = ((x + 0.5f) / width - 0.5f) * 2f * Mathf.PI;
@@ -67,7 +120,7 @@ namespace RallyCar
         /// <summary>
         /// Face de um cubo de reflexos já borrada para uma rugosidade. Faces na ordem da Unity: +X, -X, +Y, -Y, +Z, -Z.
         /// </summary>
-        public static Color[] CubeFace(int face, int size, float roughness)
+        public static Color[] CubeFace(int face, int size, float roughness, System.Func<Vector3, Color> sky)
         {
             Color[] map = new Color[size * size];
             int samples = roughness <= 0.01f ? 1 : 48;
@@ -82,7 +135,7 @@ namespace RallyCar
                     for (int s = 0; s < samples; s++)
                     {
                         float r = spread * Mathf.Sqrt((s + 0.5f) / samples), a = s * 2.39996f;
-                        Color c = Radiance((n + t * (r * Mathf.Cos(a)) + b * (r * Mathf.Sin(a))).normalized, false);
+                        Color c = sky((n + t * (r * Mathf.Cos(a)) + b * (r * Mathf.Sin(a))).normalized);
                         sum = sum + new Color(Mathf.Min(c.r, 6f), Mathf.Min(c.g, 6f), Mathf.Min(c.b, 6f), 1f);
                     }
                     map[y * size + x] = sum * (1f / samples);
@@ -102,25 +155,6 @@ namespace RallyCar
                 case 4: return new Vector3(u, -v, 1f).normalized;
                 default: return new Vector3(-u, -v, -1f).normalized;
             }
-        }
-
-        /// <summary>Média do céu em volta de uma direção: cores do ambiente (céu, horizonte, chão).</summary>
-        public static Color Ambient(Vector3 n)
-        {
-            Color sum = new Color(0f, 0f, 0f, 0f);
-            float total = 0f;
-            for (int i = 0; i < 600; i++)
-            {
-                float y = 1f - 2f * (i + 0.5f) / 600f, r = Mathf.Sqrt(1f - y * y), a = i * 2.39996f;
-                Vector3 d = new Vector3(Mathf.Cos(a) * r, y, Mathf.Sin(a) * r);
-                float w = Mathf.Max(Vector3.Dot(d, n), 0f);
-                if (w <= 0f) continue;
-                sum = sum + Radiance(d, false) * w;
-                total += w;
-            }
-            sum = sum * (1f / total);
-            sum.a = 1f;
-            return sum;
         }
     }
 }

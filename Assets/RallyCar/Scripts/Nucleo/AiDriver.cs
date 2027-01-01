@@ -9,10 +9,6 @@ namespace RallyCar
         public float Throttle;   // 0 a 1
         public float Brake;      // 0 a 1
         public float Handbrake;  // 0 a 1
-        /// <summary>Direcional puxado para baixo, de 0 a 1: na moto, com acelerador, levanta a frente.</summary>
-        public float Pull;
-        /// <summary>Empinada que veio de outro aparelho, em graus; 0 = nenhuma.</summary>
-        public float Lift;
     }
 
     /// <summary>Jeito de um piloto: cada adversário é sorteado, então nenhuma corrida repete a anterior.</summary>

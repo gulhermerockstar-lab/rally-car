@@ -12,11 +12,11 @@ namespace RallyCar
         public class Set
         {
             public string Key;
-            /// <summary>Near e Far: o que vai em cada uma das quatro peças móveis. No carro, as rodas; na moto, roda da frente, garfo com guidão, roda de trás e piloto.</summary>
-            public Mesh Body, BodyFar, Interior, Steering, Stand;
+            /// <summary>Near e Far: as quatro rodas, de perto e de longe.</summary>
+            public Mesh Body, BodyFar, Interior, Steering;
             public Mesh[] Near, Far;
             public int Users;
-            public IEnumerable<Mesh> All() { yield return Body; yield return BodyFar; for (int i = 0; i < (Near[2] == Near[0] ? 2 : 4); i++) { yield return Near[i]; yield return Far[i]; } yield return Interior; if (Steering != null) yield return Steering; if (Stand != null) yield return Stand; }
+            public IEnumerable<Mesh> All() { yield return Body; yield return BodyFar; for (int i = 0; i < (Near[2] == Near[0] ? 2 : 4); i++) { yield return Near[i]; yield return Far[i]; } yield return Interior; if (Steering != null) yield return Steering; }
         }
 
         const int Spare = 6;
@@ -34,23 +34,11 @@ namespace RallyCar
                     found.Users++;
                     return found;
                 }
-            Set s = spec.Bike ? Bike(spec, look) : Car(spec, look);
+            Set s = Car(spec, look);
             s.Key = key;
             s.Users = 1;
             sets.Add(s);
             return s;
-        }
-
-        static Set Bike(CarSpec spec, CarLook look)
-        {
-            BikeMeshes near = new BikeMeshes(spec, look, true), far = new BikeMeshes(spec, look, false);
-            return new Set
-            {
-                Body = near.Body().ToMesh("Moto"), BodyFar = far.Body().ToMesh("Moto leve"),
-                Near = new[] { near.Wheel(true).ToMesh("Roda da frente"), near.Front().ToMesh("Garfo"), near.Wheel(false).ToMesh("Roda de trás"), near.Rider(false).ToMesh("Piloto") },
-                Far = new[] { far.Wheel(true).ToMesh("Roda da frente leve"), far.Front().ToMesh("Garfo leve"), far.Wheel(false).ToMesh("Roda de trás leve"), far.Rider(false).ToMesh("Piloto leve") },
-                Interior = near.Rider(true).ToMesh("Braços"), Stand = near.Stand().ToMesh("Cavalete")
-            };
         }
 
         static Set Car(CarSpec spec, CarLook look)

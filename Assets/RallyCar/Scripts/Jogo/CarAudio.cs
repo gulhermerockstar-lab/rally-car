@@ -41,6 +41,7 @@ namespace RallyCar
                                       BlowOff = Clip("Alivio", SoundFactory.BlowOff()), Gears = Clip("Engrenagens", SoundFactory.Gears()),
                                       Beep = Clip("Bipe", SoundFactory.Beep(620f, 0.16f)), Go = Clip("Largada", SoundFactory.Beep(1040f, 0.5f)), Coin = Clip("Moeda", SoundFactory.Beep(1560f, 0.12f));
             public readonly AudioClip[] Pops = { Clip("Estouro 1", SoundFactory.Pop(1)), Clip("Estouro 2", SoundFactory.Pop(2)), Clip("Estouro 3", SoundFactory.Pop(3)) };
+            public readonly AudioClip Tyre = Clip("Pneu", SoundFactory.Tyre()), Boom = Clip("Explosão", SoundFactory.Boom());
             const int Spare = 5;
             readonly List<Voice> voices = new List<Voice>();
 
@@ -134,6 +135,22 @@ namespace RallyCar
             exhaust.PlayOneShot(bank.Pops[Random.Range(0, 3)], (player ? 0.12f + 0.34f * strength : 0.25f + 0.45f * strength) * (0.8f + 0.5f * car.Spec.Loud) * Profile.EngineVolume);
         }
 
+        /// <summary>Pneu que estoura ou roda que é arrancada.</summary>
+        public void Burst(bool lost)
+        {
+            if (bank == null) return;
+            effects.pitch = lost ? 0.8f : 1.1f;
+            effects.PlayOneShot(bank.Tyre, player ? 0.75f : 1f);
+            if (lost) effects.PlayOneShot(bank.Crash, 0.6f);
+        }
+
+        public void Boom()
+        {
+            if (bank == null) return;
+            exhaust.pitch = Random.Range(0.92f, 1.06f);
+            exhaust.PlayOneShot(bank.Boom, 1f);
+        }
+
         static void Play(AudioSource s, AudioClip clip)
         {
             s.clip = clip;
@@ -203,7 +220,7 @@ namespace RallyCar
 
             // Corte de giro: o motor "engasga" 14 vezes por segundo. Na troca o som afunda e volta.
             float cut = (d.OnLimiter && Mathf.Repeat(Time.time * 14f, 1f) < 0.45f ? 0.4f : 1f) * (1f - 0.45f * dip);
-            float strength = (player ? 0.76f : 0.80f) * (0.50f + 0.50f * revs) * (1f + 0.18f * car.Spec.Loud) * cut * master;
+            float strength = (player ? 0.76f : 0.80f) * (0.50f + 0.50f * revs) * (1f + 0.18f * car.Spec.Loud) * cut * master * (car.Wrecked ? 0f : 1f);
             for (int i = 0; i < 3; i++)
             {
                 if (off[i] == null) continue;

@@ -5,7 +5,7 @@ namespace RallyCar
 {
     /// <summary>
     /// Aparência e efeitos de um carro: malhas e pintura escolhidas, neve, poeira ou lama levantada por cada roda,
-    /// fachos dos faróis, sombra de contato, rastros, luz de freio e sujeira grudada na lataria.
+    /// sombra de contato, rastros, luz de freio, sujeira, amassados, rodas que caem e a explosão.
     /// </summary>
     [RequireComponent(typeof(CarController))]
     public class CarEffects : MonoBehaviour
@@ -20,8 +20,8 @@ namespace RallyCar
         public GameObject Interior;
         public LODGroup Levels;
         public Transform ContactShadow;
-        public GameObject LightCones;
-        public Light HeadLight;
+        /// <summary>Clarão da explosão.</summary>
+        public Light Flash;
         public Material SnowParticle;
         public Material TrackMaterial;
         public Material FireMaterial;
@@ -35,7 +35,7 @@ namespace RallyCar
         CarController car;
         World world;
         CarModels.Set model;
-        Material paint, cone;
+        Material paint;
         ParticleSystem spray, fire;
         CarAudio sound;
         Backfire backfire;
@@ -48,53 +48,14 @@ namespace RallyCar
         Color dust = Color.white, mud = new Color(0.20f, 0.14f, 0.10f, 1f);
         readonly float[] debt = new float[4];
 
-        /// <summary>Força do farol agora (0 = apagado), da luz de freio e cor da lâmpada, para HeadLights.</summary>
-        public float Beam { get; private set; }
-        public float BrakeGlow { get { return Mathf.Clamp01(brake * 0.2f) * 0.9f + 0.12f; } }
-        public Color LampColor { get; private set; }
-        /// <summary>Ligado por quem dirige ou pela noite.</summary>
-        public bool LightsOn;
-        /// <summary>Brilho da lâmpada apagada: luz de dia, ou nada quando quem dirige desligou.</summary>
-        public float Idle = 0.5f;
-        Vector3 lampAt;
-        float shownBeam = -1f, coneForce;
-        bool cones = true;
-        static readonly int Forca = Shader.PropertyToID("_Forca");
-
-        public void Lamp(out Vector3 position, out Vector3 forward)
-        {
-            position = pose.TransformPoint(lampAt);
-            // Empinada, o farol mira o céu; só metade disso chega à luz no chão, para a estrada não sumir.
-            forward = bike ? Vector3.Slerp(transform.forward, pose.forward, 0.5f) : transform.forward;
-        }
-
-        /// <summary>Carrega a carroceria, as rodas, o interior e os fachos: a moto inclina e empina tudo de uma vez.</summary>
-        Transform pose;
-        bool bike;
-        Material cabin;
-
-        void Carry()
-        {
-            pose = new GameObject("Corpo").transform;
-            pose.SetParent(transform, false);
-            Body.transform.SetParent(pose, false);
-            BodyFar.transform.SetParent(pose, false);
-            foreach (Transform t in car.WheelVisuals) t.SetParent(pose, false);
-            Interior.transform.SetParent(pose, false);
-            LightCones.transform.SetParent(pose, false);
-            car.Pose = pose;
-            cabin = Cabin.GetComponent<Renderer>().sharedMaterial;
-        }
-
         public void Setup(World scenery, bool isPlayer)
         {
             car = GetComponent<CarController>();
-            Carry();
             world = scenery;
             player = isPlayer;
             // Cada carro tem a sua cópia do material, com as cores escolhidas.
             paint = new Material(Body.GetComponent<Renderer>().sharedMaterial);
-            paint.SetFloat(Farol, 2.6f);
+            paint.SetFloat(Farol, 0.5f); // só o brilho da lente: farol não ilumina
             Body.GetComponent<Renderer>().sharedMaterial = paint;
             BodyFar.GetComponent<Renderer>().sharedMaterial = paint;
             for (int i = 0; i < 4; i++)
@@ -102,27 +63,24 @@ namespace RallyCar
                 Wheels[i].GetComponent<Renderer>().sharedMaterial = paint;
                 WheelsFar[i].GetComponent<Renderer>().sharedMaterial = paint;
             }
-            Renderer[] cones = LightCones.GetComponentsInChildren<Renderer>(true);
-            cone = new Material(cones[0].sharedMaterial);
-            foreach (Renderer r in cones) r.sharedMaterial = cone;
-            coneForce = cone.GetFloat(Forca);
-            HeadLight.gameObject.SetActive(false);
-            spray = MakeSpray(player ? 420 : 130);
-            fire = MakeFire(player ? 160 : 60);
+            Flash.gameObject.SetActive(false);
+            spray = MakeSpray(player ? 420 : 160);
+            fire = MakeFire(player ? 260 : 130);
             sound = GetComponent<CarAudio>();
             backfire = new Backfire(GetInstanceID());
             tracks = new GameObject("Rastros").AddComponent<TireTracks>();
             tracks.Setup(car, TrackMaterial, player ? 11 : 3);
             car.Impact += OnImpact;
             car.Crash += OnCrash;
+            car.WheelHurt += OnWheel;
+            car.Exploded += OnExploded;
         }
 
         void OnDestroy()
         {
-            if (car != null) { car.Impact -= OnImpact; car.Crash -= OnCrash; }
+            if (car != null) { car.Impact -= OnImpact; car.Crash -= OnCrash; car.WheelHurt -= OnWheel; car.Exploded -= OnExploded; }
             Mend();
             if (paint != null) Destroy(paint);
-            if (cone != null) Destroy(cone);
             if (tracks != null) Destroy(tracks.gameObject);
             CarModels.Release(model);
         }
@@ -141,37 +99,34 @@ namespace RallyCar
                 Wheels[i].sharedMesh = model.Near[i];
                 WheelsFar[i].sharedMesh = model.Far[i];
             }
-            bike = spec.Bike;
-            car.Riding = true;
-            hidden = false;
-            Wheels[3].gameObject.SetActive(true);
-            WheelsFar[3].gameObject.SetActive(true);
             Cabin.sharedMesh = model.Interior;
-            // Os braços do piloto têm a cor do macacão.
-            Cabin.GetComponent<Renderer>().sharedMaterial = bike ? paint : cabin;
             Steering.sharedMesh = model.Steering;
             Steering.transform.localPosition = spec.SteeringPivot;
             Levels.RecalculateBounds();
 
-            Color light = CarLook.LightColors[look.Light];
-            paint.SetColor(Cor, CarLook.Paints[look.Paint]);
+            this.look = look;
             paint.SetColor(Cor2, CarLook.Paints[look.DecalColor]);
-            paint.SetColor(CorRoda, CarLook.Rims[look.Rim]);
-            paint.SetColor(CorFarol, light);
+            paint.SetColor(CorFarol, CarLook.LightColors[look.Light]);
+            Repaint(1f);
             paint.SetFloat(Adesivo, look.Decal);
-            paint.SetFloat(Acabamento, look.Finish);
             paint.SetVector(Cabine0, spec.CabinBase);
             paint.SetVector(Cabine1, spec.CabinTop);
             paint.SetVector(Colunas, spec.Pillars);
             paint.SetVector(Portas, spec.Doors);
             paint.SetVector(Tampas, spec.Lids);
             pipes = spec.Pipes(out exit);
-            cone.SetColor(Cor, light);
-            LampColor = light;
-            float nose = spec.Keys[spec.Keys.Length - 1][0], height = spec.Cabin[6] + spec.Lift - 0.27f;
-            lampAt = bike ? spec.Shape.Lamp : new Vector3(0f, height + 0.1f, nose + 0.05f);
-            for (int i = 0; i < LightCones.transform.childCount; i++)
-                LightCones.transform.GetChild(i).localPosition = bike ? new Vector3((i == 0 ? -0.05f : 0.05f), lampAt.y, lampAt.z - 0.05f) : new Vector3((i == 0 ? -1f : 1f) * (spec.Open ? 0.30f : 0.55f), height, nose - 0.12f);
+        }
+
+        CarLook look;
+        float burnt = 1f;
+
+        /// <summary>Cores da lataria e das rodas; o carro que explodiu fica queimado (1 = pintura nova, 0 = carvão).</summary>
+        void Repaint(float fresh)
+        {
+            burnt = fresh;
+            paint.SetColor(Cor, Color.Lerp(new Color(0.06f, 0.05f, 0.045f, 1f), CarLook.Paints[look.Paint], fresh));
+            paint.SetColor(CorRoda, Color.Lerp(new Color(0.10f, 0.09f, 0.085f, 1f), CarLook.Rims[look.Rim], fresh));
+            paint.SetFloat(Acabamento, fresh > 0.5f ? look.Finish : 2f);
         }
 
         /// <summary>Cor da poeira e do que gruda na lataria neste mapa.</summary>
@@ -185,35 +140,12 @@ namespace RallyCar
         }
 
         /// <param name="particles">Fator de quantidade: 0,4 no Baixo, 1 no Alto.</param>
-        public void SetQuality(float particles, bool cones, bool realLight)
-        {
-            amount = particles;
-            this.cones = cones;
-            shownBeam = -1f;
-        }
+        public void SetQuality(float particles) { amount = particles; }
 
-        bool hidden;
-
-        public void ShowInterior(bool visible)
-        {
-            if (Interior.activeSelf != visible) Interior.SetActive(visible);
-            // De dentro do capacete o piloto some e ficam só os braços.
-            bool hide = visible && bike;
-            if (hide == hidden) return;
-            hidden = hide;
-            Wheels[3].gameObject.SetActive(!hide);
-            WheelsFar[3].gameObject.SetActive(!hide);
-        }
+        public void ShowInterior(bool visible) { if (Interior.activeSelf != visible) Interior.SetActive(visible); }
 
         /// <summary>Na garagem o carro aparece lavado.</summary>
-        public void Wash()
-        {
-            dirt = 0f;
-            if (!bike) return;
-            // E a moto, no cavalete.
-            car.Riding = false;
-            Wheels[3].sharedMesh = WheelsFar[3].sharedMesh = model.Stand;
-        }
+        public void Wash() { dirt = 0f; }
 
         public void OnPlaced()
         {
@@ -304,12 +236,12 @@ namespace RallyCar
         /// <summary>Labareda em cada ponteira: miolo azulado, língua laranja, clarão em volta, faíscas e um pouco de fumaça.</summary>
         void Burst(float strength)
         {
-            Vector3 way = pose.TransformDirection(exit), drift = car.Body.linearVelocity;
+            Vector3 way = transform.TransformDirection(exit), drift = car.Body.linearVelocity;
             int tongue = Mathf.RoundToInt(Mathf.Lerp(5f, 11f, strength) * Mathf.Lerp(0.6f, 1f, amount));
             float reach = 0.25f + 0.75f * strength;
             for (int k = 0; k < pipes.Length; k++)
             {
-                Vector3 from = pose.TransformPoint(pipes[k]);
+                Vector3 from = transform.TransformPoint(pipes[k]);
                 Flare(from + way * 0.2f, drift, 0.5f + 0.6f * strength, Glow, 0.10f, 0.12f);
                 // Da ponta para o cano: o miolo quente fica por cima.
                 for (int i = tongue - 1; i >= 0; i--)
@@ -363,13 +295,12 @@ namespace RallyCar
         Dented dentNear, dentFar;
         readonly List<Hit> hits = new List<Hit>();
         int pending;
-        float nose, smoke;
+        float smoke;
         static int busy = -1;
 
         void OnCrash(Vector3 point, Vector3 into, float change)
         {
-            Hit h = new Hit { At = pose.InverseTransformPoint(point), Into = pose.InverseTransformDirection(into), Depth = Crumple.DepthOf(change) };
-            if (!bike && h.Into.z < -0.5f) nose += change;
+            Hit h = new Hit { At = transform.InverseTransformPoint(point), Into = transform.InverseTransformDirection(into), Depth = Crumple.DepthOf(change) };
             if (change > 3f && world.Wreck != null) world.Wreck.Shards(point, car.Body.linearVelocity, Mathf.RoundToInt(Mathf.Clamp(change * 0.9f, 2f, 12f) * amount), -1);
             if (h.Depth < 0.006f || model == null) return;
             // Pancadas seguidas no mesmo instante: ficam as maiores.
@@ -414,10 +345,130 @@ namespace RallyCar
         {
             hits.Clear();
             pending = 0;
-            nose = 0f;
             if (car != null) car.Mend();
+            for (int i = 0; i < 4; i++)
+            {
+                if (loose[i] != null) Destroy(loose[i]);
+                loose[i] = null;
+                if (!car.WheelVisuals[i].gameObject.activeSelf) car.WheelVisuals[i].gameObject.SetActive(true);
+            }
+            burning = 0f;
+            if (Flash != null) Flash.gameObject.SetActive(false);
+            if (burnt < 1f) Repaint(1f);
             if (dentNear != null) { Destroy(dentNear.Mesh); dentNear = null; if (model != null) Body.sharedMesh = model.Body; }
             if (dentFar != null) { Destroy(dentFar.Mesh); dentFar = null; if (model != null) BodyFar.sharedMesh = model.BodyFar; }
+        }
+
+        // ------------------------------------------------------------ roda solta e explosão
+        readonly GameObject[] loose = new GameObject[4];
+        float burning;
+
+        void OnWheel(int i)
+        {
+            if (model == null) return;
+            bool lost = car.Tyres[i] == CarController.Tyre.Lost;
+            Vector3 at = car.WheelVisuals[i].position;
+            sound.Burst(lost);
+            if (world.Wreck != null) world.Wreck.Shards(at, car.Body.linearVelocity, Mathf.RoundToInt(7f * amount), 0);
+            for (int k = 0; k < 8f * amount; k++) Puff(at, car.Body.linearVelocity * 0.6f + Random.insideUnitSphere * 3.5f, Random.Range(0.3f, 0.9f), new Color(0.35f, 0.35f, 0.36f, 1f), 0.5f, 0.9f);
+            if (!lost) return;
+            car.WheelVisuals[i].gameObject.SetActive(false);
+            loose[i] = Free(i, at);
+        }
+
+        /// <summary>A roda arrancada vira um corpo com física: rola, quica e deita.</summary>
+        GameObject Free(int i, Vector3 at)
+        {
+            float side = i % 2 == 0 ? -1f : 1f, r = car.Spec.WheelRadius, w = car.Spec.TyreWidth;
+            GameObject o = new GameObject("Roda solta") { layer = Wreckage.LightLayer };
+            o.transform.SetPositionAndRotation(at + transform.right * (side * (w + 0.12f)) + Vector3.up * 0.06f, car.WheelVisuals[i].rotation);
+            o.AddComponent<MeshFilter>().sharedMesh = model.Near[i];
+            o.AddComponent<MeshRenderer>().sharedMaterial = paint;
+            // Seis caixas giradas formam um cilindro de doze lados.
+            for (int k = 0; k < 6; k++)
+            {
+                GameObject b = new GameObject("Lado") { layer = Wreckage.LightLayer };
+                b.transform.SetParent(o.transform, false);
+                b.transform.localRotation = Quaternion.Euler(k * 30f, 0f, 0f);
+                b.AddComponent<BoxCollider>().size = new Vector3(w, r * 1.93f, r * 0.52f);
+            }
+            Rigidbody body = o.AddComponent<Rigidbody>();
+            body.mass = 22f;
+            body.interpolation = RigidbodyInterpolation.Interpolate;
+            body.maxAngularVelocity = 60f;
+            Vector3 v = car.Body.linearVelocity;
+            body.linearVelocity = v * 0.85f + transform.right * (side * Random.Range(2f, 4.5f)) + Vector3.up * Random.Range(2f, 4f);
+            body.angularVelocity = transform.right * Mathf.Clamp(Vector3.Dot(v, transform.forward) / r, -50f, 50f) + Random.insideUnitSphere * 2f;
+            return o;
+        }
+
+        /// <summary>Cubo arrastando: faíscas no piso duro, terra nos outros.</summary>
+        void Scrape(int i, float dt)
+        {
+            CarController.WheelState s = car.States[i];
+            float speed = Mathf.Abs(car.ForwardSpeed);
+            if (!s.Grounded || speed < 2f) { debt[i] = 0f; return; }
+            bool hard = s.Surface == Surface.Asphalt || s.Surface == Surface.Gravel || s.Surface == Surface.Ice;
+            debt[i] = Mathf.Min(debt[i] + Mathf.Clamp(speed * 2.4f, 4f, 50f) * amount * dt, 4f);
+            for (; debt[i] >= 1f; debt[i] -= 1f)
+            {
+                Vector3 v = car.Body.linearVelocity * Random.Range(0.1f, 0.5f) + Random.insideUnitSphere * 2.5f + Vector3.up * Random.Range(0.5f, 2.5f);
+                if (hard) Flare(s.Point + Vector3.up * 0.04f, v, Random.Range(0.03f, 0.07f), Flame, 1f, Random.Range(0.12f, 0.35f));
+                else Puff(s.Point, v, Random.Range(0.25f, 0.6f), dust, 0.6f, 0.8f);
+            }
+        }
+
+        void OnExploded()
+        {
+            if (model == null) return;
+            Vector3 at = car.Body.worldCenterOfMass, drift = car.Body.linearVelocity * 0.4f;
+            sound.Boom();
+            burning = 14f;
+            Repaint(0f);
+            int n = Mathf.RoundToInt(Mathf.Lerp(26f, 52f, amount));
+            for (int i = 0; i < n; i++)
+            {
+                Vector3 way = Random.onUnitSphere;
+                way.y = Mathf.Abs(way.y) * 1.2f + 0.15f;
+                float t = (float)i / n;
+                Flare(at + way * Random.Range(0.1f, 0.9f), drift + way * Random.Range(2f, 9f), Mathf.Lerp(3.4f, 1.0f, t), new Color(Random.Range(0.45f, 0.95f), 1f, 0f), 0.9f, Random.Range(0.35f, 0.95f));
+            }
+            for (int i = 0; i < 24; i++) Flare(at, drift + Random.onUnitSphere * Random.Range(7f, 17f) + Vector3.up * 5f, Random.Range(0.05f, 0.12f), Flame, 1f, Random.Range(0.5f, 1.2f));
+            for (int i = 0; i < 26f * Mathf.Max(0.5f, amount); i++) Puff(at + Random.insideUnitSphere * 1.2f, drift + Random.insideUnitSphere * 4f + Vector3.up * Random.Range(2f, 7f), Random.Range(1.4f, 3.2f), new Color(0.05f, 0.048f, 0.045f, 1f), 0.75f, 2.6f);
+            if (world.Wreck != null) { world.Wreck.Shards(at, drift + Vector3.up * 3f, Mathf.RoundToInt(18f * amount), 1); world.Wreck.Shards(at, drift + Vector3.up * 4f, Mathf.RoundToInt(10f * amount), 0); }
+            Flash.transform.position = at + Vector3.up * 1.2f;
+            Flash.intensity = 900f;
+            Flash.gameObject.SetActive(true);
+            // A lataria estufa e rasga em vários pontos.
+            hits.Clear();
+            CarSpec s = car.Spec;
+            float front = s.Keys[s.Keys.Length - 1][0], rear = s.Keys[0][0];
+            hits.Add(new Hit { At = new Vector3(0.4f, s.Cabin[6] + s.Lift, front * 0.7f), Into = new Vector3(0.2f, 0.9f, -0.3f).normalized, Depth = 0.34f });
+            hits.Add(new Hit { At = new Vector3(-0.5f, 0.6f, front), Into = Vector3.back, Depth = 0.30f });
+            hits.Add(new Hit { At = new Vector3(0.3f, s.Cabin[7] + s.Lift, 0f), Into = Vector3.down, Depth = 0.28f });
+            hits.Add(new Hit { At = new Vector3(0.2f, 0.7f, rear), Into = Vector3.forward, Depth = 0.28f });
+            pending = 2;
+        }
+
+        float flicker;
+
+        /// <summary>Carro explodido: labaredas no cofre por alguns segundos e o clarão sumindo.</summary>
+        void Blaze(float dt, bool close)
+        {
+            if (Flash.gameObject.activeSelf)
+            {
+                Flash.intensity *= Mathf.Exp(-dt * 7f);
+                if (Flash.intensity < 4f) Flash.gameObject.SetActive(false);
+            }
+            if (burning <= 0f) return;
+            burning -= dt;
+            if (!close) return;
+            flicker = Mathf.Min(flicker + dt * 34f * Mathf.Clamp01(burning / 5f) * Mathf.Max(0.5f, amount), 3f);
+            for (; flicker >= 1f; flicker -= 1f)
+            {
+                Vector3 p = transform.TransformPoint(new Vector3(Random.Range(-0.55f, 0.55f), car.Spec.Cabin[6] + car.Spec.Lift, car.Spec.Cabin[0] + Random.Range(-0.4f, 0.9f)));
+                Flare(p, car.Body.linearVelocity * 0.8f + Vector3.up * Random.Range(1.4f, 3.4f) + Random.insideUnitSphere * 0.5f, Random.Range(0.4f, 1.0f), new Color(Random.Range(0.4f, 0.9f), 1f, 0f), 0.75f, Random.Range(0.25f, 0.55f));
+            }
         }
 
         /// <summary>Motor batido solta fumaça: clara no começo, preta quando o estrago é grande.</summary>
@@ -427,8 +478,8 @@ namespace RallyCar
             if (smoke < 1f) return;
             smoke = Mathf.Min(smoke - 1f, 1f);
             float dark = Mathf.InverseLerp(0.5f, 0.1f, car.Health);
-            Vector3 hood = bike ? new Vector3(0f, 0.6f, 0.2f) : new Vector3(Random.Range(-0.4f, 0.4f), car.Spec.Cabin[6] + car.Spec.Lift, car.Spec.Cabin[0] + 0.55f);
-            Puff(pose.TransformPoint(hood), car.Body.linearVelocity * 0.55f + Vector3.up * Random.Range(1.2f, 2.4f), Random.Range(0.5f, 1.1f), Color.Lerp(new Color(0.75f, 0.75f, 0.76f, 1f), new Color(0.05f, 0.05f, 0.05f, 1f), dark), 0.4f, 1.7f);
+            Vector3 hood = new Vector3(Random.Range(-0.4f, 0.4f), car.Spec.Cabin[6] + car.Spec.Lift, car.Spec.Cabin[0] + 0.55f);
+            Puff(transform.TransformPoint(hood), car.Body.linearVelocity * 0.55f + Vector3.up * Random.Range(1.2f, 2.4f), Random.Range(0.5f, 1.1f), Color.Lerp(new Color(0.75f, 0.75f, 0.76f, 1f), new Color(0.05f, 0.05f, 0.05f, 1f), dark), 0.4f, 1.7f);
         }
 
         void Puff(Vector3 position, Vector3 velocity, float size, Color color, float alpha, float life)
@@ -452,12 +503,13 @@ namespace RallyCar
             bool muddy = false;
             for (int i = 0; i < 4; i++)
             {
-                if (close && !(bike && i % 2 == 1)) Spray(i, dt);
+                if (close) { if (car.Tyres[i] == CarController.Tyre.Lost) Scrape(i, dt); else Spray(i, dt); }
                 muddy |= car.States[i].Grounded && car.States[i].Surface == Surface.Mud;
             }
 
             Bend();
             if (close && car.Health < 0.55f) Fume(dt);
+            Blaze(dt, close);
             Drivetrain engine = car.Drivetrain;
             float pop = backfire.Step(dt, car.Spec, car.Engaged ? car.EffectiveThrottle : car.Input.Throttle, car.DisplayRpm / engine.RedlineRpm, engine.OnLimiter, engine.ShiftCount);
             if (pop > 0f && close) { Burst(pop); sound.Pop(pop); }
@@ -465,15 +517,6 @@ namespace RallyCar
             float target = car.EffectiveBrake > 0.05f && car.Drivetrain.Gear >= 0 ? 5f : 0.4f;
             brake = Mathf.MoveTowards(brake, target, dt * 40f);
             dirt = Mathf.MoveTowards(dirt, 0.9f, dt * (muddy ? 0.03f : 0.004f) * Mathf.Clamp01(car.SpeedKmh / 60f));
-            // O farol acende e apaga em um instante, mas não de um quadro para o outro.
-            Beam = Mathf.MoveTowards(Beam, LightsOn ? nose > 9f ? 0.5f : 1f : 0f, dt * 6f);
-            if (Mathf.Abs(Beam - shownBeam) > 0.01f)
-            {
-                shownBeam = Beam;
-                paint.SetFloat(Farol, Mathf.Lerp(Idle, 2.8f, Beam));
-                cone.SetFloat(Forca, coneForce * Beam);
-                LightCones.SetActive(cones && Beam > 0.02f);
-            }
             // Só mexe no material quando o valor muda de verdade.
             if (Mathf.Abs(brake - shownBrake) > 0.01f) { shownBrake = brake; paint.SetFloat(Freio, brake); }
             if (Mathf.Abs(dirt - shownDirt) > 0.004f) { shownDirt = dirt; paint.SetFloat(Sujeira, dirt); }
@@ -499,6 +542,13 @@ namespace RallyCar
                 case Surface.Grass: soft = 0.45f; dense = 0.7f; break;
                 case Surface.Asphalt: soft = 0f; color = new Color(0.80f, 0.81f, 0.83f, 1f); dense = 0.55f; life = 1.6f; break; // só fumaça de pneu
                 default: soft = 1f; break;
+            }
+            // Chão molhado: a poeira some e as rodas levantam uma névoa de água.
+            if (Weather.Wet > 0.3f && s.Surface != Surface.DeepSnow && s.Surface != Surface.PackedSnow && s.Surface != Surface.Ice)
+            {
+                bool earth = s.Surface != Surface.Asphalt;
+                soft = 1.25f * Weather.Wet; life = 1.1f; dense = earth ? 0.8f : 0.42f;
+                color = earth ? Color.Lerp(mud, new Color(0.7f, 0.72f, 0.75f, 1f), 0.45f) : new Color(0.74f, 0.77f, 0.81f, 1f);
             }
             float rate = (Mathf.Clamp01((speed - 5f) / 30f) * 20f * soft + Mathf.Clamp01((s.Slide - (s.Surface == Surface.Asphalt ? 3.5f : 1f)) / 10f) * 55f * Mathf.Max(soft, 0.5f)) * amount;
             debt[i] = Mathf.Min(debt[i] + rate * dt, 6f);
@@ -529,7 +579,7 @@ namespace RallyCar
             if (!visible) return;
             ContactShadow.SetPositionAndRotation(new Vector3(p.x, ground, p.z) + up * 0.035f, Quaternion.LookRotation(along, up));
             float grow = 1f + Mathf.Max(0f, height) * 0.5f, length = car.Spec.Keys[car.Spec.Keys.Length - 1][0] - car.Spec.Keys[0][0];
-            ContactShadow.localScale = new Vector3((bike ? 0.30f : car.Spec.HalfTrack) * 2.98f * grow, 1f, length * 1.12f * grow);
+            ContactShadow.localScale = new Vector3(car.Spec.HalfTrack * 2.98f * grow, 1f, length * 1.12f * grow);
         }
 
         float Ground(Vector3 p) { return world.Tiles.GroundHeight(p.x, p.z); }

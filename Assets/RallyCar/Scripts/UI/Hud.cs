@@ -123,7 +123,7 @@ namespace RallyCar
             UiKit.Shade(big); UiKit.Shade(message); UiKit.Shade(warning);
             // Aparece só quando o carro está preso, longe da pista, capotado ou na contramão.
             RectTransform back = UiKit.Rect("Voltar", panel, Bottom, 0f, 226f, 520f, 120f);
-            ui.Button(back, "VOLTAR À PISTA", 54, UiKit.Red, UiKit.Paper, delegate { TouchPad.Respawn = true; });
+            helpText = ui.Button(back, "VOLTAR À PISTA", 54, UiKit.Red, UiKit.Paper, delegate { TouchPad.Respawn = true; });
             help = back.gameObject;
             help.SetActive(false);
 
@@ -149,7 +149,52 @@ namespace RallyCar
             m.gameObject.AddComponent<Canvas>();
             map = m.gameObject.AddComponent<MiniMap>();
             map.Setup(ui, Race);
+            // No passeio, tocar no mapa pequeno abre o grande.
+            m.gameObject.AddComponent<GraphicRaycaster>();
+            RectTransform open = UiKit.Fill("Abrir mapa", m);
+            TapButton tap = open.gameObject.AddComponent<TapButton>();
+            tap.Graphic = ui.Box(open, ui.Panel, new Color(1f, 1f, 1f, 0f), true);
+            tap.Idle = new Color(1f, 1f, 1f, 0f);
+            tap.Active = new Color(1f, 1f, 1f, 0.35f);
+            tap.Pressed = delegate { TouchPad.Map = true; };
+            Text name = ui.Label(UiKit.Rect("Nome", open, Bottom, 0f, 6f, 210f, 34f), touching ? "TOQUE: MAPA" : "MAPA (M)", 26, UiKit.Paper, TextAnchor.MiddleCenter, true);
+            UiKit.Shade(name);
+            openMap = open.gameObject;
+            BuildDamage();
             fps = ui.Label(UiKit.Rect("FPS", panel, TopLeft, 42f, -404f, 420f, 30f), "", 24, UiKit.Soft, TextAnchor.MiddleLeft, false);
+        }
+
+        // ------------------------------------------------------------ estrago
+        GameObject openMap, damageBox;
+        Text helpText;
+        readonly Image[] tyres = new Image[4];
+        Image motor;
+        int lastDamage = -1;
+        static readonly Color Good = new Color(0.30f, 0.78f, 0.46f, 1f);
+
+        /// <summary>Carro visto de cima: quatro rodas e o motor, de verde a vermelho. Só aparece quando algo quebrou.</summary>
+        void BuildDamage()
+        {
+            RectTransform d = UiKit.Rect("Estrago", panel, Bottom, -322f, 28f, 130f, 176f);
+            ui.Box(d, ui.Panel, UiKit.Ink, false);
+            ui.Box(UiKit.Rect("Lataria", d, Center, 0f, 0f, 50f, 132f), ui.Panel, new Color(1f, 1f, 1f, 0.30f), false);
+            motor = ui.Box(UiKit.Rect("Motor", d, Center, 0f, 40f, 38f, 34f), ui.Panel, Good, false);
+            for (int i = 0; i < 4; i++) tyres[i] = ui.Box(UiKit.Rect("Roda", d, Center, i % 2 == 0 ? -38f : 38f, i < 2 ? 40f : -42f, 18f, 38f), ui.Panel, Good, false);
+            damageBox = d.gameObject;
+            damageBox.SetActive(false);
+        }
+
+        void DamageNumbers(CarController car)
+        {
+            int now = car.Damage;
+            if (now == lastDamage) return;
+            lastDamage = now;
+            bool any = car.Broken || car.Health < 0.85f;
+            if (damageBox.activeSelf != any) damageBox.SetActive(any);
+            motor.color = car.Health > 0.5f ? Color.Lerp(UiKit.Amber, Good, car.Health * 2f - 1f) : Color.Lerp(UiKit.Red, UiKit.Amber, car.Health * 2f);
+            for (int i = 0; i < 4; i++) tyres[i].color = car.Tyres[i] == CarController.Tyre.Fine ? Good : car.Tyres[i] == CarController.Tyre.Burst ? UiKit.Amber : UiKit.Red;
+            string what = car.Broken ? Race.Free ? "RESTAURAR" : "RESTAURAR NO CHECKPOINT" : "VOLTAR À PISTA";
+            if (helpText.text != what) { helpText.text = what; helpText.fontSize = what.Length > 16 ? 40 : 54; }
         }
 
         // ------------------------------------------------------------ controles de toque
@@ -168,27 +213,8 @@ namespace RallyCar
             ui.Box(UiKit.Rect("Raio baixo", rim, Bottom, 0f, 24f, 40f, 180f), null, new Color(0.95f, 0.97f, 1f, 0.80f), false);
             ui.Box(UiKit.Rect("Miolo", rim, Center, 0f, 0f, 130f, 130f), ui.Disc, UiKit.Solid, false);
             ui.Box(UiKit.Rect("Marca", rim, Top, 0f, 2f, 34f, 34f), null, UiKit.Red, false);
-            // De moto, o aro dá lugar a um guidão visto de cima.
-            RectTransform bars = UiKit.Rect("Guidão", w, Center, 0f, 0f, 400f, 120f);
-            Color metal = new Color(0.95f, 0.97f, 1f, 0.88f);
-            ui.Box(UiKit.Rect("Barra", bars, Center, 0f, 0f, 240f, 26f), ui.Panel, metal, false);
-            ui.Box(UiKit.Rect("Mesa", bars, Center, 0f, 0f, 96f, 70f), ui.Panel, UiKit.Solid, false);
-            ui.Box(UiKit.Rect("Marca", bars, Center, 0f, 22f, 30f, 30f), null, UiKit.Red, false);
-            for (int side = -1; side <= 1; side += 2)
-            {
-                RectTransform grip = UiKit.Rect("Manopla", bars, Center, side * 152f, -10f, 112f, 44f);
-                grip.localRotation = Quaternion.Euler(0f, 0f, side * -12f);
-                ui.Box(grip, ui.Panel, UiKit.Solid, false);
-                RectTransform lever = UiKit.Rect("Manete", bars, Center, side * 142f, 28f, 104f, 12f);
-                lever.localRotation = Quaternion.Euler(0f, 0f, side * -16f);
-                ui.Box(lever, ui.Panel, metal, false);
-            }
-            Text pull = ui.Label(UiKit.Rect("Puxe", w, Bottom, 0f, 36f, 300f, 50f), "PUXE = GRAU", 34, UiKit.Paper, TextAnchor.MiddleCenter, true);
-            UiKit.Shade(pull);
             TouchWheel wheel = w.gameObject.AddComponent<TouchWheel>();
             wheel.Rim = rim;
-            wheel.Bars = bars;
-            wheel.Hint = pull.gameObject;
             layout.Add("VOLANTE", w);
 
             // Acelerador regulável na borda direita.
@@ -215,7 +241,6 @@ namespace RallyCar
             Tap("PAUSA", "PAUSA", TopRight, -36f, -30f, 150f, 92f, 34, delegate { TouchPad.Pause = true; });
             Tap("CÂMERA", "CÂMERA", TopRight, -200f, -30f, 170f, 92f, 34, delegate { TouchPad.NextCamera = true; });
             Tap("PISTA", "PISTA", TopRight, -384f, -30f, 150f, 92f, 34, delegate { TouchPad.Respawn = true; });
-            Tap("FAROL", "FAROL", TopRight, -548f, -30f, 150f, 92f, 34, delegate { TouchPad.Lights = true; });
         }
 
         void Hold(string label, string text, float x, float y, float width, float height, Color active, float rise, System.Action<float> changed)
@@ -303,6 +328,8 @@ namespace RallyCar
             panel.gameObject.SetActive(driving || s == RaceState.Paused);
             raceBox.gameObject.SetActive(!Race.Free);
             timeBox.gameObject.SetActive(!Race.Free);
+            openMap.SetActive(Race.Free);
+            lastDamage = -1;
             menus.Show(s);
             if (s == RaceState.Countdown)
             {
@@ -357,6 +384,7 @@ namespace RallyCar
 
             if (!Race.Free) RaceNumbers(p);
             DriftNumbers();
+            DamageNumbers(car);
             Gamertags();
 
             int count = Race.State == RaceState.Countdown && Race.Countdown <= 3f ? Mathf.CeilToInt(Race.Countdown) : 0;
@@ -379,8 +407,6 @@ namespace RallyCar
         const string WaitText = "ESPERANDO OS OUTROS JOGADORES";
         static readonly string[] Times = { "", "DRIFT", "DRIFT  x2", "DRIFT  x3", "DRIFT  x4", "DRIFT  x5" };
 
-        static readonly string[] Wheelies = { "", "GRAU", "GRAU  x2", "GRAU  x3", "GRAU  x4", "GRAU  x5" };
-
         /// <summary>Pontos do drift, de 10 em 10 e no máximo 10 vezes por segundo.</summary>
         void DriftNumbers()
         {
@@ -397,8 +423,7 @@ namespace RallyCar
                 lastDrift = v;
                 driftPoints.text = (v * 10).ToString();
             }
-            int kind = d.Multiplier + (d.Wheelie ? 10 : 0);
-            if (kind != lastTimes) { lastTimes = kind; driftTimes.text = (d.Wheelie ? Wheelies : Times)[Mathf.Clamp(d.Multiplier, 0, 5)]; }
+            if (d.Multiplier != lastTimes) { lastTimes = d.Multiplier; driftTimes.text = Times[Mathf.Clamp(d.Multiplier, 0, 5)]; }
         }
 
         float nextDrift;
@@ -485,6 +510,40 @@ namespace RallyCar
             for (int i = 0; i < p.Length; i++) p[i] = new Color32(255, 255, 255, 0);
             foreach (SideRoad e in track.Extra) Line(p, size, e, area, 1.5f, 120);
             Line(p, size, track, area, 2.4f, 235);
+            Texture2D t = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            t.wrapMode = TextureWrapMode.Clamp;
+            t.SetPixels32(p);
+            t.Apply(false, true);
+            return t;
+        }
+
+        /// <summary>Fundo do mapa grande: a cor do chão de cada região, água, cidade e o relevo sombreado.</summary>
+        public static Texture2D Land(World world, int size, Rect area)
+        {
+            TrackLayout track = world.Track;
+            Biomes b = track.Biomes;
+            float[] mix = b != null ? new float[b.Sheets.Length] : null;
+            float[] high = new float[size * size];
+            Color32[] p = new Color32[size * size];
+            float step = area.width / size;
+            for (int j = 0; j < size; j++)
+                for (int i = 0; i < size; i++)
+                {
+                    float x = area.x + (i + 0.5f) * step, z = area.y + (j + 0.5f) * step, h = world.Tiles.GroundHeight(x, z);
+                    high[j * size + i] = h;
+                    Color c = Color.clear;
+                    if (b == null) c = track.Map.LooseA;
+                    else
+                    {
+                        b.Weigh(x, z, mix);
+                        for (int k = 0; k < mix.Length; k++) c += b.Sheets[k].LooseA * mix[k];
+                    }
+                    if (track.CityDistance(x, z) < 0f) c = new Color(0.36f, 0.37f, 0.40f);
+                    float light = Mathf.Clamp(1f + (i > 0 ? h - high[j * size + i - 1] : 0f) / step * 1.2f - (j > 0 ? h - high[(j - 1) * size + i] : 0f) / step * 0.8f, 0.55f, 1.35f) * 0.72f;
+                    c = h < track.WaterLevel(x, z) ? new Color(0.10f, 0.28f, 0.42f) : c * light;
+                    c.a = 1f;
+                    p[j * size + i] = c;
+                }
             Texture2D t = new Texture2D(size, size, TextureFormat.RGBA32, false);
             t.wrapMode = TextureWrapMode.Clamp;
             t.SetPixels32(p);

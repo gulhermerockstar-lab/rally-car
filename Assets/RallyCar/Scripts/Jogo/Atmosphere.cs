@@ -1,11 +1,13 @@
+using System.Collections;
 using UnityEngine;
+using UnityEngine.Networking;
 using UnityEngine.Rendering;
 
 namespace RallyCar
 {
     /// <summary>
-    /// Item 5: céu HDR de fim de tarde. Ajusta sol, luz ambiente, reflexo do céu e neblina com as cores
-    /// calculadas pelo mesmo modelo que gerou o panorama, para tudo combinar.
+    /// Hora do dia e céu. Cada hora é uma foto do céu de verdade (StreamingAssets/Ceus), baixada só quando é usada; o sol, a luz
+    /// ambiente, os reflexos e a neblina usam cores medidas na mesma foto (SkyModel.Looks), para tudo combinar.
     /// </summary>
     [ExecuteAlways]
     public class Atmosphere : MonoBehaviour
@@ -13,128 +15,247 @@ namespace RallyCar
         public Light Sun;
         public Material Sky;
         public Cubemap Reflection;
-        [Range(0f, 0.006f)] public float FogDensity = 0.00125f;
-        [ColorUsage(false, true)] public Color Fog = new Color(0.42f, 0.47f, 0.60f);
-        [ColorUsage(false, true)] public Color FogNearSun = new Color(1.05f, 0.68f, 0.42f);
 
-        static readonly int NevoaCor = Shader.PropertyToID("_NevoaCor");
-        static readonly int NevoaSolCor = Shader.PropertyToID("_NevoaSolCor");
-        static readonly int NevoaSolDir = Shader.PropertyToID("_NevoaSolDir");
+        static readonly int NevoaCor = Shader.PropertyToID("_NevoaCor"), NevoaSolCor = Shader.PropertyToID("_NevoaSolCor"), NevoaSolDir = Shader.PropertyToID("_NevoaSolDir"),
+                            ChaoBrilho = Shader.PropertyToID("_ChaoBrilho"), Noite = Shader.PropertyToID("_Noite"), CeuTinta = Shader.PropertyToID("_CeuTinta"),
+                            CeuMapa = Shader.PropertyToID("_CeuMapa"), CeuMapa2 = Shader.PropertyToID("_CeuMapa2"), CeuMistura = Shader.PropertyToID("_CeuMistura"), CeuPronto = Shader.PropertyToID("_CeuPronto"), CeuSol = Shader.PropertyToID("_CeuSol");
 
-        static readonly int ChaoBrilho = Shader.PropertyToID("_ChaoBrilho");
-
-        static readonly int Noite = Shader.PropertyToID("_Noite");
-
-        void OnEnable() { Apply(); }
-
-        /// <summary>Quanto é noite agora, de 0 a 1. Quem liga os faróis sozinho olha para cá.</summary>
+        /// <summary>Quanto é noite agora, de 0 a 1.</summary>
         public float Night { get; private set; }
-        /// <summary>Hora escolhida nas opções: 0 = o tempo passa, 1 = sempre dia, 2 = sempre noite.</summary>
+        /// <summary>Hora escolhida nas opções: 0 = a do mapa (no mundo aberto o tempo passa), 1 manhã, 2 dia, 3 entardecer, 4 noite.</summary>
         public int Clock;
+        /// <summary>Clima de agora, que escolhe entre o céu da hora e um fechado. Quem decide é Weather.</summary>
+        public Weather.Kind Kind;
+        /// <summary>Clarão de um raio, de 0 a 1.</summary>
+        public float Flash;
+        /// <summary>A direção do sol mudou: as sombras prontas do cenário precisam ser refeitas.</summary>
+        public event System.Action SunMoved;
 
         MapInfo map;
-        Biomes biomes;
-        float[] mix;
-        float level, next, shown = -1f;
-        Vector3 last;
+        readonly Texture2D[] photos = new Texture2D[6];
+        readonly bool[] asked = new bool[6];
+        int from = -1, to = -1, tintHour;
+        float mix = 1f, fade = 2.5f, next, white = 1f, dense = 0.00125f, level;
+        float[] share;
+        Color dust = Color.white;
+        SkyModel.Look now;
+        bool ready;
+
+        void OnEnable() { if (!Application.isPlaying) { Jump(3, 3); Push(); } }
+
+        void OnDestroy() { if (Application.isPlaying) foreach (Texture2D t in photos) if (t != null) Destroy(t); }
 
         /// <summary>Dia de 16 minutos. Vem do relógio mundial: quem está na mesma sala vê a mesma hora.</summary>
         const double Day = 960.0;
 
-        float Hour()
+        int Hour()
         {
-            if (Clock == 1) return 0f;
-            if (Clock == 2) return 1f;
+            if (Clock > 0) return Clock;
+            if (!map.Cycle) return map.Hour;
             float t = (float)((System.DateTime.UtcNow - new System.DateTime(2024, 1, 1)).TotalSeconds % Day / Day);
-            // 55% dia, anoitecer, 33% noite, amanhecer.
-            return Noise.SmoothStep(0.52f, 0.60f, t) * (1f - Noise.SmoothStep(0.92f, 1f, t));
+            return t < 0.14f ? 1 : t < 0.50f ? 2 : t < 0.66f ? 3 : t < 0.94f ? 4 : 1;
         }
 
-        /// <summary>Mundo aberto: a hora do dia e o clima da região onde está a câmera.</summary>
+        /// <summary>Céu da hora com o clima de agora.</summary>
+        int Wanted(int hour)
+        {
+            switch (Kind)
+            {
+                case Weather.Kind.Rain: case Weather.Kind.Storm: return 5;
+                case Weather.Kind.Cloudy: case Weather.Kind.Fog: case Weather.Kind.Snow: return 4;
+                default: return hour - 1;
+            }
+        }
+
+        /// <summary>Antes de construir o mapa: a sombra pronta usa a direção do sol da hora escolhida.</summary>
+        public void Prepare(MapInfo info, Weather.Kind kind)
+        {
+            map = info;
+            Kind = kind;
+            int hour = Hour();
+            Jump(Wanted(hour), hour);
+            SkyModel.SunDirection = now.Direction;
+        }
+
+        void Jump(int sky, int hour) { from = to = sky; tintHour = hour; mix = 1f; ready = true; now = SkyModel.Of(sky, hour); }
+
+        /// <summary>Usa as cores do mapa, já com o cenário pronto.</summary>
+        public void Apply(MapInfo info)
+        {
+            map = info;
+            white = info.Snow;
+            dense = info.FogDensity;
+            dust = Tint(info.Fog);
+            next = 0f;
+            Push();
+        }
+
+        /// <summary>A neblina tem a cor do céu, com um pouco da poeira do lugar.</summary>
+        static Color Tint(Color fog)
+        {
+            float l = Mathf.Max(0.02f, (fog.r + fog.g + fog.b) / 3f);
+            return Color.Lerp(Color.white, fog * (1f / l), 0.30f);
+        }
+
+        /// <summary>A cada quadro: troca de céu, raio e, no mundo aberto, a região onde está a câmera.</summary>
         public void Follow(Biomes regions, Vector3 eye, float cityLevel)
         {
-            if (map == null || !map.Cycle) return;
-            if (regions != biomes) { biomes = regions; mix = new float[regions.Sheets.Length]; shown = -1f; }
-            if (Time.unscaledTime < next && shown >= 0f) return;
-            next = Time.unscaledTime + 0.12f;
-            float night = Hour();
-            if (Mathf.Abs(night - shown) < 0.0004f && (eye - last).sqrMagnitude < 4f) return;
-            shown = night;
-            last = eye;
-            Night = night;
-            Color fog = Color.clear, near = Color.clear, light = Color.clear, dome = Color.clear;
-            float dense = 0f, white = 0f;
-            regions.Weigh(eye.x, eye.z, mix);
-            for (int k = 0; k < mix.Length; k++)
-            {
-                MapInfo s = regions.Sheets[k];
-                float w = mix[k];
-                fog += s.Fog * w; near += s.FogSun * w; light += s.SunTint * w; dome += s.SkyTint * w;
-                dense += s.FogDensity * w; white += s.Snow * w;
-            }
-            Fog = Color.Lerp(fog, new Color(0.030f, 0.042f, 0.085f), night);
-            FogNearSun = Color.Lerp(near, new Color(0.10f, 0.13f, 0.22f, 0.6f), night);
-            // De longe se vê mais do que nos circuitos: o mapa é bem maior.
-            FogDensity = Mathf.Lerp(dense * 0.72f, 0.00105f, night);
-            sun = Color.Lerp(light, new Color(0.070f, 0.125f, 0.27f, 0.75f), night);
-            sky = Color.Lerp(dome, new Color(0.062f, 0.085f, 0.185f, 1f), night);
-            stars = Noise.SmoothStep(0.35f, 1f, night);
-            bounce = Mathf.Lerp(0.45f, 1f, white);
+            if (map == null || !ready) return;
             level = cityLevel;
+            int hour = Hour(), want = Wanted(hour);
+            bool moving = mix < 1f || Flash > 0f;
+            if (mix >= 1f && (want != to || hour != tintHour))
+            {
+                Ask(want);
+                if (photos[want] != null || asked[want] && failed)
+                {
+                    from = to;
+                    to = want;
+                    last = now;
+                    tintHour = hour;
+                    mix = 0f;
+                    fade = Clock == 0 && map.Cycle ? 9f : 2.5f;
+                }
+            }
+            else Ask(to);
+            if (mix < 1f)
+            {
+                mix = Mathf.Min(1f, mix + Time.unscaledDeltaTime / fade);
+                float k = Noise.SmoothStep(0f, 1f, mix);
+                now = SkyModel.Mix(last, SkyModel.Of(to, tintHour), k);
+                if (mix >= 1f && Vector3.Angle(now.Direction, SkyModel.SunDirection) > 2f)
+                {
+                    SkyModel.SunDirection = now.Direction;
+                    if (SunMoved != null) SunMoved();
+                }
+            }
+            if (!moving && Time.unscaledTime < next) return;
+            next = Time.unscaledTime + 0.2f;
+            if (regions != null && map.Cycle)
+            {
+                if (share == null || share.Length != regions.Sheets.Length) share = new float[regions.Sheets.Length];
+                regions.Weigh(eye.x, eye.z, share);
+                Color fog = Color.clear;
+                white = dense = 0f;
+                for (int k = 0; k < share.Length; k++)
+                {
+                    MapInfo s = regions.Sheets[k];
+                    fog += s.Fog * share[k];
+                    dense += s.FogDensity * 0.72f * share[k]; // de longe se vê mais: o mapa é bem maior
+                    white += s.Snow * share[k];
+                }
+                dust = Tint(fog);
+            }
+            Push();
+        }
+
+        SkyModel.Look last;
+        bool failed;
+
+        /// <summary>Baixa a foto de um céu na primeira vez em que ela é precisa.</summary>
+        void Ask(int i)
+        {
+            if (asked[i] || !Application.isPlaying) return;
+            asked[i] = true;
+            StartCoroutine(Fetch(i));
+        }
+
+        IEnumerator Fetch(int i)
+        {
+            string file = Application.streamingAssetsPath + "/Ceus/" + SkyModel.Files[i] + ".jpg";
+            if (!file.Contains("://")) file = "file://" + file;
+            for (int tries = 0; tries < 3; tries++)
+            {
+                using (UnityWebRequest r = UnityWebRequestTexture.GetTexture(file, true))
+                {
+                    yield return r.SendWebRequest();
+                    if (r.result == UnityWebRequest.Result.Success)
+                    {
+                        Texture2D t = DownloadHandlerTexture.GetContent(r);
+                        t.wrapModeU = TextureWrapMode.Repeat;
+                        t.wrapModeV = TextureWrapMode.Clamp;
+                        photos[i] = t;
+                        Push();
+                        yield break;
+                    }
+                }
+                yield return new WaitForSecondsRealtime(1.5f);
+            }
+            failed = true; // sem a foto fica o céu desenhado por fórmula, com as luzes certas
+        }
+
+        /// <summary>Espera a foto do céu atual por alguns segundos, atrás da tela de carregamento.</summary>
+        public IEnumerator Wait()
+        {
+            Ask(to);
+            for (float t = 0f; t < 6f && photos[to] == null && !failed; t += Time.unscaledDeltaTime) yield return null;
+            // Só duas fotos ficam na memória.
+            for (int i = 0; i < photos.Length; i++)
+                if (i != to && i != from && photos[i] != null) { Destroy(photos[i]); photos[i] = null; asked[i] = false; }
+        }
+
+        int reflected = -1;
+
+        /// <summary>Entrega tudo para a cena e para os shaders.</summary>
+        void Push()
+        {
+            if (!ready) return;
+            SkyModel.Look l = now;
+            float bolt = Flash;
+            Night = l.Night;
+            float extra = Kind == Weather.Kind.Fog ? 5.5f : Kind == Weather.Kind.Storm ? 2.1f : Kind == Weather.Kind.Rain ? 1.8f : Kind == Weather.Kind.Snow ? 1.9f : Kind == Weather.Kind.Cloudy ? 1.15f : 1f;
+            thick = Application.isPlaying ? Mathf.Lerp(thick, extra, 1f - Mathf.Exp(-(mix < 1f ? 0.02f : 0.12f) * 5f)) : extra;
+            Color fog = l.Fog * dust + new Color(0.30f, 0.33f, 0.42f) * (bolt * 0.5f), near = l.Near * dust;
+            Shader.SetGlobalVector(NevoaCor, new Vector4(fog.r, fog.g, fog.b, dense * thick));
+            Shader.SetGlobalVector(NevoaSolCor, new Vector4(near.r, near.g, near.b, 1f));
+            Shader.SetGlobalVector(NevoaSolDir, l.Direction);
+            Shader.SetGlobalVector(CeuTinta, new Vector4(l.Sky.r + bolt * 1.6f, l.Sky.g + bolt * 1.7f, l.Sky.b + bolt * 2.1f, l.Stars));
             Shader.SetGlobalFloat(ChaoBrilho, white);
-            Shader.SetGlobalVector(Noite, new Vector4(Noise.SmoothStep(0.15f, 0.85f, night), level, 0f, 0f));
-            Apply();
-        }
-
-        /// <summary>Usa as cores do mapa.</summary>
-        public void Apply(MapInfo map)
-        {
-            this.map = map;
-            Night = map.Cycle ? 0f : map.Night;
-            shown = -1f;
-            Fog = map.Fog;
-            FogNearSun = map.FogSun;
-            FogDensity = map.FogDensity;
-            bounce = Mathf.Lerp(0.45f, 1f, map.Snow); // terra e grama devolvem menos luz que a neve
-            sun = map.SunTint;
-            sky = map.SkyTint;
-            stars = map.Stars;
-            Shader.SetGlobalFloat(ChaoBrilho, map.Snow);
-            Apply();
-        }
-
-        float bounce = 1f, stars;
-        Color sun = Color.white, sky = Color.white;
-        static readonly int CeuTinta = Shader.PropertyToID("_CeuTinta");
-
-        public void Apply()
-        {
-            Shader.SetGlobalVector(NevoaCor, new Vector4(Fog.r, Fog.g, Fog.b, FogDensity));
-            Shader.SetGlobalVector(NevoaSolCor, new Vector4(FogNearSun.r, FogNearSun.g, FogNearSun.b, 1f));
-            Shader.SetGlobalVector(NevoaSolDir, SkyModel.SunDirection);
-            Shader.SetGlobalVector(CeuTinta, new Vector4(sky.r, sky.g, sky.b, stars));
-
+            Shader.SetGlobalVector(Noite, new Vector4(Noise.SmoothStep(0.15f, 0.85f, l.Night), level, 0f, 0f));
+            if (Sky != null && Application.isPlaying)
+            {
+                Texture2D a = from >= 0 ? photos[from] : null, b = to >= 0 ? photos[to] : null;
+                if (b != null)
+                {
+                    Shader.SetGlobalTexture(CeuMapa, a != null ? a : b);
+                    Shader.SetGlobalTexture(CeuMapa2, b);
+                }
+                Shader.SetGlobalFloat(CeuPronto, b != null ? 1f : 0f);
+                float k = Noise.SmoothStep(0f, 1f, mix);
+                Shader.SetGlobalFloat(CeuSol, Mathf.Lerp(from < 4 ? 1f : 0f, to < 4 ? 1f : 0f, k));
+                Shader.SetGlobalFloat(CeuMistura, Noise.SmoothStep(0f, 1f, mix));
+                int cube = mix > 0.5f ? to : from;
+                if (cube != reflected && cube >= 0)
+                {
+                    Cubemap c = Resources.Load<Cubemap>("Reflexo " + SkyModel.Files[cube]);
+                    if (c != null) Reflection = c;
+                    reflected = cube;
+                }
+            }
             if (Sun != null)
             {
-                Sun.transform.rotation = Quaternion.LookRotation(-SkyModel.SunDirection);
+                Sun.transform.rotation = Quaternion.LookRotation(-l.Direction);
                 // Cor até 1 e o resto na intensidade.
-                Color light = SkyModel.SunColor * sun;
-                float power = Mathf.Max(light.r, Mathf.Max(light.g, light.b));
-                Sun.color = (light * (1f / power)).gamma;
-                Sun.intensity = SkyModel.SunIntensity * power;
+                float power = Mathf.Max(0.001f, Mathf.Max(l.Sun.r, Mathf.Max(l.Sun.g, l.Sun.b)));
+                Color light = l.Sun * (1f / power);
+                light.a = 1f;
+                Sun.color = light.gamma;
+                Sun.intensity = power;
                 RenderSettings.sun = Sun;
             }
+            Color lift = new Color(0.55f, 0.60f, 0.75f) * (bolt * 1.4f);
             RenderSettings.skybox = Sky;
             RenderSettings.fog = false; // a neblina é feita nos shaders do jogo
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = (SkyModel.Ambient(Vector3.up) * sky).gamma;
-            RenderSettings.ambientGroundColor = (SkyModel.Ambient(Vector3.down) * sky * bounce).gamma;
-            Vector3 side = new Vector3(SkyModel.SunDirection.x, 0f, SkyModel.SunDirection.z).normalized;
-            Color horizon = (SkyModel.Ambient(side) + SkyModel.Ambient(-side)) * 0.5f;
-            RenderSettings.ambientEquatorColor = (horizon * sky).gamma;
+            RenderSettings.ambientSkyColor = (l.Up + lift).gamma;
+            RenderSettings.ambientEquatorColor = (l.Side + lift * 0.7f).gamma;
+            // Neve devolve quase toda a luz; terra e grama, bem menos.
+            RenderSettings.ambientGroundColor = (l.Side * Mathf.Lerp(0.32f, 0.85f, white)).gamma;
             RenderSettings.defaultReflectionMode = DefaultReflectionMode.Custom;
             RenderSettings.customReflectionTexture = Reflection;
-            RenderSettings.reflectionIntensity = Mathf.Clamp((sky.r + sky.g + sky.b) / 3f, 0.1f, 1f);
+            RenderSettings.reflectionIntensity = Mathf.Clamp((l.Sky.r + l.Sky.g + l.Sky.b) / 3f, 0.05f, 1f);
         }
+
+        float thick = 1f;
     }
 }

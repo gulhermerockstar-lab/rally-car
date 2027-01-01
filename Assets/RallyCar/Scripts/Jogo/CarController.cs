@@ -62,8 +62,83 @@ namespace RallyCar
         public event Action<float, Vector3> Impact;
         /// <summary>Batida que amassa: ponto, para onde empurrou a lataria e a mudança de velocidade em m/s.</summary>
         public event Action<Vector3, Vector3, float> Crash;
-        /// <summary>Estado do carro, de 1 (inteiro) a 0: o motor de um carro batido perde até 15% da força.</summary>
+        /// <summary>Estado do carro, de 1 (inteiro) a 0: batido, o motor perde força e engasga; em 0, explode.</summary>
         public float Health { get; private set; } = 1f;
+
+        public enum Tyre { Fine, Burst, Lost }
+        /// <summary>Estado de cada roda: inteira, pneu estourado ou arrancada.</summary>
+        public readonly Tyre[] Tyres = new Tyre[4];
+        readonly float[] worn = new float[4];
+        /// <summary>Explodiu: sem motor até ser restaurado.</summary>
+        public bool Wrecked { get; private set; }
+        /// <summary>Carro de outro aparelho: as batidas daqui só amassam; o estrago vem de quem o dirige.</summary>
+        public bool Puppet;
+        /// <summary>Quanto as batidas estragam: os adversários aguentam mais.</summary>
+        public float Fragile = 1f;
+        /// <summary>Uma roda estourou ou caiu.</summary>
+        public event Action<int> WheelHurt;
+        public event Action Exploded;
+
+        /// <summary>Precisa de conserto: vale a pena mostrar o botão de restaurar.</summary>
+        public bool Broken
+        {
+            get { return Wrecked || Health < 0.3f || Tyres[0] != Tyre.Fine || Tyres[1] != Tyre.Fine || Tyres[2] != Tyre.Fine || Tyres[3] != Tyre.Fine; }
+        }
+
+        void SetTyre(int i, Tyre state)
+        {
+            if (Tyres[i] == state) return;
+            Tyres[i] = state;
+            grip[i] = -1;
+            // Sem ar o pneu achata; sem roda, o carro arrasta o cubo no chão.
+            if (Spec != null) Wheels[i].radius = Spec.WheelRadius * (state == Tyre.Fine ? 1f : state == Tyre.Burst ? 0.90f : 0.56f);
+            if (state != Tyre.Fine && WheelHurt != null) WheelHurt(i);
+        }
+
+        void Wear(int i, float amount)
+        {
+            if (Tyres[i] == Tyre.Lost || amount <= 0f) return;
+            worn[i] += amount;
+            if (worn[i] >= 1f) SetTyre(i, Tyre.Lost); else if (worn[i] >= 0.5f) SetTyre(i, Tyre.Burst);
+        }
+
+        public void Explode()
+        {
+            if (Wrecked) return;
+            Wrecked = true;
+            Health = 0f;
+            Body.linearVelocity = Body.linearVelocity * 0.65f + Vector3.up * 5.5f;
+            Body.angularVelocity += transform.right * UnityEngine.Random.Range(-2.4f, 2.4f) + transform.forward * UnityEngine.Random.Range(-2.4f, 2.4f) + Vector3.up * UnityEngine.Random.Range(-1.5f, 1.5f);
+            int first = UnityEngine.Random.Range(0, 4);
+            SetTyre(first, Tyre.Lost);
+            SetTyre((first + 1 + UnityEngine.Random.Range(0, 3)) % 4, Tyre.Lost);
+            if (Exploded != null) Exploded();
+        }
+
+        /// <summary>Empurrão de uma explosão perto.</summary>
+        public void Shove(Vector3 change)
+        {
+            Body.linearVelocity += change;
+            Hurt(Body.worldCenterOfMass - change.normalized * 1.2f, change.normalized, change.magnitude);
+        }
+
+        /// <summary>O estrago em um número só, para os outros aparelhos: dois bits por roda, explodiu e estado do motor.</summary>
+        public int Damage
+        {
+            get
+            {
+                int d = (Wrecked ? 256 : 0) + Mathf.RoundToInt(Health * 31f) * 512;
+                for (int i = 0; i < 4; i++) d += (int)Tyres[i] << (i * 2);
+                return d;
+            }
+            set
+            {
+                if (value < 0) return;
+                for (int i = 0; i < 4; i++) { Tyre t = (Tyre)Mathf.Min(2, value >> (i * 2) & 3); if (t > Tyres[i]) SetTyre(i, t); }
+                Health = Mathf.Min(Health, (value / 512) / 31f);
+                if ((value & 256) != 0 && !Wrecked) { Wrecked = true; if (Exploded != null) Exploded(); }
+            }
+        }
         /// <summary>Quanto a frente e a traseira encurtaram, em metros: a caixa de colisão acompanha a lataria.</summary>
         float crushFront, crushRear, crooked;
         readonly float[] bend = new float[4];
@@ -76,102 +151,6 @@ namespace RallyCar
 
         float frontBrake, rearBrake, handbrake;
 
-        // ------------------------------------------------------------ moto
-        /// <summary>Peça que carrega o desenho: na moto ela inclina na curva e empina; no carro fica parada.</summary>
-        public Transform Pose;
-        /// <summary>Quanto a frente da moto está no alto, em graus.</summary>
-        public float Lift { get; private set; }
-        /// <summary>Inclinação da moto na curva, em graus, positiva para a direita.</summary>
-        public float Lean { get; private set; }
-        float liftRate, dive, acceleration, lastForward, wobble;
-        Vector3 steerHead, steerAxis;
-
-        /// <summary>
-        /// Empinar: direcional puxado para baixo e acelerador. A frente sobe até o ponto de equilíbrio e fica balançando ali;
-        /// soltar qualquer um dos dois deixa cair.
-        /// </summary>
-        void Wheelie(float dt)
-        {
-            acceleration = Mathf.Lerp(acceleration, (ForwardSpeed - lastForward) / dt, 0.15f);
-            lastForward = ForwardSpeed;
-            float target = 0f;
-            bool mine = Input.Pull > 0.2f && EffectiveThrottle > 0.2f && Engaged && Drivetrain.Gear > 0 && ForwardSpeed > 1.5f;
-            if (Input.Lift > 0f) target = Input.Lift;
-            else if (GroundedWheels < 2) target = Lift;
-            else if (mine)
-            {
-                // Muito rápido, o vento segura a frente.
-                float top = Spec.Shape.Lift * Mathf.Lerp(1f, 0.45f, Mathf.InverseLerp(45f, 85f, ForwardSpeed));
-                wobble += dt;
-                target = top * Mathf.Lerp(0.6f, 1f, Input.Pull) * Mathf.Lerp(0.6f, 1f, EffectiveThrottle) + 2.2f * Mathf.Sin(wobble * 2.3f) + 1.2f * Mathf.Sin(wobble * 5.1f);
-            }
-            // Arrancada forte alivia a frente sozinha.
-            else if (EffectiveThrottle > 0.9f && Drivetrain.Gear > 0 && Drivetrain.Gear < 3 && ForwardSpeed > 2f) target = Mathf.Clamp((acceleration - 5f) * 1.6f, 0f, 8f);
-            bool rising = target > Lift;
-            liftRate = Mathf.MoveTowards(liftRate, Mathf.Clamp((target - Lift) * (rising ? 3.4f : 5f), -150f, 100f), dt * (rising ? 300f : 480f));
-            Lift += liftRate * dt;
-            if (Lift <= 0f) { Lift = 0f; liftRate = Mathf.Max(0f, liftRate); }
-            Drivetrain.Hold = Lift > 8f;
-            // Freada forte: a traseira alivia.
-            dive = Mathf.Lerp(dive, GroundedWheels > 1 && Lift < 1f ? Mathf.Clamp((-acceleration - 6f) * 0.9f, 0f, 9f) : 0f, 1f - Mathf.Exp(-dt * 7f));
-        }
-
-        /// <summary>A moto deixa um rastro só, no meio; com a frente no alto, só a roda de trás marca o chão.</summary>
-        void OneTrack()
-        {
-            Vector3 right = Body.rotation * Vector3.right;
-            for (int i = 0; i < 4; i++)
-            {
-                WheelState s = States[i];
-                s.Point += right * (i % 2 == 0 ? Spec.HalfTrack : -Spec.HalfTrack);
-                if (i < 2 && Lift > 5f) s.Grounded = false;
-                States[i] = s;
-            }
-        }
-
-        /// <summary>Posição das peças da moto: corpo inclinado, garfo virado e rodas girando.</summary>
-        void Posture(float dt)
-        {
-            BikeShape b = Spec.Shape;
-            float yaw = Vector3.Dot(Body.angularVelocity, Body.rotation * Vector3.up), most = b.Style == BikeShape.Kind.Sport || b.Style == BikeShape.Kind.Grand ? 58f : 47f;
-            float want = GroundedWheels < 2 ? Lean * 0.9f : Mathf.Clamp(Mathf.Atan2(ForwardSpeed * yaw, 9.81f) * Mathf.Rad2Deg, -most, most) * (1f - 0.5f * Mathf.Clamp01(Lift / 50f));
-            Lean = Mathf.Lerp(Lean, want, 1f - Mathf.Exp(-dt * 8f));
-            Quaternion roll = Quaternion.Euler(0f, 0f, -Lean), pitch = Quaternion.Euler(dive - Lift, 0f, 0f);
-            // Empina em volta do eixo de trás; na freada, em volta do da frente.
-            Vector3 about = Lift > dive ? new Vector3(0f, b.RearRadius, Spec.RearAxle) : new Vector3(0f, b.FrontRadius, Spec.FrontAxle);
-            // Deitada, a moto apoia no ombro do pneu, que é mais baixo que o meio.
-            float shoulder = b.RearTyre * 0.45f * (1f - Mathf.Cos(Lean * Mathf.Deg2Rad));
-            Pose.localPosition = roll * (about - pitch * about) + Vector3.up * shoulder;
-            Pose.localRotation = roll * pitch;
-
-            float turn = steer * Mathf.Lerp(0.38f, 0.22f, Mathf.Clamp01(Mathf.Abs(ForwardSpeed) / 12f)), ease = 1f - Mathf.Exp(-30f * dt);
-            Quaternion bars = Quaternion.AngleAxis(turn, steerAxis);
-            for (int i = 0; i < 4; i += 2)
-            {
-                WheelCollider w = Wheels[i];
-                float radius = i == 0 ? b.FrontRadius : b.RearRadius, drop = (travel[i] + travel[i + 1]) * 0.5f * w.suspensionDistance;
-                // No ar e empinando, o garfo estica só um pouco.
-                float y = Mathf.Clamp(w.transform.localPosition.y - drop - w.radius, -0.05f, 0.05f) + radius;
-                spin[i] = Mathf.Repeat(spin[i] + w.rpm * w.radius / radius * 6f * dt, 360f);
-                Vector3 p = new Vector3(0f, y, i == 0 ? Spec.FrontAxle : Spec.RearAxle);
-                spin[i + 1] = Mathf.Lerp(spin[i + 1], p.y, ease);
-                p.y = spin[i + 1];
-                if (i == 0) p = steerHead + bars * (p - steerHead);
-                WheelVisuals[i].localPosition = p;
-                WheelVisuals[i].localRotation = (i == 0 ? bars : Quaternion.identity) * Quaternion.Euler(spin[i], 0f, 0f);
-            }
-            WheelVisuals[1].localPosition = steerHead - bars * steerHead;
-            WheelVisuals[1].localRotation = bars;
-            // O piloto cai um pouco mais para dentro da curva do que a moto.
-            Quaternion sway = Riding ? Quaternion.Euler(0f, turn * 0.5f, -Lean * 0.14f) : Quaternion.identity;
-            Vector3 seat = new Vector3(0f, b.Peg.y + 0.2f, b.Hip.z);
-            WheelVisuals[3].localPosition = seat - sway * seat;
-            WheelVisuals[3].localRotation = sway;
-        }
-
-        /// <summary>Falso na garagem: a moto fica no cavalete, sem piloto.</summary>
-        public bool Riding = true;
-
         /// <summary>Aplica a ficha do carro ao Rigidbody, às rodas e ao motor.</summary>
         public void Configure(CarSpec spec, float raise)
         {
@@ -180,34 +159,18 @@ namespace RallyCar
             Body = GetComponent<Rigidbody>();
             Body.mass = spec.Mass;
             Body.centerOfMass = new Vector3(0f, spec.MassHeight, (spec.FrontAxle + spec.RearAxle) * 0.5f + 0.06f);
-            // A moto tem colisores finos: a inércia calculada deles seria nervosa demais.
             Body.ResetInertiaTensor();
-            if (spec.Bike)
-            {
-                Body.inertiaTensor = new Vector3(0.62f, 0.70f, 0.24f) * spec.Mass;
-                Body.inertiaTensorRotation = Quaternion.identity;
-            }
             Drivetrain.Configure(spec);
             float heavy = spec.Mass / 1250f * spec.Brakes;
             frontBrake = 2300f * heavy;
             rearBrake = 1500f * heavy;
             handbrake = 4200f * spec.Mass / 1250f;
             Shape(spec);
-            Lift = Lean = liftRate = dive = acceleration = lastForward = 0f;
-            if (Pose != null) { Pose.localPosition = Vector3.zero; Pose.localRotation = Quaternion.identity; }
-            if (spec.Bike)
-            {
-                BikeMeshes drawing = new BikeMeshes(spec, null, false);
-                steerHead = drawing.Head;
-                steerAxis = drawing.SteerAxis;
-                spin[1] = spec.Shape.FrontRadius;
-                spin[3] = spec.Shape.RearRadius;
-            }
             for (int i = 0; i < 4; i++)
             {
                 WheelCollider w = Wheels[i];
                 w.radius = spec.WheelRadius;
-                w.mass = spec.Bike ? 7f : 20f;
+                w.mass = 20f;
                 w.suspensionDistance = spec.Travel;
                 JointSpring s = w.suspensionSpring;
                 s.spring = spec.Spring;
@@ -227,6 +190,8 @@ namespace RallyCar
         public void Mend()
         {
             Health = 1f;
+            Wrecked = false;
+            for (int i = 0; i < 4; i++) { worn[i] = 0f; SetTyre(i, Tyre.Fine); }
             crushFront = crushRear = crooked = 0f;
             for (int i = 0; i < 4; i++) bend[i] = 0f;
             if (Spec != null) Shape(Spec);
@@ -244,38 +209,32 @@ namespace RallyCar
         void Hurt(Vector3 point, Vector3 into, float change)
         {
             if (change < 1.5f) return;
-            Health = Mathf.Max(0f, Health - (change - 1.5f) * 0.022f);
-            if (!Spec.Bike)
+            if (!Puppet) Health = Mathf.Max(0.04f, Health - (change - 1.5f) * 0.022f * Fragile);
+            Vector3 at = transform.InverseTransformPoint(point), way = transform.InverseTransformDirection(into);
+            float depth = Crumple.DepthOf(change) * 0.6f;
+            if (Mathf.Abs(way.z) > 0.6f)
             {
-                Vector3 at = transform.InverseTransformPoint(point), way = transform.InverseTransformDirection(into);
-                float depth = Crumple.DepthOf(change) * 0.6f;
-                if (Mathf.Abs(way.z) > 0.6f)
-                {
-                    if (way.z < 0f) crushFront = Mathf.Min(0.28f, crushFront + depth); else crushRear = Mathf.Min(0.28f, crushRear + depth);
-                    Shape(Spec);
-                }
-                // Batida forte perto de uma roda entorta a suspensão dela e puxa a direção.
-                int wheel = (at.z > (Spec.FrontAxle + Spec.RearAxle) * 0.5f ? 0 : 2) + (at.x > 0f ? 1 : 0);
-                float hard = Mathf.Max(0f, change - 5f);
-                bend[wheel] = Mathf.Clamp(bend[wheel] + hard * 0.9f, 0f, 11f);
-                if (wheel < 2) crooked = Mathf.Clamp(crooked + hard * 0.07f * (wheel == 0 ? -1f : 1f), -0.9f, 0.9f);
+                if (way.z < 0f) crushFront = Mathf.Min(0.28f, crushFront + depth); else crushRear = Mathf.Min(0.28f, crushRear + depth);
+                Shape(Spec);
             }
+            // Batida forte perto de uma roda entorta a suspensão dela e puxa a direção.
+            int wheel = (at.z > (Spec.FrontAxle + Spec.RearAxle) * 0.5f ? 0 : 2) + (at.x > 0f ? 1 : 0);
+            float hard = Mathf.Max(0f, change - 5f) * (Puppet ? 0f : Fragile);
+            // De frente, a roda do lado da batida leva quase tudo e a outra um pouco; de lado, só ela. Queda no chão estraga menos.
+            float share = Mathf.Abs(way.y) > 0.6f ? 0.03f : way.z < -0.6f ? 0.075f : way.z > 0.6f ? 0.05f : 0.085f;
+            Wear(wheel, hard * share);
+            if (Mathf.Abs(way.z) > 0.6f) Wear(wheel ^ 1, hard * share * 0.5f);
+            bend[wheel] = Mathf.Clamp(bend[wheel] + hard * 0.9f, 0f, 11f);
+            if (wheel < 2) crooked = Mathf.Clamp(crooked + hard * 0.07f * (wheel == 0 ? -1f : 1f), -0.9f, 0.9f);
             if (Crash != null) Crash(point, into, change);
+            // Só uma pancada de verdade acaba com o carro; raspar em cerca, não.
+            if (!Puppet && Health <= 0.04f && change > 6f) Explode();
         }
 
         void Shape(CarSpec spec)
         {
             if (LowerBox == null || CabinBox == null) return;
             // Acima do chão, para as rodas cuidarem do contato com a pista.
-            if (spec.Bike)
-            {
-                float middle = (spec.FrontAxle + spec.RearAxle) * 0.5f;
-                LowerBox.center = new Vector3(0f, 0.64f, middle);
-                LowerBox.size = new Vector3(0.46f, 0.48f, spec.FrontAxle - spec.RearAxle + 0.45f);
-                CabinBox.center = new Vector3(0f, 1.12f, middle - 0.1f);
-                CabinBox.size = new Vector3(0.42f, 0.55f, 0.7f);
-                return;
-            }
             float[] tail = spec.Keys[0], nose = spec.Keys[spec.Keys.Length - 1];
             float length = nose[0] - tail[0], low = 0.36f + spec.Lift, belt = spec.Cabin[6] + spec.Lift, roof = spec.Cabin[7] + spec.Lift;
             LowerBox.center = new Vector3(0f, (low + belt - 0.08f) * 0.5f, (nose[0] + tail[0] + crushRear - crushFront) * 0.5f);
@@ -324,7 +283,6 @@ namespace RallyCar
             foreach (WheelCollider w in Wheels) { w.motorTorque = 0f; w.brakeTorque = 3000f; }
             Drivetrain.Reset();
             steer = 0f;
-            Lift = Lean = liftRate = dive = acceleration = lastForward = 0f;
         }
 
         void FixedUpdate() { if (track != null) Simulate(Time.fixedDeltaTime); }
@@ -346,11 +304,9 @@ namespace RallyCar
 
             ReadWheels(velocity, forward, right);
             Pedals();
-            if (Spec.Bike) Wheelie(dt);
             Steer(dt);
             Drive(dt, forward);
             Stabilize(dt, up, velocity);
-            if (Spec.Bike) OneTrack();
         }
 
         /// <summary>Contato, escorregamento e superfície de cada roda.</summary>
@@ -394,13 +350,13 @@ namespace RallyCar
             bool rear = i >= 2;
             // O freio de mão solta a lateral das rodas de trás: é o que inicia o drift.
             int hand = rear ? Mathf.RoundToInt(Input.Handbrake * 4f) : 0;
-            int key = (int)surface * 8 + hand;
+            int key = (int)surface * 8 + hand + (int)Tyres[i] * 1000 + Mathf.RoundToInt(TrackLayout.Rain * 8f) * 10000;
             if (grip[i] == key) return;
             grip[i] = key;
             float g = TrackLayout.Grip(surface);
             // Pneus de terra perdem menos no piso ruim.
             if (TrackLayout.Soft(surface) || surface == Surface.Grass) g = Mathf.Lerp(g, 0.95f, Spec.OffRoad * 0.6f);
-            g *= Spec.Grip;
+            g *= Spec.Grip * (Tyres[i] == Tyre.Fine ? 1f : Tyres[i] == Tyre.Burst ? 0.62f : 0.42f);
             WheelFrictionCurve f = Wheels[i].forwardFriction, s = Wheels[i].sidewaysFriction;
             f.stiffness = g * 1.05f;
             s.stiffness = g * (rear ? 1.0f - 0.10f * hand : 0.98f);
@@ -412,8 +368,6 @@ namespace RallyCar
         void Pedals()
         {
             float throttle = Input.Throttle, brake = Input.Brake;
-            // Na moto, para baixo com o acelerador aberto é grau, e não freio.
-            if (Spec.Bike && Input.Pull > 0.2f && throttle > 0.2f) brake = 0f;
             if (Drivetrain.Mode == GearboxMode.Automatic && Engaged)
             {
                 if (Drivetrain.Gear > 0 && brake > 0.1f && throttle < 0.05f && ForwardSpeed < 0.6f) Drivetrain.SetGear(-1);
@@ -427,7 +381,7 @@ namespace RallyCar
         void Steer(float dt)
         {
             float t = Mathf.Clamp01(Mathf.Abs(ForwardSpeed) / 42f);
-            float limit = Mathf.Lerp(Spec.SteerSlow, Spec.SteerFast, Mathf.Sqrt(t)) * (1f - 0.5f * Mathf.Clamp01(Lift / 60f));
+            float limit = Mathf.Lerp(Spec.SteerSlow, Spec.SteerFast, Mathf.Sqrt(t));
             float target = Input.Steer * limit;
             // Contraesterço automático: as rodas da frente seguem parte do deslizamento.
             if (ForwardSpeed > 4f) target += Mathf.Clamp(SlipAngle, -38f, 38f) * CounterSteer * (1f - 0.55f * Mathf.Abs(Input.Steer) * (Input.Steer * SlipAngle < 0f ? 1f : 0f));
@@ -440,18 +394,22 @@ namespace RallyCar
         void Drive(float dt, Vector3 forward)
         {
             float average = 0f;
-            for (int i = 0; i < 4; i++) average += Wheels[i].rpm * 0.25f;
+            int whole = 0;
+            for (int i = 0; i < 4; i++) if (Tyres[i] != Tyre.Lost) { average += Wheels[i].rpm; whole++; }
+            average /= Mathf.Max(1, whole);
             float throttle = Engaged ? EffectiveThrottle : 0f;
             float omega = average * RpmToRad;
-            float total = Drivetrain.Step(dt, throttle, omega, ForwardSpeed, Wheels[0].radius) * Power;
-            // A moto é leve: a eletrônica entrega só o que os pneus seguram.
-            if (Spec.Bike) total = Mathf.Min(total, Spec.Mass * 9.81f * Spec.WheelRadius * Spec.Grip * 1.15f);
+            float total = Drivetrain.Step(dt, throttle, omega, ForwardSpeed, Spec.WheelRadius) * Power;
+            // Motor batido: primeiro fraco, depois engasgando.
+            total *= Health > 0.5f ? 0.85f + 0.15f * Health : Mathf.Lerp(0.35f, 0.925f, Health * 2f);
+            if (Wrecked || Health < 0.3f && Noise.Hash((int)(Time.time * 8f), 3) > 0.72f) total = 0f;
             if (!Engaged) { total = 0f; RevInNeutral(dt); }
 
             float hand = Mathf.Clamp01(Input.Handbrake);
             for (int i = 0; i < 4; i++)
             {
                 WheelCollider w = Wheels[i];
+                if (Tyres[i] == Tyre.Lost) { w.motorTorque = 0f; w.brakeTorque = Spec.Mass * 0.9f; continue; }
                 bool rear = i >= 2;
                 float rolling = w.rpm * RpmToRad * w.radius;
                 float slip = (rolling - ForwardSpeed) / Mathf.Max(Mathf.Abs(ForwardSpeed), 4f);
@@ -463,7 +421,7 @@ namespace RallyCar
                 float torque = total * share;
                 float excess = Mathf.Abs(slip) - 0.28f;
                 if (excess > 0f && slip * torque > 0f) torque *= 1f - TractionControl * Mathf.Clamp01(excess * 2.2f);
-                w.motorTorque = torque * (0.85f + 0.15f * Health);
+                w.motorTorque = torque;
 
                 // Freio com ABS simples.
                 float brake = EffectiveBrake * (rear ? rearBrake : frontBrake);
@@ -472,6 +430,8 @@ namespace RallyCar
                 if (!Engaged) brake = 4500f;
                 // Parado e sem comando: segura o carro em ladeira.
                 else if (throttle < 0.02f && EffectiveBrake < 0.02f && Mathf.Abs(ForwardSpeed) < 0.5f) brake += 400f;
+                // Pneu murcho rola pesado e puxa o carro para o lado dele.
+                if (Tyres[i] == Tyre.Burst) brake += Spec.Mass * 0.22f;
                 w.brakeTorque = brake;
             }
         }
@@ -482,7 +442,7 @@ namespace RallyCar
         /// <summary>Giro em falso antes da largada, de 0 a 1.</summary>
         public float IdleRevs { get; private set; }
         /// <summary>RPM mostrado no painel e usado no som.</summary>
-        public float DisplayRpm { get { return Engaged ? Drivetrain.Rpm : Drivetrain.IdleRpm + IdleRevs * (Drivetrain.RedlineRpm - Drivetrain.IdleRpm) * 0.84f; } }
+        public float DisplayRpm { get { return Wrecked ? 0f : Engaged ? Drivetrain.Rpm : Drivetrain.IdleRpm + IdleRevs * (Drivetrain.RedlineRpm - Drivetrain.IdleRpm) * 0.84f; } }
 
         void Stabilize(float dt, Vector3 up, Vector3 velocity)
         {
@@ -549,7 +509,6 @@ namespace RallyCar
 
         void Update()
         {
-            if (Spec != null && Spec.Bike && Pose != null) { Posture(Time.deltaTime); return; }
             // As rodas visuais acompanham a carroceria interpolada, sem tremer entre passos da física.
             for (int i = 0; i < WheelVisuals.Length; i++)
             {
@@ -560,7 +519,11 @@ namespace RallyCar
                 Vector3 old = WheelVisuals[i].localPosition;
                 p.y = Mathf.Lerp(old.y, p.y - travel[i] * w.suspensionDistance, 1f - Mathf.Exp(-30f * Time.deltaTime));
                 WheelVisuals[i].localPosition = p;
-                WheelVisuals[i].localRotation = Quaternion.Euler(0f, w.steerAngle + bend[i] * (i % 2 == 0 ? -0.4f : 0.4f), bend[i] * (i % 2 == 0 ? 1f : -1f)) * Quaternion.Euler(spin[i], 0f, 0f);
+                bool flat = Tyres[i] == Tyre.Burst;
+                float lean = bend[i] + (flat ? 4f * Mathf.Sin(spin[i] * Mathf.Deg2Rad) : 0f);
+                WheelVisuals[i].localRotation = Quaternion.Euler(0f, w.steerAngle + lean * (i % 2 == 0 ? -0.4f : 0.4f), lean * (i % 2 == 0 ? 1f : -1f)) * Quaternion.Euler(spin[i], 0f, 0f);
+                // Murcho: mais baixo e mais largo, bambeando a cada volta.
+                WheelVisuals[i].localScale = flat ? new Vector3(1.14f, 0.92f, 0.92f) : Vector3.one;
             }
             if (SteeringWheel != null) SteeringWheel.localRotation = Quaternion.Euler(18f, 0f, 0f) * Quaternion.Euler(0f, 0f, -steer * 5f);
         }

@@ -24,7 +24,7 @@ namespace RallyCar
         {
             public bool Present, Away, Fresh, Bot;
             public string Name;
-            public int Car, Slot, Sequence;
+            public int Car, Slot, Sequence, Damage = 16384;
             public CarLook Look;
             public Vector3 Position, Velocity, Spin;
             public Quaternion Rotation;
@@ -90,13 +90,13 @@ namespace RallyCar
         public void SendNames()
         {
             System.Text.StringBuilder s = new System.Text.StringBuilder("nomes");
-            foreach (CarSpec c in CarSpec.All) s.Append(';').Append(c.Key).Append('=').Append(c.Name).Append(c.Bike ? " (MOTO)" : "");
+            foreach (CarSpec c in CarSpec.All) s.Append(';').Append(c.Key).Append('=').Append(c.Name);
             WebBridge.NetEvent(s.ToString());
         }
 
         string PlayerLine() { return CarSpec.All[Profile.Car].Key + ";" + Profile.Look(Profile.Car).Save(); }
 
-        /// <summary>Primeira linha: gamertag;admin;revisão. O resto é o progresso guardado na conta.</summary>
+        /// <summary>Primeira linha: gamertag;admin;revisão;poder. O resto é o progresso guardado na conta.</summary>
         [Preserve]
         public void AccountIn(string data)
         {
@@ -106,6 +106,7 @@ namespace RallyCar
             if (head.Length < 3 || !int.TryParse(head[2], out revision)) return;
             Tag = head[0];
             Profile.Infinite = head[1] == "1";
+            Profile.Power = head.Length > 3 && head[3] == "1";
             if (Profile.EnterAccount(Tag, revision, cut < 0 ? "" : data.Substring(cut + 1))) { wantSave = true; saveAt = 0f; }
             Refresh();
         }
@@ -115,7 +116,7 @@ namespace RallyCar
         {
             if (Tag.Length == 0 && !Profile.HasAccount) return; // sem internet na abertura, a conta fica só no aparelho
             Tag = "";
-            Profile.Infinite = false;
+            Profile.Infinite = Profile.Power = false;
             wantSave = false;
             Profile.LeaveAccount();
             Refresh();
@@ -226,6 +227,23 @@ namespace RallyCar
             race.RemoteFinished();
         }
 
+        /// <summary>Um jogador com poder mandou explodir o carro deste lugar. Cada aparelho cuida dos carros que dirige.</summary>
+        [Preserve]
+        public void OnlineBoom(string slot)
+        {
+            int s, i;
+            if (!Active || !int.TryParse(slot, out s)) return;
+            i = s == Slot ? 0 : Find(slot);
+            if (i == 0 || i > 0 && !Steered(i)) race.Doom(i);
+        }
+
+        /// <summary>Pede aos outros aparelhos que explodam o carro; o do computador dirigido aqui explode na hora.</summary>
+        public void AskBoom(int i)
+        {
+            WebBridge.NetEvent("explodir;" + cars[i].Slot);
+            if (!Steered(i)) race.Doom(i);
+        }
+
         /// <summary>A sala fechou ou o jogador foi retirado.</summary>
         [Preserve]
         public void OnlineEnd()
@@ -334,12 +352,12 @@ namespace RallyCar
             text.Append(number); Put(p.x, 100f); Put(p.y, 100f); Put(p.z, 100f);
             Put(q.x, 10000f); Put(q.y, 10000f); Put(q.z, 10000f); Put(q.w, 10000f);
             Put(v.x, 100f); Put(v.y, 100f); Put(v.z, 100f); Put(w.x, 100f); Put(w.y, 100f); Put(w.z, 100f);
-            Put(c.Input.Steer, 100f); Put(c.Input.Throttle, 100f); Put(c.Lift > 1f ? 0f : c.Input.Brake, 100f); Put(c.Lift > 1f ? 2f + c.Lift * 0.01f : c.Input.Handbrake, 100f); Put(total, 10f);
+            Put(c.Input.Steer, 100f); Put(c.Input.Throttle, 100f); Put(c.Input.Brake, 100f); Put(c.Input.Handbrake, 100f); Put(total, 10f); Put(c.Damage, 1f);
         }
 
         void Put(float value, float scale) { text.Append(',').Append(Mathf.RoundToInt(value * scale)); }
 
-        readonly float[] read = new float[19];
+        readonly float[] read = new float[20];
 
         /// <summary>Estado que chegou: lugar:números, e os carros do computador depois de cada "|". Pacote atrasado, incompleto ou absurdo é ignorado.</summary>
         [Preserve]
@@ -382,8 +400,9 @@ namespace RallyCar
             r.Velocity = v;
             r.Rotation = new Quaternion(q.x / size, q.y / size, q.z / size, q.w / size);
             r.Spin = Vector3.ClampMagnitude(new Vector3(read[11], read[12], read[13]) * 0.01f, 12f);
-            r.Input = new DriveInput { Steer = Mathf.Clamp(read[14] * 0.01f, -1f, 1f), Throttle = Mathf.Clamp01(read[15] * 0.01f), Brake = Mathf.Clamp01(read[16] * 0.01f), Handbrake = read[17] >= 200f ? 0f : Mathf.Clamp01(read[17] * 0.01f), Lift = Mathf.Clamp(read[17] - 200f, 0f, 70f) };
+            r.Input = new DriveInput { Steer = Mathf.Clamp(read[14] * 0.01f, -1f, 1f), Throttle = Mathf.Clamp01(read[15] * 0.01f), Brake = Mathf.Clamp01(read[16] * 0.01f), Handbrake = Mathf.Clamp01(read[17] * 0.01f) };
             r.Total = read[18] * 0.1f;
+            r.Damage = Mathf.RoundToInt(Mathf.Clamp(read[19], 0f, 16383f));
             r.Heard = Time.unscaledTime;
             r.Fresh = true;
             return true;
@@ -423,6 +442,9 @@ namespace RallyCar
             if (r.Sequence < 0) { c.Input = new DriveInput { Throttle = 0.3f }; return; }
             c.Input = silence > 1.5f ? new DriveInput { Brake = 1f } : r.Input;
             if (silence > 1.5f) return;
+            // Estrago do carro: quem conta é o aparelho de quem dirige. Voltou inteiro? Conserta aqui também.
+            if (c.Broken && (r.Damage & 511) == 0 && r.Damage / 512 > 24 || r.Damage / 512 / 31f > c.Health + 0.2f) race.Repaired(i);
+            c.Damage = r.Damage;
             float age = Mathf.Min(silence + 0.05f, 0.4f); // mais o tempo médio de viagem do pacote
             Vector3 goal = r.Position + r.Velocity * age, error = goal - c.Body.position;
             if (r.Fresh && error.sqrMagnitude > 64f)

@@ -54,12 +54,12 @@ namespace RallyCar.EditorTools
                 Texture2D cardsAtlas = AssetFactory.Texture("ArvoresAoLonge", TreeCards.Width, TreeCards.Height, TreeCards.Atlas(branchPixels, 512, leafPixels, 512), true, true);
                 Texture2D puff = AssetFactory.Texture("Nuvem", 128, 128, TextureFactory.Puff(128), true, true);
                 Texture2D flake = AssetFactory.Texture("Floco", 32, 32, TextureFactory.Flake(32), true, true);
-                Step("Céu de fim de tarde", 0.45f);
+                Step("Céus", 0.45f);
                 Texture2D sky = AssetFactory.Sky();
-                Cubemap reflection = AssetFactory.Reflection();
+                Cubemap reflection = AssetFactory.Reflections();
 
                 Step("Materiais", 0.65f);
-                Material skyMaterial = AssetFactory.Material("Ceu", "Ceu", delegate (Material m) { m.SetTexture("_CeuMapa", sky); });
+                Material skyMaterial = AssetFactory.Material("Ceu", "Ceu", delegate (Material m) { m.SetTexture("_CeuReserva", sky); });
                 Material snowMaterial = AssetFactory.Material("Neve", "Neve", delegate (Material m)
                 {
                     m.SetTexture("_NeveMapa", snow);
@@ -98,7 +98,6 @@ namespace RallyCar.EditorTools
                 Material flakes = AssetFactory.Material("Flocos", "Particula", delegate (Material m) { m.SetTexture("_BaseMap", flake); m.SetFloat("_Suave", 0.1f); });
                 Material track = AssetFactory.Material("Rastro", "Rastro", delegate (Material m) { m.SetTexture("_RastroMapa", tread); });
                 Material contact = AssetFactory.Material("SombraDeContato", "SombraContato", delegate { });
-                Material cone = AssetFactory.Material("Facho", "Feixe", delegate (Material m) { m.SetTexture("_NeveMapa", snow); m.SetFloat("_Forca", 0.55f); });
                 Material fire = AssetFactory.Material("Fogo", "Fogo", delegate (Material m) { m.SetTexture("_BaseMap", puff); });
                 Material line = AssetFactory.Material("Tracado", "Tracado", delegate { });
                 Material paint = AssetFactory.Material("Carro", "Carro", delegate (Material m) { m.SetTexture("_NeveMapa", snow); });
@@ -112,7 +111,7 @@ namespace RallyCar.EditorTools
                 slippery.bounciness = 0.08f;
                 slippery.frictionCombine = PhysicsMaterialCombine.Minimum;
                 slippery = AssetFactory.Save(slippery, AssetFactory.Folder + "/Escorregadio.asset");
-                CarController car = CarPrefab(paint, inside, contact, cone, particle, track, fire, slippery);
+                CarController car = CarPrefab(paint, inside, contact, particle, track, fire, slippery);
 
                 Step("Cena", 0.88f);
                 Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
@@ -231,7 +230,7 @@ namespace RallyCar.EditorTools
         /// Esqueleto que serve para todos os carros: física, luzes e peças vazias. As malhas são geradas no jogo
         /// (CarModels), então os 8 carros não ocupam espaço no download.
         /// </summary>
-        static CarController CarPrefab(Material paint, Material inside, Material contact, Material cone, Material particle, Material track, Material fire, PhysicsMaterial slippery)
+        static CarController CarPrefab(Material paint, Material inside, Material contact, Material particle, Material track, Material fire, PhysicsMaterial slippery)
         {
             GameObject root = new GameObject("CarroRally");
             try
@@ -284,31 +283,18 @@ namespace RallyCar.EditorTools
                 MeshFilter shadow = Part("Sombra de contato", root.transform, AssetFactory.Mesh("Quadrado", AssetFactory.GroundQuad()), contact, false);
                 shadow.GetComponent<Renderer>().receiveShadows = false;
 
-                // Dois fachos, um por farol, levemente inclinados para o chão.
-                GameObject cones = new GameObject("Fachos");
-                cones.transform.SetParent(root.transform, false);
-                Mesh coneMesh = AssetFactory.Mesh("Cone", AssetFactory.Cone(0.09f, 1.5f, 9f, 20, 8));
-                for (int side = -1; side <= 1; side += 2)
-                {
-                    Transform c = Part("Facho", cones.transform, coneMesh, cone, false).transform;
-                    c.localRotation = Quaternion.Euler(3.5f, side * 2f, 0f);
-                }
-
-                GameObject lamp = new GameObject("Farol");
-                lamp.transform.SetParent(root.transform, false);
-                lamp.transform.localRotation = Quaternion.Euler(6f, 0f, 0f);
-                Light light = lamp.AddComponent<Light>();
-                light.type = LightType.Spot;
-                light.range = 38f;
-                light.spotAngle = 62f;
-                light.innerSpotAngle = 24f;
-                light.intensity = 55f;
+                GameObject flash = new GameObject("Clarão");
+                flash.transform.SetParent(root.transform, false);
+                Light light = flash.AddComponent<Light>();
+                light.type = LightType.Point;
+                light.range = 30f;
+                light.color = new Color(1f, 0.62f, 0.28f);
                 light.shadows = LightShadows.None;
+                flash.SetActive(false);
 
                 effects.Interior = interior;
                 effects.ContactShadow = shadow.transform;
-                effects.LightCones = cones;
-                effects.HeadLight = light;
+                effects.Flash = light;
                 effects.SnowParticle = particle;
                 effects.TrackMaterial = track;
                 effects.FireMaterial = fire;

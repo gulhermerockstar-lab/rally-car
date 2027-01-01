@@ -85,7 +85,7 @@ namespace RallyCar.EditorTools
         /// </summary>
         public static Texture2D Sky()
         {
-            const int w = 1024, h = 512;
+            const int w = 512, h = 128;
             string path = Folder + "/Ceu.png";
             AssetDatabase.DeleteAsset(Folder + "/Ceu.exr"); // versão anterior
             Color[] sky = SkyModel.Panorama(w, h);
@@ -102,7 +102,7 @@ namespace RallyCar.EditorTools
             importer.mipmapEnabled = false;
             importer.wrapModeU = TextureWrapMode.Repeat;
             importer.wrapModeV = TextureWrapMode.Clamp;
-            importer.maxTextureSize = 1024;
+            importer.maxTextureSize = 512;
             importer.textureCompression = TextureImporterCompression.CompressedHQ;
             TextureImporterPlatformSettings web = importer.GetPlatformTextureSettings("WebGL");
             web.overridden = true;
@@ -115,20 +115,49 @@ namespace RallyCar.EditorTools
 
         static float Encode(float c) { c = Mathf.Max(0f, c); return Mathf.Sqrt(c / (1f + c)); }
 
-        /// <summary>Cubo de reflexo do céu, cada mip mais desfocado: o gelo reflete nítido e a borracha não.</summary>
-        public static Cubemap Reflection()
+        /// <summary>Cubos de reflexo, um por foto de céu, cada mip mais desfocado: o gelo reflete nítido e a borracha não. Devolve o do entardecer.</summary>
+        public static Cubemap Reflections()
         {
-            const int size = 128;
-            Cubemap c = new Cubemap(size, TextureFormat.RGBAHalf, true);
-            c.filterMode = FilterMode.Trilinear;
-            for (int mip = 0; mip < 8; mip++)
+            EnsureFolder(Folder + "/Resources");
+            Cubemap shown = null;
+            for (int i = 0; i < SkyModel.Files.Length; i++)
             {
-                // Mesma relação entre rugosidade e mip usada pelo URP.
-                float lod = Mathf.Min(1f, mip / 6f), rough = Mathf.Clamp01((1.7f - Mathf.Sqrt(Mathf.Max(0f, 2.89f - 2.8f * lod))) / 1.4f);
-                for (int face = 0; face < 6; face++) c.SetPixels(SkyModel.CubeFace(face, Mathf.Max(1, size >> mip), rough), (CubemapFace)face, mip);
+                Texture2D photo = new Texture2D(2, 2, TextureFormat.RGBA32, false, true);
+                photo.LoadImage(File.ReadAllBytes("Assets/StreamingAssets/Ceus/" + SkyModel.Files[i] + ".jpg"));
+                Color32[] p = photo.GetPixels32();
+                int w = photo.width, h = photo.height;
+                UnityEngine.Object.DestroyImmediate(photo);
+                float[] back = new float[256];
+                for (int k = 0; k < 256; k++) { float e = Mathf.GammaToLinearSpace(k / 255f); e *= e; back[k] = e / Mathf.Max(1f - e, 0.02f); }
+                Color floor = SkyModel.Of(i, 2).Side * 0.6f;
+                // Média de 4 x 4 pontos da foto, para a face nítida não cintilar.
+                Func<Vector3, Color> sky = delegate (Vector3 d)
+                {
+                    int x = (int)((Mathf.Atan2(d.x, d.z) * 0.15915494f + 0.5f) * w), y = (int)(Mathf.Asin(Mathf.Clamp01(d.y)) * 0.63661977f * (h - 1));
+                    Color c = new Color(0f, 0f, 0f, 0f);
+                    for (int a = 0; a < 4; a++)
+                        for (int b = 0; b < 4; b++)
+                        {
+                            Color32 q = p[Mathf.Clamp(y + (b - 2) * 4, 0, h - 1) * w + (x + (a - 2) * 4 + w) % w];
+                            c += new Color(back[q.r], back[q.g], back[q.b], 1f);
+                        }
+                    c *= 1f / 16f;
+                    return d.y < 0f ? Color.Lerp(c, floor, Mathf.Clamp01(-d.y * 8f)) : c;
+                };
+                const int size = 128;
+                Cubemap cube = new Cubemap(size, TextureFormat.RGBAHalf, true);
+                cube.filterMode = FilterMode.Trilinear;
+                for (int mip = 0; mip < 8; mip++)
+                {
+                    // Mesma relação entre rugosidade e mip usada pelo URP.
+                    float lod = Mathf.Min(1f, mip / 6f), rough = Mathf.Clamp01((1.7f - Mathf.Sqrt(Mathf.Max(0f, 2.89f - 2.8f * lod))) / 1.4f);
+                    for (int face = 0; face < 6; face++) cube.SetPixels(SkyModel.CubeFace(face, Mathf.Max(1, size >> mip), rough, sky), (CubemapFace)face, mip);
+                }
+                cube.Apply(false, false);
+                cube = Save(cube, Folder + "/Resources/Reflexo " + SkyModel.Files[i] + ".asset");
+                if (i == 2) shown = cube;
             }
-            c.Apply(false, false);
-            return Save(c, Folder + "/ReflexoDoCeu.asset");
+            return shown;
         }
 
         // ------------------------------------------------------------ materiais
@@ -145,30 +174,6 @@ namespace RallyCar.EditorTools
             Mesh m = data.ToMesh(name);
             MeshUtility.Optimize(m);
             return Save(m, Folder + "/" + name + ".asset");
-        }
-
-        /// <summary>Cone do facho do farol: aponta para +Z, UV.y = 0 na lâmpada e 1 na ponta.</summary>
-        public static MeshBuilder Cone(float near, float far, float length, int sides, int rings)
-        {
-            MeshBuilder b = new MeshBuilder();
-            float slope = (far - near) / length;
-            for (int r = 0; r <= rings; r++)
-            {
-                float t = (float)r / rings, radius = Mathf.Lerp(near, far, t);
-                for (int s = 0; s <= sides; s++)
-                {
-                    float a = 2f * Mathf.PI * s / sides, x = Mathf.Cos(a), y = Mathf.Sin(a);
-                    b.Vertex(new Vector3(x * radius, y * radius * 0.6f, t * length), new Vector3(x, y, -slope).normalized, new Vector2((float)s / sides, t), Color.white);
-                }
-            }
-            int n = sides + 1;
-            for (int r = 0; r < rings; r++)
-                for (int s = 0; s < sides; s++)
-                {
-                    int v = r * n + s;
-                    b.Triangles.AddRange(new[] { v, v + n, v + 1, v + 1, v + n, v + n + 1 });
-                }
-            return b;
         }
 
         /// <summary>Quadrado de 1 x 1 deitado no chão, para a sombra de contato.</summary>

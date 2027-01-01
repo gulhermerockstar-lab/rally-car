@@ -78,6 +78,18 @@ namespace RallyCar
             return true;
         }
 
+        /// <summary>Distância do último checkpoint que este carro passou.</summary>
+        public float LastGate { get { return NextCheckpoint > 0 ? track.Checkpoints[NextCheckpoint - 1] : Lap > 0 ? 0f : GridOffset; } }
+
+        /// <summary>Perde o último checkpoint e volta para o penúltimo, que terá de passar outra vez. Devolve a distância dele.</summary>
+        public float Rewind()
+        {
+            if (Finished) return LastGate;
+            if (NextCheckpoint > 0) NextCheckpoint--;
+            else if (Lap > 0) { Lap--; NextCheckpoint = track.Checkpoints.Length - 1; }
+            return LastGate;
+        }
+
         /// <summary>Onde recolocar o carro: no ponto da estrada mais perto, sem pular o próximo checkpoint.</summary>
         public float RespawnDistance()
         {

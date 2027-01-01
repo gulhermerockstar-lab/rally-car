@@ -197,7 +197,7 @@ namespace RallyCar
                 foreach (RallyCar.Props.Item item in t.Items) if (Breakable.For(item) == null) RallyCar.Props.Solids(item, solids);
                 if (props == null) continue;
                 Piece p = Fixed("Enfeites", props, City, false);
-                p.Range = map.Explore ? 1100f : map.Night > 0f ? 900f : map.Sea ? 620f : 430f;
+                p.Range = map.Explore ? 1100f : map.Neon ? 900f : map.Sea ? 620f : 430f;
                 p.Renderer.shadowCastingMode = ShadowCastingMode.On;
                 if (t.X == Tiles.Columns - 1) yield return Report(progress, 0.62f);
             }
@@ -332,25 +332,53 @@ namespace RallyCar
             return m;
         }
 
+        Texture2D shade;
+        Coroutine shading;
+
+        /// <summary>O sol mudou de lugar: refaz a sombra do cenário aos poucos, sem travar.</summary>
+        public void MoveSun()
+        {
+            if (Tiles == null || shade == null) return;
+            if (shading != null) StopCoroutine(shading);
+            shading = StartCoroutine(Shading(Tiles, shade));
+        }
+
+        IEnumerator Shading(WorldTiles tiles, Texture2D into)
+        {
+            byte[] map = new byte[tiles.Shade.Length];
+            IEnumerator<bool> work = tiles.BakeSun(SkyModel.SunDirection, map);
+            while (true)
+            {
+                float stop = Time.realtimeSinceStartup + 0.004f;
+                bool more = true;
+                while (more && Time.realtimeSinceStartup < stop) more = work.MoveNext();
+                if (into == null || tiles != Tiles) yield break; // trocou de mapa no meio
+                if (!more) break;
+                yield return null;
+            }
+            into.LoadRawTextureData(map);
+            into.Apply(false, false);
+            shading = null;
+        }
+
         /// <summary>Sombra do cenário fixo, calculada no carregamento: um byte por ponto de 1,2 m.</summary>
         void UploadShade()
         {
             Texture2D t = new Texture2D(Tiles.ShadeWidth, Tiles.ShadeHeight, TextureFormat.R8, false, true);
             t.wrapMode = TextureWrapMode.Clamp;
             t.LoadRawTextureData(Tiles.Shade);
-            t.Apply(false, true);
+            t.Apply(false, false); // continua editável: a sombra é refeita quando o sol muda
             created.Add(t);
+            shade = t;
             Shader.SetGlobalTexture(SombraMapa, t);
             Shader.SetGlobalVector(SombraArea, new Vector4(Map.Center.x - Map.HalfX, Map.Center.y - Map.HalfZ, 0.5f / Map.HalfX, 0.5f / Map.HalfZ));
         }
 
-        static readonly int LuzMapa = Shader.PropertyToID("_LuzMapa"), Noite = Shader.PropertyToID("_Noite");
+        static readonly int LuzMapa = Shader.PropertyToID("_LuzMapa");
 
-        /// <summary>Luz dos postes e letreiros no chão, só nos mapas noturnos.</summary>
+        /// <summary>Luz dos postes e letreiros no chão: qualquer mapa pode estar de noite.</summary>
         void UploadLamps()
         {
-            Shader.SetGlobalVector(Noite, new Vector4(Map.Night, Track.HasCity ? Track.CityLevel : 0f, 0f, 0f));
-            if (Map.Night <= 0f) return;
             Texture2D t = new Texture2D(Tiles.GlowWidth, Tiles.GlowHeight, TextureFormat.RGBA32, false, true);
             t.wrapMode = TextureWrapMode.Clamp;
             t.LoadRawTextureData(Tiles.BakeLamps());

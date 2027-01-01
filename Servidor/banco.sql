@@ -20,6 +20,8 @@ create table if not exists interno.contas (
   revisao integer not null default 0,
   criada timestamptz not null default now()
 );
+-- Pode explodir o carro dos outros pelo menu. Liga-se à mão, só na conta escolhida.
+alter table interno.contas add column if not exists poder boolean not null default false;
 create unique index if not exists contas_gamertag on interno.contas (lower(gamertag));
 
 create table if not exists interno.sessoes (
@@ -112,7 +114,7 @@ begin
 end $$;
 
 create or replace function interno.resposta(c interno.contas, p_token text) returns jsonb language sql stable set search_path = '' as $$
-  select jsonb_build_object('gamertag', c.gamertag, 'admin', c.admin, 'trocar_senha', c.trocar_senha, 'revisao', c.revisao,
+  select jsonb_build_object('gamertag', c.gamertag, 'admin', c.admin, 'poder', c.poder, 'trocar_senha', c.trocar_senha, 'revisao', c.revisao,
     'dados', case when c.trocar_senha then '' else c.dados end, 'token', p_token)
 $$;
 
@@ -154,7 +156,7 @@ create or replace function interno.ver_sala(p_codigo text, c interno.contas) ret
   select jsonb_build_object('codigo', s.codigo, 'chave', s.chave, 'mapa', s.mapa, 'contato', s.contato, 'publica', s.publica,
     'modo', s.modo, 'voltas', s.voltas, 'npcs', s.npcs, 'nivel', s.nivel,
     'corrida', s.corrida, 'correndo', s.correndo, 'participantes', s.participantes, 'lugar', eu.lugar, 'manda', s.dono = c.id or c.admin,
-    'jogadores', (select jsonb_agg(jsonb_build_object('lugar', j.lugar, 'gamertag', k.gamertag, 'admin', k.admin, 'dono', s.dono = k.id,
+    'jogadores', (select jsonb_agg(jsonb_build_object('lugar', j.lugar, 'gamertag', k.gamertag, 'admin', k.admin, 'poder', k.poder, 'dono', s.dono = k.id,
         'carro', j.carro, 'visual', j.visual, 'pronto', j.pronto) order by j.lugar)
       from interno.sala_jogadores j join interno.contas k on k.id = j.conta where j.codigo = s.codigo))
   from interno.salas s join interno.sala_jogadores eu on eu.codigo = s.codigo and eu.conta = c.id where s.codigo = p_codigo

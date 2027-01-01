@@ -73,7 +73,9 @@ namespace RallyCar
             for (int i = 0; i < Tiles.Length; i++) Limits(Tiles[i]);
             ShadeWidth = Columns * 128;
             ShadeHeight = Rows * 128;
-            Shade = BakeSun();
+            Shade = new byte[ShadeWidth * ShadeHeight];
+            IEnumerator<bool> sun = BakeSun(SkyModel.SunDirection, Shade);
+            while (sun.MoveNext()) { }
         }
 
         // ------------------------------------------------------------ relevo
@@ -807,9 +809,9 @@ namespace RallyCar
         }
 
         // ------------------------------------------------------------ sombras pré-calculadas
-        byte[] BakeSun()
+        /// <summary>Calcula a sombra em pedaços pequenos; quem chama decide quantos faz por quadro.</summary>
+        public IEnumerator<bool> BakeSun(Vector3 sun, byte[] done)
         {
-            Vector3 sun = SkyModel.SunDirection;
             float flat = Mathf.Sqrt(sun.x * sun.x + sun.z * sun.z), slope = sun.y / flat, sx = sun.x / flat, sz = sun.z / flat;
             // Relevo: um raio até o sol em pontos a cada 12 m.
             int w = (cols - 1) / 2 + 1, h = (rows - 1) / 2 + 1;
@@ -826,6 +828,7 @@ namespace RallyCar
                         lit = Mathf.Min(lit, 1f - Mathf.Clamp01((Height(a * 2, b * 2) - from - t * slope) / 2.5f));
                     }
                     coarse[j * w + i] = lit;
+                    if (i == w - 1 && j % 4 == 3) yield return true;
                 }
             byte[] map = new byte[ShadeWidth * ShadeHeight];
             for (int y = 0; y < ShadeHeight; y++)
@@ -833,6 +836,7 @@ namespace RallyCar
                 float fy = Mathf.Min((y + 0.5f) * ShadeTexel / (2f * Cell), h - 1.001f);
                 int j = (int)fy;
                 fy -= j;
+                if (y % 32 == 31) yield return true;
                 for (int x = 0; x < ShadeWidth; x++)
                 {
                     float fx = Mathf.Min((x + 0.5f) * ShadeTexel / (2f * Cell), w - 1.001f);
@@ -867,6 +871,7 @@ namespace RallyCar
                         }
                     }
                 }
+                yield return true;
                 foreach (Building b in tile.Buildings)
                 {
                     float top = b.Center.y + b.Size.y * 0.5f, ground = b.Center.y - b.Size.y * 0.5f, reach = (top - ground) / slope;
@@ -882,7 +887,7 @@ namespace RallyCar
                         }
                 }
             }
-            return Blur(map);
+            for (int y = 0; y < ShadeHeight; y++) { Blur(map, done, y); if (y % 32 == 31) yield return true; }
         }
 
         void Darken(byte[] map, float x, float z, float keep)
@@ -893,19 +898,14 @@ namespace RallyCar
             map[k] = (byte)Mathf.Min((int)map[k], (int)(255f * keep));
         }
 
-        byte[] Blur(byte[] a)
+        void Blur(byte[] a, byte[] o, int y)
         {
-            byte[] o = new byte[a.Length];
-            for (int y = 0; y < ShadeHeight; y++)
+            int up = Mathf.Min(y + 1, ShadeHeight - 1) * ShadeWidth, mid = y * ShadeWidth, down = Mathf.Max(y - 1, 0) * ShadeWidth;
+            for (int x = 0; x < ShadeWidth; x++)
             {
-                int up = Mathf.Min(y + 1, ShadeHeight - 1) * ShadeWidth, mid = y * ShadeWidth, down = Mathf.Max(y - 1, 0) * ShadeWidth;
-                for (int x = 0; x < ShadeWidth; x++)
-                {
-                    int l = Mathf.Max(x - 1, 0), r = Mathf.Min(x + 1, ShadeWidth - 1);
-                    o[mid + x] = (byte)((a[mid + x] * 4 + (a[mid + l] + a[mid + r] + a[up + x] + a[down + x]) * 2 + a[up + l] + a[up + r] + a[down + l] + a[down + r]) / 16);
-                }
+                int l = Mathf.Max(x - 1, 0), r = Mathf.Min(x + 1, ShadeWidth - 1);
+                o[mid + x] = (byte)((a[mid + x] * 4 + (a[mid + l] + a[mid + r] + a[up + x] + a[down + x]) * 2 + a[up + l] + a[up + r] + a[down + l] + a[down + r]) / 16);
             }
-            return o;
         }
     }
 }

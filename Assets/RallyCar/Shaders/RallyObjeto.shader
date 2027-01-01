@@ -90,8 +90,9 @@ Shader "RallyCar/Objeto"
                 half topo = smoothstep(0.42, 0.62, N.y + (altura - 0.5) * 0.6) * _NeveTopo;
                 albedo = lerp(albedo, _TopoCor.rgb, topo);
 
+                albedo *= 1.0 - 0.22 * _Chuva * (1.0 - topo);
                 InputData dados = MontarInput(i.positionWS, N, V, i.positionCS);
-                SurfaceData sup = MontarSuperficie(albedo, 0.0, lerp(_Liso, 0.25, topo), i.cor.a);
+                SurfaceData sup = MontarSuperficie(albedo, 0.0, lerp(_Liso + 0.25 * _Chuva, 0.25, topo), i.cor.a);
                 Light sol;
             #if defined(_ALPHATEST_ON)
                 // Árvore na sombra de um morro ou no meio do bosque: olha o chão um pouco à frente, fora da própria sombra.

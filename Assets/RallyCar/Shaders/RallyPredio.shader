@@ -93,7 +93,7 @@ Shader "RallyCar/Predio"
                 Light sol;
                 // Só o chão usa a sombra pronta; nas paredes ela não corresponde à altura.
                 half pronta = lerp(1.0, SombraPronta(i.positionWS.xz), step(0.9, N.y) * (1.0 - parede));
-                half3 cor = Iluminar(dados, MontarSuperficie(albedo, 0.0, lerp(_Liso, 0.75, vidro), i.cor.a), pronta, sol);
+                half3 cor = Iluminar(dados, MontarSuperficie(albedo * (1.0 - 0.28 * _Chuva * (1.0 - vidro)), 0.0, lerp(lerp(_Liso, 0.30 + 0.45 * saturate(N.y), _Chuva), 0.75, vidro), i.cor.a), pronta, sol);
                 half fresnel = 0.06 + 0.94 * pow(1.0 - saturate(dot(N, V)), 5.0);
                 cor += GlossyEnvironmentReflection(reflect(-V, N), 0.08, i.cor.a) * fresnel * vidro * lerp(1.0, 0.35 + 0.65 * recuo, perto);
                 // Algumas luzes já acesas no fim da tarde.

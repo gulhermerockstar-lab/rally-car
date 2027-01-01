@@ -244,7 +244,7 @@ namespace RallyCar
                             if (k == 4) Keep(w, new Item { Kind = Kind.Bench, Position = p - outward * 3.4f + V(0f, TrackLayout.Curb, 0f), Yaw = a, Size = 1f, Variant = seed });
                         }
                     }
-            if (map.Night <= 0f) return;
+            if (!map.Neon) return;
             // Holograma na praça do parque.
             for (int bz = 0; bz < map.CityBlocks; bz++)
                 if (WorldTiles.IsPark(3, bz)) Keep(w, new Item { Kind = Kind.Hologram, Position = V(map.CityMin.x + 3.5f * MapInfo.Street, t.CityLevel + 2.4f, map.CityMin.y + (bz + 0.5f) * MapInfo.Street), Size = 1f });
@@ -346,7 +346,7 @@ namespace RallyCar
                 m.Append(model, o.Position, o.Yaw, Vector3.one * o.Size, 1f);
             }
             m.Id = 0;
-            if (w.Map.Night > 0f)
+            if (w.Map.Neon)
                 foreach (WorldTiles.Building b in tile.Buildings) if (!b.House) TowerLights(m, b);
             return m.Vertices.Count == 0 ? null : m;
         }
@@ -357,9 +357,9 @@ namespace RallyCar
         /// <summary>Malha de um objeto sem giro nem tamanho, com a origem na base.</summary>
         public static MeshBuilder ModelOf(WorldTiles w, Item o)
         {
-            int key = (int)o.Kind * 100 + Looks(o.Kind, o.Variant) + (w.Map.Night > 0f ? 50 : 0);
+            int key = (int)o.Kind * 100 + Looks(o.Kind, o.Variant) + (w.Map.Neon ? 50 : 0);
             MeshBuilder model;
-            if (!models.TryGetValue(key, out model)) models[key] = model = Model(o.Kind, Looks(o.Kind, o.Variant), w.Map.Night > 0f).Smoothed(32f);
+            if (!models.TryGetValue(key, out model)) models[key] = model = Model(o.Kind, Looks(o.Kind, o.Variant), w.Map.Neon).Smoothed(32f);
             return model;
         }
 
@@ -412,7 +412,7 @@ namespace RallyCar
             list.Add(new Solid { Center = o.Position + V(center.x * c + center.z * s, center.y, -center.x * s + center.z * c), Size = size * o.Size, Yaw = o.Yaw });
         }
 
-        static MeshBuilder Model(Kind kind, int look, bool night)
+        static MeshBuilder Model(Kind kind, int look, bool neon)
         {
             MeshBuilder m = new MeshBuilder();
             m.Uv = Plain;
@@ -423,7 +423,7 @@ namespace RallyCar
                 case Kind.Stand: Stand(m, look); break;
                 case Kind.Tent: Tent(m, paint, look); break;
                 case Kind.Van: Van(m, look == 0 ? White : paint, paint); break;
-                case Kind.Board: Board(m, look, night); break;
+                case Kind.Board: Board(m, look, neon); break;
                 case Kind.Flag: Flag(m, paint); break;
                 case Kind.Bales:
                     for (int k = 0; k < 5; k++) m.Box(V((k < 3 ? k - 1f : k - 3.5f) * 1.08f, k < 3 ? 0.25f : 0.74f, 0.03f * k), V(1.02f, 0.48f, 0.55f), k % 2 == 0 ? Straw : C(0.70f, 0.53f, 0.24f));
@@ -453,7 +453,7 @@ namespace RallyCar
                     m.Box(V(0f, 0.35f, 1.9f), V(3.4f, 0.7f, 0.9f), Plank);
                     break;
                 case Kind.Parasol: Parasol(m, paint); break;
-                case Kind.Kiosk: Kiosk(m, look == 0 ? C(0.10f, 0.46f, 0.52f) : C(0.86f, 0.40f, 0.12f), night); break;
+                case Kind.Kiosk: Kiosk(m, look == 0 ? C(0.10f, 0.46f, 0.52f) : C(0.86f, 0.40f, 0.12f)); break;
                 case Kind.Lighthouse: Lighthouse(m); break;
                 case Kind.Boat: Boat(m, paint, look); break;
                 case Kind.Jetty:
@@ -474,7 +474,7 @@ namespace RallyCar
                     // De frente para a pista: o braço avança sobre ela.
                     m.Cylinder(V(0f, -0.4f, 0f), V(0f, 7f, 0f), 0.10f, 0.06f, 6, Dark, Dark);
                     m.Cylinder(V(0f, 7f, 0f), V(0f, 7.35f, 2.2f), 0.05f, 0.04f, 5, Dark, Dark);
-                    m.Uv = night ? NightGlow(2.6f) : Glow(0.05f);
+                    m.Uv = NightGlow(2.6f);
                     m.Box(V(0f, 7.3f, 2.4f), V(0.3f, 0.09f, 0.8f), C(1f, 0.92f, 0.78f));
                     m.Uv = Plain;
                     break;
@@ -488,7 +488,7 @@ namespace RallyCar
                         for (int r = 0; r < 20; r++) for (int s = -1; s <= 1; s += 2) m.Box(p + V(-5.7f + r * 0.6f, 0f, s * 1.22f), V(0.28f, 2.3f, 0.07f), C(c.r * 0.8f, c.g * 0.8f, c.b * 0.8f));
                     }
                     break;
-                case Kind.ParkedCar: ParkedCar(m, look == 3 ? Dark : paint, night); break;
+                case Kind.ParkedCar: ParkedCar(m, look == 3 ? Dark : paint); break;
                 case Kind.Bench:
                     m.Box(V(0f, 0.45f, 0f), V(1.7f, 0.07f, 0.45f), Plank); m.Box(V(0f, 0.75f, -0.24f), V(1.7f, 0.42f, 0.06f), Plank);
                     for (int s = -1; s <= 1; s += 2) m.Box(V(s * 0.65f, 0.22f, 0f), V(0.07f, 0.44f, 0.42f), Dark);
@@ -634,13 +634,13 @@ namespace RallyCar
             }
         }
 
-        static void Board(MeshBuilder m, int look, bool night)
+        static void Board(MeshBuilder m, int look, bool neon)
         {
-            Color back = night ? C(0.04f, 0.04f, 0.07f) : Paints[look % Paints.Length], ink = night ? Neon[look % Neon.Length] : back.r > 0.7f ? Dark : White;
+            Color back = neon ? C(0.04f, 0.04f, 0.07f) : Paints[look % Paints.Length], ink = neon ? Neon[look % Neon.Length] : back.r > 0.7f ? Dark : White;
             for (int s = -1; s <= 1; s += 2) m.Cylinder(V(s * 2.2f, -0.6f, -0.1f), V(s * 2.2f, 3.9f, -0.1f), 0.08f, 0.08f, 6, Steel, Steel);
             m.Box(V(0f, 2.8f, 0f), V(6.2f, 2.1f, 0.14f), back);
             for (int k = -1; k <= 1; k += 2) { m.Box(V(0f, 2.8f + k * 1.08f, 0f), V(6.4f, 0.09f, 0.2f), Steel); m.Box(V(k * 3.15f, 2.8f, 0f), V(0.09f, 2.2f, 0.2f), Steel); }
-            if (night) m.Uv = Glow(1.8f);
+            m.Uv = NightGlow(1.8f);
             string text = Brands[look];
             float size = Mathf.Min(0.105f, 5.4f / (text.Length * 8.6f));
             StrokeText.Write(m, text, V(0f, 2.95f, 0.08f), Vector3.left, Vector3.up, size, ink);
@@ -760,7 +760,7 @@ namespace RallyCar
             m.Ellipsoid(V(0.5f, 0.2f, 1.5f), V(0.2f, 0.2f, 0.2f), 8, 5, 1f, c);
         }
 
-        static void Kiosk(MeshBuilder m, Color c, bool night)
+        static void Kiosk(MeshBuilder m, Color c)
         {
             m.Box(V(0f, 0.1f, 0f), V(5.6f, 0.3f, 4.6f), Plank);
             m.Box(V(0f, 0.75f, 0f), V(4.2f, 1.1f, 3.2f), c);
@@ -771,7 +771,7 @@ namespace RallyCar
             // Telhado de palha em camadas.
             for (int k = 0; k < 4; k++) m.Cylinder(V(0f, 2.7f + k * 0.42f, 0f), V(0f, 3.3f + k * 0.42f, 0f), 3.5f - k * 0.85f, 2.35f - k * 0.75f, 14, k % 2 == 0 ? Straw : C(0.66f, 0.50f, 0.25f), Straw);
             for (int k = 0; k < 7; k++) m.Cylinder(V(-1.7f + k * 0.55f, 1.4f, -1.3f), V(-1.7f + k * 0.55f, 1.75f, -1.3f), 0.06f, 0.03f, 5, Paints[k % 8], White);
-            if (night) m.Uv = Glow(1.2f);
+            m.Uv = NightGlow(1.2f);
             m.Box(V(0f, 2.55f, 1.9f), V(2.4f, 0.55f, 0.06f), White);
             StrokeText.Write(m, "BAR", V(0f, 2.55f, 1.94f), Vector3.left, Vector3.up, 0.04f, c);
             m.Uv = Plain;
@@ -948,7 +948,7 @@ namespace RallyCar
             }
         }
 
-        static void ParkedCar(MeshBuilder m, Color c, bool night)
+        static void ParkedCar(MeshBuilder m, Color c)
         {
             // Perfil lateral em (z, y); a largura fecha na capota.
             float[] z = { -2.1f, -2.05f, -1.45f, -0.95f, 0.35f, 1.0f, 2.0f, 2.12f }, y = { 0.62f, 0.90f, 0.95f, 1.40f, 1.42f, 0.95f, 0.80f, 0.55f }, w = { 0.80f, 0.82f, 0.84f, 0.62f, 0.62f, 0.84f, 0.80f, 0.76f };
@@ -967,7 +967,7 @@ namespace RallyCar
                 m.Box(V(s * 0.865f, 0.58f, -0.1f), V(0.02f, 0.62f, 0.02f), Dark);
                 for (int k = -1; k <= 1; k += 2) { m.Cylinder(V(s * 0.66f, 0.31f, k * 1.32f), V(s * 0.885f, 0.31f, k * 1.32f), 0.32f, 0.32f, 10, Black, Black); m.Cylinder(V(s * 0.88f, 0.31f, k * 1.32f), V(s * 0.895f, 0.31f, k * 1.32f), 0.2f, 0.19f, 6, Steel, Steel); }
                 m.Box(V(s * 0.6f, 0.66f, 2.1f), V(0.34f, 0.15f, 0.06f), White);
-                if (night) m.Uv = Glow(0.5f);
+                m.Uv = NightGlow(0.5f);
                 m.Box(V(s * 0.62f, 0.74f, -2.09f), V(0.34f, 0.14f, 0.06f), C(0.62f, 0.03f, 0.03f));
                 m.Uv = Plain;
                 m.Box(V(s * 0.95f, 0.98f, 0.62f), V(0.16f, 0.12f, 0.1f), c);

@@ -218,9 +218,9 @@ namespace RallyCar
             int n = points.Count;
             Rest = new Vector3[n]; Now = new Vector3[n]; Normals = new Vector3[n]; straight = new Vector3[n]; Wear = new float[n];
             for (int i = 0; i < n; i++) { Rest[i] = Now[i] = points[i]; Normals[i] = straight[i] = normals[i]; }
-            front = spec.Bike ? 9f : spec.Cabin[0] + 0.05f;
-            rear = spec.Bike ? -9f : spec.Cabin[4] - 0.25f;
-            give = spec.Bike ? 0.35f : 1f;
+            front = spec.Cabin[0] + 0.05f;
+            rear = spec.Cabin[4] - 0.25f;
+            give = 1f;
         }
 
         /// <summary>Volta ao desenho de fábrica.</summary>

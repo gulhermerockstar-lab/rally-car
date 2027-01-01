@@ -299,7 +299,12 @@ namespace RallyCar
         }
 
         /// <summary>Aderência de cada piso (multiplica a carga na roda).</summary>
-        public static float Grip(Surface s)
+        public static float Grip(Surface s) { return Dry(s) * (1f - Rain * (s == Surface.Asphalt ? 0.17f : s == Surface.Dirt || s == Surface.Grass ? 0.13f : s == Surface.Sand ? -0.04f : 0.07f)); }
+
+        /// <summary>Quanto a chuva molhou o chão, de 0 a 1.</summary>
+        public static float Rain;
+
+        static float Dry(Surface s)
         {
             switch (s)
             {

@@ -6,15 +6,13 @@ namespace RallyCar
     /// <summary>Comandos da tela. Os botões de toque escrevem aqui e o PlayerInput soma tudo.</summary>
     public static class TouchPad
     {
-        public static float Steer, Throttle, Brake, Handbrake, Pull;
-        /// <summary>De moto, o volante da tela vira direcional: para os lados vira, para baixo empina.</summary>
-        public static bool Stick;
-        public static bool ShiftUp, ShiftDown, NextCamera, Respawn, Pause, Lights;
+        public static float Steer, Throttle, Brake, Handbrake;
+        public static bool ShiftUp, ShiftDown, NextCamera, Respawn, Pause, Map;
 
         public static void Clear()
         {
-            Steer = Throttle = Brake = Handbrake = Pull = 0f;
-            ShiftUp = ShiftDown = NextCamera = Respawn = Pause = Lights = false;
+            Steer = Throttle = Brake = Handbrake = 0f;
+            ShiftUp = ShiftDown = NextCamera = Respawn = Pause = Map = false;
         }
 
         public static bool Take(ref bool flag)
@@ -37,8 +35,8 @@ namespace RallyCar
         public bool NextCamera { get; private set; }
         /// <summary>Troca o traçado ideal (tecla L).</summary>
         public bool ToggleLine { get; private set; }
-        /// <summary>Faróis (tecla F).</summary>
-        public bool Lights { get; private set; }
+        /// <summary>Abre o mapa para escolher um lugar (tecla M).</summary>
+        public bool Map { get; private set; }
         public bool Respawn { get; private set; }
         public bool Pause { get; private set; }
 
@@ -52,7 +50,7 @@ namespace RallyCar
             Keyboard k = Keyboard.current;
             Gamepad g = Gamepad.current;
             float keySteer = 0f, keyThrottle = 0f, keyBrake = 0f, hand = 0f;
-            ShiftUp = ShiftDown = ToggleGearbox = NextCamera = Respawn = Pause = ToggleLine = Lights = false;
+            ShiftUp = ShiftDown = ToggleGearbox = NextCamera = Respawn = Pause = ToggleLine = Map = false;
 
             if (k != null)
             {
@@ -68,7 +66,7 @@ namespace RallyCar
                 ToggleGearbox |= k.tKey.wasPressedThisFrame;
                 NextCamera |= k.cKey.wasPressedThisFrame;
                 ToggleLine |= k.lKey.wasPressedThisFrame;
-                Lights |= k.fKey.wasPressedThisFrame;
+                Map |= k.mKey.wasPressedThisFrame;
                 Respawn |= k.rKey.wasPressedThisFrame;
                 Pause |= k.escapeKey.wasPressedThisFrame || k.pKey.wasPressedThisFrame;
             }
@@ -79,19 +77,18 @@ namespace RallyCar
             throttle = Mathf.MoveTowards(throttle, keyThrottle * ThrottleLimit, dt * (keyThrottle > 0f ? 3.2f : 7f));
             brake = Mathf.MoveTowards(brake, keyBrake, dt * (keyBrake > 0f ? 3.5f : 8f));
 
-            DriveInput d = new DriveInput { Steer = steer, Throttle = throttle, Brake = brake, Handbrake = hand, Pull = brake };
+            DriveInput d = new DriveInput { Steer = steer, Throttle = throttle, Brake = brake, Handbrake = hand };
             if (g != null)
             {
                 float x = g.leftStick.x.ReadValue();
                 x = Mathf.Sign(x) * Mathf.Pow(Mathf.Abs(x), 1.5f); // mais precisão perto do centro
                 if (Mathf.Abs(x) > Mathf.Abs(d.Steer)) d.Steer = x;
-                d.Pull = Mathf.Max(d.Pull, Mathf.Clamp01((-g.leftStick.y.ReadValue() - 0.3f) / 0.5f));
                 d.Throttle = Mathf.Max(d.Throttle, g.rightTrigger.ReadValue());
                 d.Brake = Mathf.Max(d.Brake, g.leftTrigger.ReadValue());
                 if (g.buttonSouth.isPressed) d.Handbrake = 1f;
                 ShiftUp |= g.rightShoulder.wasPressedThisFrame;
                 ShiftDown |= g.leftShoulder.wasPressedThisFrame;
-                Lights |= g.dpad.down.wasPressedThisFrame;
+                Map |= g.dpad.down.wasPressedThisFrame;
                 ToggleGearbox |= g.dpad.up.wasPressedThisFrame;
                 NextCamera |= g.buttonNorth.wasPressedThisFrame;
                 Respawn |= g.selectButton.wasPressedThisFrame;
@@ -102,13 +99,12 @@ namespace RallyCar
             d.Throttle = Mathf.Max(d.Throttle, TouchPad.Throttle);
             d.Brake = Mathf.Max(d.Brake, TouchPad.Brake);
             d.Handbrake = Mathf.Max(d.Handbrake, TouchPad.Handbrake);
-            d.Pull = Mathf.Max(d.Pull, TouchPad.Pull);
             ShiftUp |= TouchPad.Take(ref TouchPad.ShiftUp);
             ShiftDown |= TouchPad.Take(ref TouchPad.ShiftDown);
             NextCamera |= TouchPad.Take(ref TouchPad.NextCamera);
             Respawn |= TouchPad.Take(ref TouchPad.Respawn);
             Pause |= TouchPad.Take(ref TouchPad.Pause);
-            Lights |= TouchPad.Take(ref TouchPad.Lights);
+            Map |= TouchPad.Take(ref TouchPad.Map);
             Drive = d;
         }
     }
