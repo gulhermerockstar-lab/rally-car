@@ -32,7 +32,16 @@
   };
 
   function hint(text) { $("dica").textContent = text; $("dica").hidden = false; }
+  // Dicas enquanto baixa: uma a cada 5 segundos.
+  var tips = touch ? ["Arraste um dedo fora dos botões para olhar em volta.", "Os botões podem mudar de lugar e de tamanho em Opções, Controles.", "Com uma conta, moedas, carros e controles aparecem em qualquer aparelho.", "Crie uma sala em Online e passe o código para os amigos."]
+    : ["W acelera, S freia, A e D viram e Espaço puxa o freio de mão.", "C troca a câmera e M abre o mapa no mundo aberto.", "O jogo aceita controle: RT acelera e LT freia.", "Com uma conta, moedas, carros e controles aparecem em qualquer aparelho.", "Crie uma sala em Online e passe o código para os amigos."];
+  // O index.html só muda com um build novo (.github/workflows/web.yml): sem o lugar das dicas, a página segue sem elas.
+  var tip = 0, line = $("sugestao") || document.createElement("p"), turning = setInterval(next, 5000);
+  function next() { line.textContent = tips[tip++ % tips.length]; }
+  function quiet() { clearInterval(turning); line.hidden = true; }
+  next();
   function fail(text) {
+    quiet();
     $("estado").textContent = text;
     $("barra").hidden = true;
     $("jogar").hidden = true;
@@ -43,7 +52,8 @@
   window.rallyReady = function () {
     if (window.rallyOnline) window.rallyOnline.jogoPronto();
     if (!$("estado").dataset.erro) {
-      $("estado").textContent = "Pronto";
+      $("estado").textContent = "Tudo pronto. Boa corrida!";
+      quiet();
       $("barra").hidden = true;
       $("jogar").hidden = false;
       $("jogar").focus({ preventScroll: true });
@@ -92,6 +102,7 @@
   script.onload = function () {
     createUnityInstance(canvas, config, function (p) {
       $("nivel").style.width = Math.round(p * 100) + "%";
+      $("barra").setAttribute("aria-valuenow", Math.round(p * 100));
       $("estado").textContent = p < 0.9 ? "Carregando " + Math.round(p * 100) + "%" : "Montando a pista";
     }).then(function (instance) { window.rallyInstance = instance; })
       .catch(function (e) { config.showBanner(String(e && e.message || e), "error"); });

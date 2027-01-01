@@ -25,7 +25,7 @@
     var body = {}, stop = window.AbortController ? new AbortController() : null, timer = stop && setTimeout(function () { stop.abort(); }, 12000);
     if (name !== "entrar" && name !== "criar_conta") body.p_token = token;
     for (var k in args || {}) body["p_" + k] = args[k];
-    return fetch(base + "/rest/v1/rpc/rally_" + name, { method: "POST", headers: { "Content-Type": "application/json", apikey: key }, body: JSON.stringify(body), signal: stop ? stop.signal : undefined, keepalive: name === "sair_sala" })
+    return fetch(base + "/rest/v1/rpc/rally_" + name, { method: "POST", headers: { "Content-Type": "application/json", apikey: key }, body: JSON.stringify(body), signal: stop ? stop.signal : undefined, keepalive: name === "sair_sala" || name === "salvar" })
       .then(function (r) { if (!r.ok) throw new Error("banco " + r.status); return r.json(); })
       .then(function (r) { clearTimeout(timer); return r || { erro: "O servidor não respondeu direito." }; },
         function (e) { clearTimeout(timer); console.warn("Rally Car online: " + e.message); return { erro: "Sem conexão com o servidor. Confira a internet e tente de novo.", rede: true }; });
@@ -46,6 +46,7 @@
     var had = !!me;
     if (race) game("OnlineEnd");
     token = ""; write("rally.sessao", ""); me = null; room = null;
+    pending = ""; // senão iria para a próxima conta aberta aqui
     endNet();
     game("AccountOut");
     if (page) { show("entrar"); if (had) warn("Sua sessão terminou. Entre de novo."); }
@@ -70,8 +71,24 @@
   function mapSelect(value, change) { return pick("Mapa", Object.keys(MAPS).map(function (k) { return [k, MAPS[k]]; }), value, change); }
   function bots(n) { return n === 0 ? "Só os jogadores" : n === 1 ? "1 adversário" : n + " adversários"; }
   function tag(p) { return el("span", {}, [p.gamertag, p.admin ? el("b", { className: "selo", textContent: "ADMIN" }) : null, p.dono ? el("b", { className: "selo", textContent: "DONO" }) : null]); }
-  function warn(text) { var a = $("online-aviso"); a.textContent = text || ""; a.hidden = !text; if (text) $("online").scrollTop = 0; }
-  function busy(on) { Array.prototype.forEach.call($("online-corpo").querySelectorAll("button"), function (b) { if (on) { b.dataset.antes = b.disabled ? "1" : ""; b.disabled = true; } else if (b.dataset.antes !== undefined) { b.disabled = b.dataset.antes === "1"; delete b.dataset.antes; } }); }
+  function warn(text, good) { var a = $("online-aviso"); a.textContent = text || ""; a.className = good ? "bom" : ""; a.hidden = !text; if (text) $("online").scrollTop = 0; }
+  function card(title, nodes) { return el("section", { className: "cartao" }, [title ? el("h3", { textContent: title }) : null].concat(nodes)); }
+  // Senha com um botão para conferir o que foi escrito.
+  var fields = 0;
+  function secret(text, hint) {
+    var f = field(text, { type: "password", maxLength: 72 }, { autocomplete: hint }), eye = button("MOSTRAR", function () {
+      var plain = f.input.type === "password";
+      f.input.type = plain ? "text" : "password";
+      eye.textContent = plain ? "ESCONDER" : "MOSTRAR";
+    });
+    eye.setAttribute("aria-label", "Mostrar ou esconder a senha");
+    var box = el("div", { className: "senha" }, [f.input, eye]);
+    f.box = el("div", { className: "campo" }, [f.box, box]); // o botão fica fora do rótulo: tocar no nome do campo não aperta ele
+    f.input.id = "senha-" + ++fields;
+    f.box.querySelector("label").htmlFor = f.input.id;
+    return f;
+  }
+  function busy(on) { $("online").classList.toggle("ocupado", on); Array.prototype.forEach.call($("online-corpo").querySelectorAll("button"), function (b) { if (on) { b.dataset.antes = b.disabled ? "1" : ""; b.disabled = true; } else if (b.dataset.antes !== undefined) { b.disabled = b.dataset.antes === "1"; delete b.dataset.antes; } }); }
   function put(title, nodes) { $("online-titulo").textContent = title; var c = $("online-corpo"); c.textContent = ""; nodes.forEach(function (n) { if (n) c.appendChild(n); }); }
   function form(nodes, submit) { var f = el("form", { noValidate: true }, nodes); f.onsubmit = function (e) { e.preventDefault(); submit(); }; return f; }
 
@@ -81,6 +98,9 @@
     warn("");
     ({ desligado: off, entrar: login, trocar: change, conta: account, excluir: erase, salas: rooms, sala: lobby })[name]();
     $("online").scrollTop = 0;
+    // No computador já dá para escrever; no celular o teclado só abre quando a pessoa toca no campo.
+    var first = name !== "salas" && name !== "sala" && window.matchMedia("(pointer: fine)").matches && $("online-corpo").querySelector("input:not([hidden])");
+    (first || $("online-fechar")).focus({ preventScroll: true });
   }
   function close() {
     if (!page) return;
@@ -96,14 +116,18 @@
 
   function login() {
     var g = field("Gamertag", { type: "text", maxLength: 16 }, { autocomplete: "username", autocapitalize: "none", autocorrect: "off", spellcheck: "false" });
-    var s = field("Senha", { type: "password", maxLength: 72 }, { autocomplete: "current-password" });
+    var s = secret("Senha", "current-password");
     var go = function (name) {
       var tagName = g.input.value.trim();
-      if (!tagName || !s.input.value) { warn("Escreva o gamertag e a senha."); return; }
+      if (!tagName || !s.input.value) { warn("Escreva o gamertag e a senha."); (tagName ? s : g).input.focus(); return; }
+      if (name === "criar_conta") {
+        if (!/^[A-Za-z0-9_]{3,16}$/.test(tagName)) { warn("O gamertag usa de 3 a 16 letras sem acento, números ou _."); g.input.focus(); return; }
+        if (s.input.value.length < 8) { warn("A senha precisa de 8 letras ou números, no mínimo."); s.input.focus(); return; }
+      }
       run(name, { gamertag: tagName, senha: s.input.value }, signed);
     };
-    put("ENTRAR", [form([g.box, s.box, el("div", { className: "linha" }, [el("button", { type: "submit", className: "principal", textContent: "ENTRAR" }), button("CRIAR CONTA NOVA", function () { go("criar_conta"); })])], function () { go("entrar"); }),
-      el("p", { textContent: "Para criar a conta, escreva o gamertag e a senha que você quer (8 letras ou números, no mínimo) e toque em Criar conta nova. Anote a senha: o jogo não pede e-mail, então não há como recuperar sozinho." })]);
+    put("ENTRAR", [el("p", { textContent: "Com uma conta, moedas, carros, recordes e controles da tela aparecem em qualquer aparelho, e dá para correr com os amigos." }), form([el("div", { className: "linha" }, [g.box, s.box]), el("div", { className: "linha" }, [el("button", { type: "submit", className: "principal", textContent: "ENTRAR" }), button("CRIAR CONTA NOVA", function () { go("criar_conta"); })])], function () { go("entrar"); }),
+      card("Primeira vez aqui?", [el("p", { textContent: "Escreva o gamertag e a senha que você quer (8 letras ou números, no mínimo) e toque em Criar conta nova. Anote a senha: o jogo não pede e-mail, então não há como recuperar sozinho." })])]);
   }
   function signed(r) {
     token = r.token || token;
@@ -113,29 +137,29 @@
     show("salas");
   }
   function enter(r) {
-    me = { gamertag: r.gamertag, admin: r.admin, trocar: false };
+    me = { gamertag: r.gamertag, admin: r.admin, trocar: false }; saved = "ok"; insist = false;
     game("AccountIn", r.gamertag + ";" + (r.admin ? 1 : 0) + ";" + r.revisao + ";" + (r.poder ? 1 : 0) + "\n" + (r.dados || ""));
   }
 
   function change() {
     var forced = me && me.trocar;
     var user = el("input", { type: "text", value: me ? me.gamertag : "", hidden: true }); user.setAttribute("autocomplete", "username");
-    var a = field("Senha atual", { type: "password", maxLength: 72 }, { autocomplete: "current-password" });
-    var n = field("Senha nova", { type: "password", maxLength: 72 }, { autocomplete: "new-password" });
-    var r = field("Repita a senha nova", { type: "password", maxLength: 72 }, { autocomplete: "new-password" });
+    var a = secret("Senha atual", "current-password");
+    var n = secret("Senha nova", "new-password");
+    var r = secret("Repita a senha nova", "new-password");
     put("TROCAR SENHA", [forced ? el("p", { textContent: "Primeira entrada de " + me.gamertag + ": troque a senha para continuar." }) : null,
       form([user, a.box, n.box, r.box, el("div", { className: "linha" }, [el("button", { type: "submit", className: "principal", textContent: "SALVAR SENHA" }), forced ? button("SAIR DA CONTA", logout) : button("VOLTAR", function () { show("conta"); })])], function () {
         if (n.input.value !== r.input.value) { warn("As duas senhas novas estão diferentes."); return; }
-        run("trocar_senha", { atual: a.input.value, nova: n.input.value }, function (x) { signed(x); warn("Senha trocada. Os outros aparelhos precisam entrar de novo."); });
+        run("trocar_senha", { atual: a.input.value, nova: n.input.value }, function (x) { signed(x); warn("Senha trocada. Os outros aparelhos precisam entrar de novo.", true); });
       })]);
   }
   function account() {
-    put("CONTA", [el("p", {}, [tag(me)]), el("p", { textContent: me.admin ? "Administrador: moedas infinitas e comando em todas as salas." : "Moedas, carros e recordes ficam guardados nesta conta e aparecem em qualquer aparelho." }),
+    put("CONTA", [el("p", {}, [tag(me)]), el("p", { textContent: me.admin ? "Administrador: moedas infinitas e comando em todas as salas." : "Moedas, carros, recordes e controles da tela ficam guardados nesta conta e aparecem em qualquer aparelho." }), saveNote(),
       el("div", { className: "linha" }, [button("VOLTAR ÀS SALAS", function () { show("salas"); }, true), button("TROCAR SENHA", function () { show("trocar"); }), button("SAIR DA CONTA", logout), me.admin ? null : button("EXCLUIR CONTA", function () { show("excluir"); })]),
       el("small", {}, [el("a", { href: "https://gulhermerockstar-lab.github.io/rally-car/privacidade.html", target: "_blank", rel: "noopener", textContent: "Política de privacidade" })])]);
   }
   function erase() {
-    var s = field("Senha", { type: "password", maxLength: 72 }, { autocomplete: "current-password" });
+    var s = secret("Senha", "current-password");
     put("EXCLUIR CONTA", [el("p", { textContent: "A conta " + me.gamertag + " será apagada para sempre, com moedas, carros e recordes. Não dá para desfazer." }),
       form([s.box, el("div", { className: "linha" }, [button("VOLTAR", function () { show("conta"); }), el("button", { type: "submit", className: "principal", textContent: "EXCLUIR PARA SEMPRE" })])], function () {
         run("excluir_conta", { senha: s.input.value }, function () {
@@ -144,18 +168,31 @@
           endNet();
           game("AccountOut");
           show("entrar");
-          warn("Conta excluída.");
+          warn("Conta excluída.", true);
         });
       })]);
   }
+  // O que ainda não subiu sobe antes de sair. Sem internet, avisa uma vez; quem insistir sai assim mesmo.
+  var insist = false;
   function logout() {
-    var wait = pending ? call("salvar", { dados: pending }) : Promise.resolve();
-    pending = "";
-    wait.then(function () { return call("sair"); });
-    token = ""; write("rally.sessao", ""); me = null; room = null;
-    endNet();
-    game("AccountOut");
-    show("entrar");
+    warn("");
+    busy(true);
+    saveNow();
+    setTimeout(function () { // no aplicativo a resposta do jogo chega um instante depois
+      if (pending) flushSave(true);
+      lastSave.then(function (saved) {
+        busy(false);
+        if (!me) return;
+        if (!saved && pending && !insist) { insist = true; warn("Seu progresso mais novo ainda não subiu para a conta. Confira a internet e tente de novo, ou toque outra vez em Sair da conta para sair sem ele."); return; }
+        insist = false; pending = "";
+        call("sair", { token: token });
+        token = ""; write("rally.sessao", ""); me = null; room = null;
+        clearTimeout(pollTimer);
+        endNet();
+        game("AccountOut");
+        show("entrar");
+      });
+    }, 350);
   }
 
   // Mapa só de explorar: não tem corrida.
@@ -168,13 +205,14 @@
       run("criar_sala", { mapa: m.input.value, publica: pub.input.checked, carro: player.carro, visual: player.visual, modo: onlyFree(m.input.value) ? "livre" : kind }, joined);
     }; };
     var code = field("Código da sala", { type: "text", maxLength: 5 }, { autocomplete: "off", autocapitalize: "characters", autocorrect: "off", spellcheck: "false" });
-    put("SALAS", [el("div", { className: "linha" }, [el("p", {}, ["Conta: ", tag(me)]), button("CONTA E SENHA", function () { show("conta"); })]),
-      el("h3", { textContent: "Salas abertas" }), list,
-      el("h3", { textContent: "Criar sala" }), el("div", { className: "linha" }, [m.box, pub.box]),
-      el("div", { className: "linha" }, [button("CORRIDA", create("corrida"), true), button("MAPA ABERTO", create("livre"), true)]),
-      el("small", { textContent: "Corrida tem voltas e chegada. No mapa aberto todos dirigem juntos para onde quiserem, sem corrida. A Grande Rota é sempre mapa aberto." }),
-      el("h3", { textContent: "Entrar com código" }), form([el("div", { className: "linha" }, [code.box, el("button", { type: "submit", textContent: "ENTRAR NA SALA" })])], function () { if (code.input.value.trim()) join(code.input.value); })]);
-    list.appendChild(el("li", {}, [el("span", { textContent: "Procurando salas" })]));
+    put("SALAS", [el("div", { className: "linha" }, [el("div", {}, [el("p", {}, ["Conta: ", tag(me)]), saveNote()]), button("CONTA E SENHA", function () { show("conta"); })]),
+      card("Salas abertas", [list]),
+      el("div", { className: "colunas" }, [
+        card("Criar sala", [m.box, pub.box, el("div", { className: "linha" }, [button("CORRIDA", create("corrida"), true), button("MAPA ABERTO", create("livre"), true)]),
+          el("small", { textContent: "Corrida tem voltas e chegada. No mapa aberto todos dirigem juntos para onde quiserem. A Grande Rota é sempre mapa aberto." })]),
+        card("Entrar com código", [form([code.box, el("div", { className: "linha" }, [el("button", { type: "submit", textContent: "ENTRAR NA SALA" })])], function () { if (code.input.value.trim()) join(code.input.value.trim()); else { warn("Escreva o código de 5 letras que o dono da sala passou."); code.input.focus(); } }),
+          el("small", { textContent: "O código aparece na tela de quem criou a sala." })])])]);
+    list.appendChild(el("li", {}, [el("span", { textContent: "Procurando salas..." })]));
     refreshRooms(list);
   }
   function refreshRooms(list) {
@@ -189,12 +227,25 @@
         if (r.erro) list.appendChild(el("li", {}, [el("span", { textContent: r.erro })]));
         else if (!r.salas.length) list.appendChild(el("li", {}, [el("span", { textContent: "Nenhuma sala aberta agora. Crie a sua e passe o código para os amigos." })]));
         else r.salas.forEach(function (s) {
-          list.appendChild(el("li", {}, [el("div", {}, [el("span", {}, ["Sala de " + s.dono, s.admin ? el("b", { className: "selo", textContent: "ADMIN" }) : null]), el("small", { textContent: (MAPS[s.mapa] || s.mapa) + (s.modo === "livre" ? ", mapa aberto, " : ", corrida, ") + s.jogadores + " de 4" + (s.npcs ? " e " + bots(s.npcs) : "") + (s.correndo ? ", dirigindo agora" : "") + (s.publica ? "" : ", fechada") })]),
-            el("button", { type: "button", textContent: "ENTRAR", disabled: s.jogadores >= 4, onclick: function () { join(s.codigo); } })]));
+          list.appendChild(el("li", {}, [el("div", {}, [el("span", {}, [el("b", { className: "nome", textContent: "Sala de " + s.dono }), s.admin ? el("b", { className: "selo", textContent: "ADMIN" }) : null]), el("small", { textContent: (MAPS[s.mapa] || s.mapa) + (s.modo === "livre" ? ", mapa aberto, " : ", corrida, ") + s.jogadores + " de 4" + (s.npcs ? " e " + bots(s.npcs) : "") + (s.correndo ? ", dirigindo agora" : "") + (s.publica ? "" : ", fechada") })]),
+            seats(s.jogadores),
+            el("button", { type: "button", textContent: s.jogadores >= 4 ? "CHEIA" : "ENTRAR", disabled: s.jogadores >= 4, onclick: function () { join(s.codigo); } })]));
         });
       }
       setTimeout(function () { refreshRooms(list); }, 4000);
     });
+  }
+  function seats(n) { var d = el("span", { className: "lugares", attrs: { "aria-hidden": "true" } }); for (var i = 0; i < 4; i++) d.appendChild(el("i", { className: i < n ? "cheio" : "" })); return d; }
+  function copy(code) {
+    var done = function () { warn("Código " + code + " copiado. Mande para os amigos.", true); };
+    var mark = function () {
+      var range = document.createRange(), pick = window.getSelection(), at = $("online-corpo").querySelector(".codigo");
+      if (!at) return;
+      range.selectNodeContents(at); pick.removeAllRanges(); pick.addRange(range);
+      try { if (document.execCommand("copy")) { done(); return; } } catch (e) {}
+      warn("Não deu para copiar sozinho. O código é " + code + ".");
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code).then(done, mark); else mark();
   }
   function join(code) { run("entrar_sala", { codigo: code, carro: player.carro, visual: player.visual }, joined); }
   function joined(r) {
@@ -220,13 +271,13 @@
     var gone = room.jogadores.filter(function (p) { return !p.pronto; }).length, people = room.jogadores.length;
     var list = el("ul", {}, room.jogadores.map(function (p) {
       var mine = p.lugar === room.lugar;
-      return el("li", {}, [el("div", {}, [tag(p), el("small", { textContent: (mine ? "Você, " : "") + (CARS[p.carro] || p.carro) + (p.pronto ? "" : ", dirigindo") })]), room.manda && !mine ? button("RETIRAR", order("expulsar", p.gamertag)) : null]);
+      return el("li", { className: mine ? "eu" : "" }, [el("div", {}, [tag(p), el("small", { textContent: (mine ? "Você, " : "") + (CARS[p.carro] || p.carro) + (p.pronto ? "" : ", dirigindo") })]), room.manda && !mine ? button("RETIRAR", order("expulsar", p.gamertag)) : null]);
     }));
+    for (var v = people; v < 4; v++) list.appendChild(el("li", { className: "vaga" }, [el("span", { textContent: "Vaga livre" })]));
     var free = room.modo === "livre", most = Math.min(6, MOST - people), rivals = Math.min(room.npcs || 0, most), counts = [];
     for (var n = 0; n <= most; n++) counts.push([n, bots(n)]);
     var set = function (a) { return function (v) { order(a, typeof v === "boolean" ? v ? "1" : "0" : v)(); }; };
-    var controls = room.manda ? [el("h3", { textContent: "Como vai ser" }),
-      el("div", { className: "linha" }, [mapSelect(room.mapa, set("mapa")).box, pick("Modo", onlyFree(room.mapa) ? [["livre", "Mapa aberto"]] : [["corrida", "Corrida"], ["livre", "Mapa aberto"]], room.modo, set("modo")).box, pick("Computador", counts, rivals, set("npcs")).box,
+    var controls = room.manda ? [el("div", { className: "linha" }, [mapSelect(room.mapa, set("mapa")).box, pick("Modo", onlyFree(room.mapa) ? [["livre", "Mapa aberto"]] : [["corrida", "Corrida"], ["livre", "Mapa aberto"]], room.modo, set("modo")).box, pick("Computador", counts, rivals, set("npcs")).box,
         rivals ? pick("Dificuldade", LEVELS.map(function (t, i) { return [i, t]; }), room.nivel, set("nivel")).box : null,
         free ? null : pick("Voltas", LAPS.map(function (l) { return [l, l === 0 ? "As do mapa" : l === 1 ? "1 volta" : l + " voltas"]; }), room.voltas, set("voltas")).box]),
       el("div", { className: "linha" }, [check("Carros batem uns nos outros", room.contato, set("contato")).box, check("Aparecer na lista de salas", room.publica, set("publica")).box])]
@@ -234,8 +285,9 @@
     if (room.manda && gone) controls.forEach(function (c) { Array.prototype.forEach.call(c.querySelectorAll("select"), function (x) { x.disabled = true; }); });
     var state = gone ? "Ainda tem gente dirigindo. Quando todos voltarem para a sala, dá para começar outra." : people < 2 ? "Falta mais alguém. Passe o código para um amigo." : room.manda ? "" : "Esperando o dono da sala começar.";
     var start = button(free ? "ENTRAR NO MAPA" : "COMEÇAR CORRIDA", order("correr"), true); start.disabled = people < 2 || gone > 0;
-    put("SALA", [el("p", {}, ["Código para os amigos entrarem:"]), el("div", { className: "codigo", textContent: room.codigo }), state ? el("p", { textContent: state }) : null,
-      el("div", { className: "linha" }, [room.manda ? start : null, button("SAIR DA SALA", function () { clearTimeout(pollTimer); call("sair_sala"); leftRoom(""); }), room.manda ? button("FECHAR SALA", order("fechar")) : null]), list].concat(controls));
+    put("SALA", [card("Código para os amigos entrarem", [el("div", { className: "convite" }, [el("div", { className: "codigo", textContent: room.codigo }), button("COPIAR", function () { copy(room.codigo); })]), state ? el("p", { textContent: state }) : null]),
+      el("div", { className: "linha" }, [room.manda ? start : null, button("SAIR DA SALA", function () { clearTimeout(pollTimer); call("sair_sala"); leftRoom(""); }), room.manda ? button("FECHAR SALA", order("fechar")) : null]),
+      el("div", { className: "colunas" }, [card("Jogadores, " + people + " de 4", [list]), card("Como vai ser", controls)])]);
   }
 
   // ---------------------------------------------------------------- acompanhar a sala
@@ -398,21 +450,35 @@
   function endNet() { endRace(); hang(); }
 
   // ---------------------------------------------------------------- gravação do progresso
-  var pending = "", saving = false;
-  function flushSave() {
-    if (!pending || saving || !token || !me || me.trocar) return;
-    var data = pending;
-    pending = ""; saving = true;
-    call("salvar", { dados: data }).then(function (r) {
-      saving = false;
-      if (r.erro === "sessao") { expired(); return; }
-      if (r.rede) { if (!pending) pending = data; setTimeout(flushSave, 10000); return; }
+  // "turn" numera os envios: ao fechar a página sai um segundo sem esperar o primeiro, e só o último conta.
+  var pending = "", saving = 0, turn = 0, lastSave = Promise.resolve(true), saved = "ok";
+  var SAVED = { ok: "Tudo salvo na conta", salvando: "Salvando na conta...", rede: "Sem internet. O jogo salva na conta quando ela voltar.", erro: "O último progresso não foi aceito pela conta." };
+  function saveNote() { return el("p", { className: "situacao " + saved, textContent: SAVED[saved], attrs: { role: "status" } }); }
+  function note(now) {
+    saved = now;
+    Array.prototype.forEach.call($("online-corpo").querySelectorAll(".situacao"), function (p) { p.className = "situacao " + now; p.textContent = SAVED[now]; });
+  }
+  function flushSave(leaving) {
+    if (!pending || saving && leaving !== true || !token || !me || me.trocar) return;
+    var data = pending, mine = ++turn, owner = token;
+    pending = ""; saving++;
+    note("salvando");
+    lastSave = call("salvar", { dados: data }).then(function (r) {
+      saving--;
+      if (owner !== token) return !r.erro; // já saiu da conta
+      if (r.erro === "sessao") { expired(); return false; }
+      if (r.rede) { if (!pending && mine === turn) pending = data; note("rede"); setTimeout(flushSave, 10000); return false; }
       // Recusado pelo banco: avisa e guarda; a próxima gravação do jogo tenta de novo.
-      if (r.erro) { if (!pending) pending = data; warn("O progresso não foi salvo na conta: " + r.erro); return; }
-      if (r.revisao !== undefined) game("AccountSaved", r.revisao);
-      flushSave();
+      if (r.erro) { if (!pending && mine === turn) pending = data; note("erro"); warn("O progresso não foi salvo na conta: " + r.erro); return false; }
+      if (r.revisao !== undefined && mine === turn) game("AccountSaved", r.revisao);
+      if (pending) flushSave(); else if (!saving) note("ok");
+      return true;
     });
   }
+  // O jogo junta as mudanças por uns segundos antes de mandar. Isto pede o que estiver guardado agora mesmo.
+  function saveNow() { if (me && !me.trocar && window.rallyInstance) try { window.rallyInstance.SendMessage("Jogo", "SaveNow"); } catch (e) {} }
+  // Página fechando, aba trocada ou celular bloqueado: pode ser a última chance de gravar.
+  function leaving() { saveNow(); flushSave(true); }
 
   // ---------------------------------------------------------------- ligação com o jogo
   function car(line) { var p = String(line).split(";"); if (p.length > 1) player = { carro: p[0], visual: p[1] }; }
@@ -446,16 +512,20 @@
       var now = Date.now();
       if (relay && now - race.sent > 220) { race.sent = now; say({ t: "p", d: text }); }
     },
-    jogoPronto: function () { if (ready && token) restore(false); },
+    jogoPronto: function () { started = true; if (ready && token) restore(false); },
     situacao: function () { return { conta: me, sala: room && room.codigo, corrida: race && { largou: race.went, ligacoes: Object.keys(race.others).map(function (s) { var c = race.others[s].ch; return s + ":" + (c ? c.readyState : "canal"); }) } }; }
   };
   // Sessão guardada no aparelho: entra sozinho ao abrir o jogo.
+  var started = false, again = 0;
   function restore(visible) {
+    clearTimeout(again);
     if (visible) busy(true);
     call("minha_conta").then(function (r) {
       if (visible) busy(false);
       if (me) return;
       if (r.erro === "sessao") { expired(); return; }
+      // Abriu sem internet: tenta de novo sozinho, senão nada do que for feito hoje iria para a conta.
+      if (r.rede && token) again = setTimeout(function () { if (!me && token) restore(false); }, 15000);
       if (r.erro) { if (page === "entrar") warn(r.erro); return; }
       if (r.trocar_senha) me = { gamertag: r.gamertag, admin: r.admin, trocar: true }; else enter(r);
       if (page === "entrar") show(me.trocar ? "trocar" : "salas");
@@ -471,6 +541,7 @@
       e.stopImmediatePropagation();
     }, true);
   });
-  window.addEventListener("pagehide", function () { if (room) { say({ t: "saiu" }); call("sair_sala"); } });
-  window.addEventListener("online", flushSave);
+  document.addEventListener("visibilitychange", function () { if (document.visibilityState === "hidden") leaving(); });
+  window.addEventListener("pagehide", function () { leaving(); if (room) { say({ t: "saiu" }); call("sair_sala"); } });
+  window.addEventListener("online", function () { if (!me && token && started) restore(false); else flushSave(); });
 })();

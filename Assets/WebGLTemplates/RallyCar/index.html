@@ -7,7 +7,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="theme-color" content="#0a1018">
+  <meta name="theme-color" content="#070c14">
   <link rel="manifest" href="app.webmanifest">
   <link rel="icon" href="icone-192.png">
   <link rel="apple-touch-icon" href="icone-192.png">
@@ -18,12 +18,32 @@
   <div id="rally-safe"></div>
 
   <main id="inicio">
-    <h1>RALLY CAR</h1>
-    <p id="estado" role="status">Carregando</p>
-    <div id="barra"><div id="nivel"></div></div>
-    <button id="jogar" type="button" hidden>JOGAR</button>
-    <button id="recarregar" type="button" hidden>RECARREGAR</button>
-    <p id="dica" hidden></p>
+    <!-- Estrada no fim da tarde, desenhada aqui mesmo: aparece antes de qualquer arquivo baixar. -->
+    <svg class="cena" viewBox="0 0 1600 900" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">
+      <defs>
+        <linearGradient id="ceu" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0d1a2e"/><stop offset=".55" stop-color="#3c4d6e"/><stop offset=".82" stop-color="#c9795a"/><stop offset="1" stop-color="#ffc27a"/></linearGradient>
+        <linearGradient id="chao" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a3340"/><stop offset=".3" stop-color="#1a2130"/><stop offset="1" stop-color="#0a111c"/></linearGradient>
+        <linearGradient id="asfalto" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6a5b60"/><stop offset=".25" stop-color="#2b313e"/><stop offset="1" stop-color="#141a25"/></linearGradient>
+      </defs>
+      <rect width="1600" height="470" fill="url(#ceu)"/>
+      <circle cx="1120" cy="428" r="62" fill="#ffe0a3"/>
+      <path d="M0 470V350l150-70 130 62 190-132 170 150 150-60 170 96 120-40 150 64 130-70 140 50 100-30v100z" fill="#2b3650"/>
+      <path d="M0 470v-62l220-48 190 54 260-40 210 62 190-30 240 40 290-46v70z" fill="#1b2538"/>
+      <rect y="468" width="1600" height="432" fill="url(#chao)"/>
+      <path d="M1098 468h44L1760 900H700z" fill="url(#asfalto)"/>
+      <path d="M1098 468L700 900h26L1101 468zM1142 468l618 432h-34L1139 468z" fill="#f2f7ff" opacity=".75"/>
+      <path class="faixa" d="M1120 474L1222 900" stroke="#ffbd3d" stroke-width="9" stroke-dasharray="62 48" fill="none"/>
+      <path d="M1034 538v-40m-60 106v-58m-96 158v-88M1206 538v-40m92 106v-58m150 158v-88" stroke="#ed3321" stroke-width="9" stroke-linecap="round"/>
+    </svg>
+    <div class="quadro">
+      <h1>RALLY CAR</h1>
+      <p id="estado" role="status">Carregando</p>
+      <div id="barra" role="progressbar" aria-label="Carregando o jogo" aria-valuemin="0" aria-valuemax="100"><div id="nivel"></div></div>
+      <p id="sugestao"></p>
+      <button id="jogar" type="button" hidden>JOGAR</button>
+      <button id="recarregar" type="button" hidden>RECARREGAR</button>
+      <p id="dica" hidden></p>
+    </div>
   </main>
 
   <div id="girar">
