@@ -326,8 +326,8 @@ namespace RallyCar
 
         static int KeyOf(Breakable b)
         {
-            if (b.From == Breakable.Source.Item) return (int)b.Item.Kind * 100 + Props.Looks(b.Item.Kind, b.Item.Variant);
-            return 100000 + (int)b.From * 10 + b.Side;
+            if (b.From == Breakable.Source.Item) return (int)b.Item.Kind * 1000 + Props.Looks(b.Item.Kind, b.Item.Variant);
+            return 1000000 + (int)b.From * 10 + b.Side;
         }
 
         Part[] PartsOf(Breakable b)

@@ -207,8 +207,8 @@ namespace RallyCar
                 }
                 MeshBuilder props = RallyCar.Props.Build(Tiles, t, weak, 1);
                 foreach (RallyCar.Props.Item item in t.Items) if (Breakable.For(item) == null) RallyCar.Props.Solids(item, solids);
-                // No nível baixo os prédios ficam lisos.
-                MeshBuilder trim = level == QualityTier.Low ? null : RallyCar.Props.Trim(Tiles, t);
+                // No nível baixo e no celular os prédios ficam lisos: numa cidade grande, os detalhes somam quase 30 MB.
+                MeshBuilder trim = level == QualityTier.Low || GraphicsQuality.IsMobile ? null : RallyCar.Props.Trim(Tiles, t);
                 if (trim != null)
                 {
                     Piece d = Fixed("Detalhes dos prédios", trim, City, false);

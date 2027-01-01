@@ -1,4 +1,3 @@
-#if RALLY_INTEGRADO
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -27,4 +26,3 @@ namespace RallyCar
         }
     }
 }
-#endif

@@ -1,4 +1,3 @@
-#if RALLY_INTEGRADO
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -21,4 +20,3 @@ namespace RallyCar
         }
     }
 }
-#endif
