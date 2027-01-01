@@ -23,6 +23,9 @@ namespace RallyCar
         public bool IsShifting { get { return shiftTimer > 0f; } }
         /// <summary>True enquanto o corte de giro está atuando.</summary>
         public bool OnLimiter { get; private set; }
+        /// <summary>Segura a marcha: empinando, o automático não sobe e o motor fica cortando giro.</summary>
+        public bool Hold;
+        float cutTime;
         /// <summary>Aumenta a cada troca, para o som e o painel reagirem.</summary>
         public int ShiftCount { get; private set; }
 
@@ -54,7 +57,7 @@ namespace RallyCar
             Gear = 1;
             Rpm = IdleRpm;
             shiftTimer = shiftCooldown = 0f;
-            OnLimiter = false;
+            OnLimiter = Hold = false;
             Boost = 0f;
         }
 
@@ -92,6 +95,7 @@ namespace RallyCar
             Rpm += (Mathf.Clamp(target, IdleRpm, RedlineRpm + 250f) - Rpm) * (1f - Mathf.Exp(-dt * 18f));
 
             OnLimiter = !open && driven > RedlineRpm;
+            cutTime = open ? 0f : OnLimiter ? cutTime + dt : Mathf.Max(0f, cutTime - dt * 0.3f);
             if (open) return 0f;
             if (OnLimiter) return -EngineBrake(driven) * ratio;
             float torque = TorqueAt(Rpm) * strength * throttle;
@@ -103,11 +107,13 @@ namespace RallyCar
         {
             float roadRpm = Mathf.Abs(speed) / wheelRadius * RadToRpm * finalDrive;
             float upshift = RedlineRpm * 0.903f, downshift = RedlineRpm * 0.458f;
-            if (Gear < TopGear && roadRpm * ratios[Gear] > upshift) ShiftUp();
+            // Preso no corte de giro com a roda patinando: troca assim mesmo.
+            if (Gear < TopGear && (roadRpm * ratios[Gear] > upshift || cutTime > 0.25f && roadRpm * ratios[Gear] > RedlineRpm * 0.7f)) { if (!Hold) ShiftUp(); }
             else if (Gear > 1 && roadRpm * ratios[Gear] < downshift && roadRpm * ratios[Gear - 1] < upshift - 700f) ShiftDown();
         }
 
-        float EngineBrake(float rpm) { return 25f + 45f * Mathf.Clamp01(rpm / RedlineRpm); }
+        /// <summary>Motor pequeno segura menos: o de uma moto não trava a roda.</summary>
+        float EngineBrake(float rpm) { return (25f + 45f * Mathf.Clamp01(rpm / RedlineRpm)) * Mathf.Min(1f, strength * 1.2f); }
 
         public float TorqueAt(float rpm)
         {

@@ -40,6 +40,12 @@ namespace RallyCar
             new[] { 0, 300, 700, 1500 }, new[] { 0, 250, 700 }, new[] { 0, 300, 800 }, new[] { 0, 500, 1300 }
         };
 
+        static readonly string[] BikeEngine = { "ORIGINAL", "PREPARADO", "FORJADO", "DE CORRIDA", "DE GRANDE PRÊMIO" };
+        static readonly string[] BikeEngineEffect = { "", "+12% de força", "+22% de força, gira mais alto", "+36% de força, corte de giro mais alto", "+50% de força, a fúria das pistas" };
+        /// <summary>Nome e efeito do nível: a moto não troca de motor por um V8.</summary>
+        public static string LevelName(CarSpec car, int part, int level) { return car.Bike && part == Engine ? BikeEngine[level] : Levels[part][level]; }
+        public static string Effect(CarSpec car, int part, int level) { return car.Bike && part == Engine ? BikeEngineEffect[level] : Effects[part][level]; }
+
         public readonly int[] Owned = new int[Count], Fitted = new int[Count];
 
         public static int Top(int part) { return Levels[part].Length - 1; }
@@ -108,8 +114,9 @@ namespace RallyCar
             s.Torque *= EngineForce[e] * TurboForce[t] * ExhaustForce[x];
             s.Redline += e == 1 ? 200f : e == 2 ? 600f : e == 3 ? 400f : 0f;
             // Troca de motor: muda o número de cilindros, o ronco e um pouco do peso.
-            if (e == 3) { s.Cylinders = 6; s.Depth = Mathf.Max(stock.Depth, 1.05f); s.Rough = 0.22f; s.Mass += 25f; }
-            if (e == 4) { s.Cylinders = 8; s.Depth = Mathf.Max(stock.Depth, 1.45f); s.Rough = 0.95f; s.Mass += 60f; }
+            if (stock.Bike) { if (e >= 3) { s.Redline += e * 200f; s.Rough = Mathf.Min(1f, s.Rough + 0.15f); } }
+            else if (e == 3) { s.Cylinders = 6; s.Depth = Mathf.Max(stock.Depth, 1.05f); s.Rough = 0.22f; s.Mass += 25f; }
+            else if (e == 4) { s.Cylinders = 8; s.Depth = Mathf.Max(stock.Depth, 1.45f); s.Rough = 0.95f; s.Mass += 60f; }
             s.Turbo = t == 0 ? stock.Turbo : Mathf.Max(stock.Turbo, 0.6f) + 0.35f * t;
             s.Spool = t == 2 ? 0.95f : t == 3 ? 2.6f : 1.6f;
             s.Loud = x == 0 ? 0f : 0.25f + 0.25f * x;
@@ -117,7 +124,7 @@ namespace RallyCar
             if (t > 0) s.Flames = Mathf.Min(1f, s.Flames + 0.1f);
             s.AntiLag = x == 3;
             s.PipeSize = 1f + 0.16f * x;
-            s.ShiftTime = g == 0 ? 0.16f : g == 1 ? 0.11f : g == 2 ? 0.07f : 0.035f;
+            s.ShiftTime = g == 0 ? stock.ShiftTime : g == 1 ? 0.11f : g == 2 ? 0.07f : 0.035f;
             // Câmbio melhor aproveita a força extra na velocidade final.
             s.FinalDrive *= g == 2 ? 0.96f : g == 3 ? 0.92f : 1f;
             s.Grip *= 1f + (Fitted[Tyres] == 1 ? 0.04f : Fitted[Tyres] == 2 ? 0.08f : Fitted[Tyres] == 3 ? 0.13f : 0f);
@@ -125,7 +132,7 @@ namespace RallyCar
             s.Brakes *= 1f + 0.15f * Fitted[Brakes];
             s.AntiRoll *= 1f + 0.22f * b;
             s.Damper *= 1f + 0.12f * b;
-            s.MassHeight -= 0.02f * b;
+            s.MassHeight -= 0.02f * b * (stock.Bike ? 0.4f : 1f);
             s.Mass *= 1f - 0.06f * w;
             // Tudo que muda o som do motor; carros iguais dividem a mesma voz.
             s.Voice = stock.Key + "." + e + "." + x;

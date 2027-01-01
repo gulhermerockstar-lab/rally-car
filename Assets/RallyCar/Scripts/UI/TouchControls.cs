@@ -14,20 +14,31 @@ namespace RallyCar
         public RectTransform Rim;
 
         int finger = int.MinValue;
-        float angle, lastFinger;
+        float angle, lastFinger, pull;
 
-        void OnDisable() { finger = int.MinValue; angle = 0f; TouchPad.Steer = 0f; Turn(); }
+        void OnDisable() { finger = int.MinValue; angle = pull = 0f; TouchPad.Steer = TouchPad.Pull = 0f; Turn(); }
 
         public void OnPointerDown(PointerEventData e)
         {
             if (finger != int.MinValue) return;
             finger = e.pointerId;
             lastFinger = FingerAngle(e);
+            if (TouchPad.Stick) Push(e);
+        }
+
+        /// <summary>Direcional da moto: distância do dedo ao centro, para os lados e para baixo.</summary>
+        void Push(PointerEventData e)
+        {
+            RectTransform r = (RectTransform)transform;
+            Vector2 center = RectTransformUtility.WorldToScreenPoint(null, transform.TransformPoint(r.rect.center)), d = (e.position - center) / Mathf.Max(1f, r.rect.width * 0.5f * transform.lossyScale.x);
+            angle = Mathf.Clamp(d.x / 0.8f, -1f, 1f) * MaxAngle;
+            pull = Mathf.Clamp01((-d.y - 0.28f) / 0.42f);
         }
 
         public void OnDrag(PointerEventData e)
         {
             if (e.pointerId != finger) return;
+            if (TouchPad.Stick) { Push(e); return; }
             float a = FingerAngle(e);
             // Diferença entre dois ângulos: funciona mesmo passando por cima ou por baixo do centro.
             angle = Mathf.Clamp(angle + Mathf.DeltaAngle(lastFinger, a), -MaxAngle, MaxAngle);
@@ -46,13 +57,20 @@ namespace RallyCar
 
         void Update()
         {
-            if (finger == int.MinValue) angle = Mathf.MoveTowards(angle, 0f, Time.unscaledDeltaTime * 520f);
+            if (finger == int.MinValue) { angle = Mathf.MoveTowards(angle, 0f, Time.unscaledDeltaTime * 520f); pull = 0f; }
+            TouchPad.Pull = TouchPad.Stick ? Mathf.MoveTowards(TouchPad.Pull, pull, Time.unscaledDeltaTime * 6f) : 0f;
             float s = angle / MaxAngle;
             TouchPad.Steer = Mathf.Sign(s) * Mathf.Pow(Mathf.Abs(s), 1.15f);
             Turn();
         }
 
-        void Turn() { if (Rim != null) Rim.localRotation = Quaternion.Euler(0f, 0f, -angle); }
+        void Turn()
+        {
+            if (Rim == null) return;
+            // O guidão desce junto com o dedo quando o piloto puxa.
+            Rim.localRotation = Quaternion.Euler(0f, 0f, TouchPad.Stick ? -angle * 0.35f : -angle);
+            Rim.anchoredPosition = new Vector2(0f, -46f * TouchPad.Pull);
+        }
     }
 
     /// <summary>Acelerador regulável: a altura do dedo define quanto acelera. Soltar corta o acelerador.</summary>

@@ -682,8 +682,26 @@ namespace RallyCar
                 }
                 Set(m, 0f, Rubber);
                 float flap = spec.HalfTrack + 0.01f, fy = spec.WheelRadius * 0.70f + spec.Lift * 0.6f;
-                m.Box(P(side * flap, fy, FrontAxle - ArchRadius - 0.055f), P(0.22f, 0.24f, 0.012f), Black);
-                m.Box(P(side * flap, fy, RearAxle - ArchRadius - 0.055f), P(0.22f, 0.24f, 0.012f), Black);
+                if (!spec.Street) m.Box(P(side * flap, fy, FrontAxle - ArchRadius - 0.055f), P(0.22f, 0.24f, 0.012f), Black);
+                if (!spec.Street) m.Box(P(side * flap, fy, RearAxle - ArchRadius - 0.055f), P(0.22f, 0.24f, 0.012f), Black);
+                if (spec.Street && fine)
+                {
+                    // Entrada de ar atrás da porta: boca funda em gota, com lâmina pintada no meio.
+                    float from = RearAxle + ArchRadius + 0.07f, to = spec.Low ? doors.y - 0.04f : from + 0.16f, y0 = Mathf.Lerp(k[1], k[2], spec.Low ? 0.42f : 0.56f), tall = spec.Low ? 0.17f : 0.07f;
+                    if (spec.Low) to = Mathf.Min(to, from + 0.42f);
+                    int s = side;
+                    for (int i = 0; i < 12; i++)
+                        for (int q = 0; q < 6; q++)
+                        {
+                            float a = i / 12f, b = (i + 1f) / 12f, ta = tall * Mathf.Sin(Mathf.PI * (0.12f + 0.55f * (1f - a))), tb = tall * Mathf.Sin(Mathf.PI * (0.12f + 0.55f * (1f - b))), u = q / 6f - 0.5f, v = (q + 1f) / 6f - 0.5f;
+                            Set(m, 0f, Rubber);
+                            m.Facing(On(Mathf.Lerp(from, to, a), y0 + u * ta + 0.05f * a, s, 0.004f), On(Mathf.Lerp(from, to, b), y0 + u * tb + 0.05f * b, s, 0.004f), On(Mathf.Lerp(from, to, b), y0 + v * tb + 0.05f * b, s, 0.004f), On(Mathf.Lerp(from, to, a), y0 + v * ta + 0.05f * a, s, 0.004f), P(s, 0f, 0f), Black);
+                            if (q != 2) continue;
+                            Set(m, 1f, Paint);
+                            m.Facing(On(Mathf.Lerp(from, to, a), y0 + 0.05f * a - 0.010f, s, 0.010f), On(Mathf.Lerp(from, to, b), y0 + 0.05f * b - 0.010f, s, 0.010f), On(Mathf.Lerp(from, to, b), y0 + 0.05f * b + 0.012f, s, 0.016f), On(Mathf.Lerp(from, to, a), y0 + 0.05f * a + 0.012f, s, 0.016f), P(s, 0f, 0f), White);
+                        }
+                    Set(m, 0f, Rubber);
+                }
                 // Retrovisor: braço achatado, capa preta embaixo e pintada em cima, espelho recuado.
                 float mx = side * (w0 + 0.118f), my = BeltY + 0.045f, mz = f0 - 0.42f;
                 int around = fine ? 20 : 8;
@@ -731,7 +749,7 @@ namespace RallyCar
                 }
             }
             Set(m, 0f, Rubber);
-            if (!spec.Open && !spec.Round && !spec.RoofLamps)
+            if (!spec.Open && !spec.Round && !spec.RoofLamps && !spec.Street)
             {
                 // Tomada de ar do teto: baixa, na cor do carro, com a boca escura.
                 float sy = RoofY + 0.034f, sz = f1 - 0.24f;
@@ -757,7 +775,7 @@ namespace RallyCar
                 Vector3 hook = End(-Keys[Keys.Length - 1][3] * 0.44f, Height(Nose, 0.16f), true);
                 m.Tube(new[] { hook + P(-0.026f, 0f, -0.02f), hook + P(-0.026f, 0f, 0.045f), hook + P(0.026f, 0f, 0.045f), hook + P(0.026f, 0f, -0.02f) }, 0.0075f, 8, new Color(0.75f, 0.03f, 0.02f, 1f), false);
                 float pin = Nose - 0.30f;
-                for (int side = -1; side <= 1; side += 2)
+                for (int side = -1; side <= 1 && !spec.Street; side += 2)
                 {
                     Vector3 q = LidPoint(KeyAt(pin), side * 0.62f);
                     m.Cylinder(q - Vector3.up * 0.004f, q + Vector3.up * 0.006f, 0.020f, 0.017f, 16, Steel, Steel);
@@ -777,9 +795,9 @@ namespace RallyCar
                 }
                 Set(m, 0f, Rubber);
                 float az = Mathf.Lerp(f1, r1, 0.62f);
-                m.Cylinder(P(w1 * 0.49f, RoofY + 0.035f, az), P(w1 * 0.54f, RoofY + 0.45f, az - 0.23f), 0.006f, 0.003f, 5, Black, Black);
+                if (!spec.Street) m.Cylinder(P(w1 * 0.49f, RoofY + 0.035f, az), P(w1 * 0.54f, RoofY + 0.45f, az - 0.23f), 0.006f, 0.003f, 5, Black, Black);
                 // Número no teto.
-                if (fine) StrokeText.Write(m, number, P(0f, RoofY + 0.056f, (f1 + r1) * 0.5f - 0.15f), P(-1f, 0f, 0f), P(0f, 0f, -1f), 0.030f, White);
+                if (fine && !spec.Street) StrokeText.Write(m, number, P(0f, RoofY + 0.056f, (f1 + r1) * 0.5f - 0.15f), P(-1f, 0f, 0f), P(0f, 0f, -1f), 0.030f, White);
             }
         }
 

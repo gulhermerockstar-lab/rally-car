@@ -209,13 +209,13 @@ namespace RallyCar
             homeRun = Press(side, TopLeft, 0f, -330f, 272f, 130f, "CORRER", 62, UiKit.Red, delegate { race.LoadMap(Profile.Map, true, false); });
             Press(side, TopLeft, 288f, -330f, 272f, 130f, "MUNDO\nABERTO", 46, new Color(0.10f, 0.42f, 0.30f, 0.96f), delegate { race.LoadMap(MapInfo.IndexOf("mundo"), true, true); });
             onlineLabel = Press(side, TopLeft, 0f, -474f, 560f, 104f, "ONLINE", 50, UiKit.Solid, delegate { race.Net.OpenPanel(); });
-            Press(side, TopLeft, 0f, -592f, 272f, 100f, "GARAGEM", 46, UiKit.Solid, delegate { shownCar = Profile.Car; Go(Page.Garage); });
+            Press(side, TopLeft, 0f, -592f, 272f, 100f, "GARAGEM\nCARROS E MOTOS", 34, UiKit.Solid, delegate { shownCar = Profile.Car; Go(Page.Garage); });
             Press(side, TopLeft, 288f, -592f, 272f, 100f, "MAPAS", 46, UiKit.Solid, delegate { shownMap = Profile.Map; Go(Page.Maps); });
             Press(side, TopLeft, 0f, -706f, 272f, 92f, "OPÇÕES", 42, UiKit.Solid, delegate { before = Page.Home; Go(Page.Options); });
             screenLabel = Press(side, TopLeft, 288f, -706f, 272f, 92f, "TELA CHEIA", 42, UiKit.Solid, FullScreen);
             // Atalhos só fazem sentido para quem tem teclado.
             UiKit.Shade(ui.Label(UiKit.Rect("Teclas", side, TopLeft, 4f, -816f, 700f, 110f),
-                touching ? "" : "W/S acelera e freia   A/D vira   Espaço freio de mão\nE/Q marchas   T câmbio   C câmera   R volta à pista   L traçado   F farol   Z/X limite", 30, UiKit.Paper, TextAnchor.UpperLeft, false));
+                touching ? "" : "W/S acelera e freia   A/D vira   de moto: W + S dá grau\nEspaço freio de mão   E/Q marchas   T câmbio   C câmera   R volta à pista   L traçado   F farol   Z/X limite", 30, UiKit.Paper, TextAnchor.UpperLeft, false));
         }
 
         void RefreshHome()
@@ -269,7 +269,11 @@ namespace RallyCar
             RectTransform t = UiKit.Rect("Contador", m, BottomRight, -220f, 60f, 520f, 130f);
             carCount = ui.Label(t, "", 44, UiKit.Paper, TextAnchor.MiddleCenter, true);
             UiKit.Shade(carCount);
+            kindLabel = Press(m, BottomRight, -70f, 210f, 360f, 100f, "VER MOTOS", 46, UiKit.Red, delegate { shownCar = CarSpec.All[shownCar].Bike ? 0 : FirstBike; RefreshGarage(); });
         }
+
+        Text kindLabel;
+        static int FirstBike { get { int i = 0; while (i < CarSpec.All.Length - 1 && !CarSpec.All[i].Bike) i++; return i; } }
 
         void Swipe(RectTransform parent)
         {
@@ -313,7 +317,10 @@ namespace RallyCar
             bool enough = Profile.CanPay(s.Price);
             buyLabel.text = enough ? "COMPRAR  " + s.Price : "FALTAM " + (s.Price - Profile.Coins) + " MOEDAS";
             buyLabel.transform.parent.GetComponent<Button>().interactable = enough;
-            carCount.text = (shownCar + 1) + " / " + CarSpec.All.Length + (mine ? "" : "   " + s.Price + " MOEDAS");
+            bool bike = CarSpec.All[shownCar].Bike;
+            int first = bike ? FirstBike : 0, many = bike ? CarSpec.All.Length - FirstBike : FirstBike;
+            kindLabel.text = bike ? "VER CARROS" : "VER MOTOS";
+            carCount.text = (bike ? "MOTO " : "CARRO ") + (shownCar - first + 1) + " / " + many + (mine ? "" : "   " + s.Price + " MOEDAS");
         }
 
         // ------------------------------------------------------------ personalização
@@ -347,9 +354,10 @@ namespace RallyCar
             CarLook l = Profile.Look(shownCar);
             Swatch(0, CarLook.Paints[l.Paint]);
             partValues[1].text = CarLook.Finishes[l.Finish];
-            partValues[2].text = CarLook.Wheels[l.Wheel];
+            bool bike = CarSpec.All[shownCar].Bike;
+            partValues[2].text = (bike ? CarLook.BikeWheels : CarLook.Wheels)[l.Wheel];
             Swatch(3, CarLook.Rims[l.Rim]);
-            partValues[4].text = CarLook.Wings[l.Wing];
+            partValues[4].text = (bike ? CarLook.BikeWings : CarLook.Wings)[l.Wing];
             partValues[5].text = CarLook.Decals[l.Decal];
             Swatch(6, CarLook.Paints[l.DecalColor]);
             partValues[7].text = l.Number.ToString();
@@ -439,8 +447,8 @@ namespace RallyCar
             {
                 int level = viewed.Fitted[i];
                 bool owned = level <= mine.Owned[i];
-                tuneEffects[i].text = level == 0 ? "Peça de fábrica" : CarParts.Effects[i][level];
-                tuneValues[i].text = CarParts.Levels[i][level] + "\n" + (owned ? "MONTADO" : CarParts.Price(CarSpec.All[shownCar], i, level) + " MOEDAS");
+                tuneEffects[i].text = level == 0 ? "Peça de fábrica" : CarParts.Effect(CarSpec.All[shownCar], i, level);
+                tuneValues[i].text = CarParts.LevelName(CarSpec.All[shownCar], i, level) + "\n" + (owned ? "MONTADO" : CarParts.Price(CarSpec.All[shownCar], i, level) + " MOEDAS");
                 tuneValues[i].color = owned ? UiKit.Paper : UiKit.Amber;
             }
             CarSpec now = Profile.Spec(shownCar), next = viewed.Apply(CarSpec.All[shownCar]);

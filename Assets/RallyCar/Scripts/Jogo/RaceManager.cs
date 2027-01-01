@@ -255,7 +255,11 @@ namespace RallyCar
         IEnumerator PickRivals(int from, int count, int middle, float stage, int hard)
         {
             // Ordem de preço também é ordem de desempenho: com mais adversários, a faixa de carros se abre.
-            int range = Mathf.Clamp(count + 2, 5, CarSpec.All.Length), first = Mathf.Clamp(middle - range / 2, 0, CarSpec.All.Length - range);
+            // Quem está de moto corre contra motos.
+            int start = 0, end = CarSpec.All.Length;
+            while (CarSpec.All[start].Bike != CarSpec.All[middle].Bike) start++;
+            while (CarSpec.All[end - 1].Bike != CarSpec.All[middle].Bike) end--;
+            int range = Mathf.Clamp(count + 2, 5, end - start), first = Mathf.Clamp(middle - range / 2, start, end - range);
             int[] pool = Shuffle(range), force = Shuffle(count), called = Shuffle(BotNames.Length);
             for (int k = 0; k < count; k++)
             {
@@ -407,6 +411,8 @@ namespace RallyCar
             }
             drivers[0] = null;
             Waiting = Versus;
+            TouchPad.Stick = Player.Spec.Bike;
+            lesson = Player.Spec.Bike ? 4f : 0f;
             PlaceOnGrid();
             CameraRig.Orbit = false;
             CameraRig.Shift = 0f;
@@ -724,6 +730,7 @@ namespace RallyCar
             }
             if (!Free) UpdatePosition();
             if (Phase == RaceState.Racing) CountDrift(dt);
+            if (lesson > 0f && Phase == RaceState.Racing && (lesson -= dt) <= 0f) Say("PUXE O DIRECIONAL PARA BAIXO\nE ACELERE PARA DAR GRAU");
 
             if (Phase == RaceState.Racing) WatchPlayer(dt);
         }
@@ -750,9 +757,12 @@ namespace RallyCar
             Physics.IgnoreLayerCollision(PlayerLayer, RivalLayer, !contact);
         }
 
+        /// <summary>De moto, um aviso logo depois da largada ensina a empinar.</summary>
+        float lesson;
+
         void CountDrift(float dt)
         {
-            int coins = Drift.Step(dt, Player.SpeedKmh, Player.SlipAngle, Player.GroundedWheels, Player.ForwardSpeed > 0f);
+            int coins = Drift.Step(dt, Player.SpeedKmh, Player.SlipAngle, Player.GroundedWheels, Player.ForwardSpeed > 0f, Player.Lift);
             if (coins > 0) PayDrift(coins);
         }
 
@@ -760,12 +770,12 @@ namespace RallyCar
         {
             Profile.Earn(coins, true);
             voice.PlayOneShot(bank.Coin, 0.35f);
-            Say("DRIFT  +" + coins + " MOEDAS");
+            Say((Drift.Wheelie ? "GRAU  +" : "DRIFT  +") + coins + " MOEDAS");
         }
 
         void PlayerHit(float speed, Vector3 point)
         {
-            if (speed > 4.5f && Phase == RaceState.Racing && Drift.Drop()) Say("DRIFT PERDIDO");
+            if (speed > 4.5f && Phase == RaceState.Racing && Drift.Drop()) Say(Drift.Wheelie ? "GRAU PERDIDO" : "DRIFT PERDIDO");
         }
 
         void Drive(int i, float dt)
@@ -782,7 +792,7 @@ namespace RallyCar
             }
             // Ritmo levemente ajustado pela distância ao jogador, para a disputa não acabar cedo.
             float lead = i == 0 || Versus ? 0f : Progress[i].Total - Progress[0].Total;
-            float pace = Free ? 1f : Mathf.Clamp(1f - lead * LevelBand[(int)Profile.Level], 0.90f, 1.05f);
+            float pace = Map.Explore ? 0.55f : Free ? 1f : Mathf.Clamp(1f - lead * LevelBand[(int)Profile.Level], 0.90f, 1.05f);
             c.Input = drivers[i].Step(dt, c.Body.position, c.Body.rotation * Vector3.forward, c.Body.linearVelocity, c.RoadDistance, c.RoadLateral, gap, side, pace, c.Spec.Grip);
             if ((drivers[i].WantsRespawn || Sunk(i)) && Clear(i, Progress[i].RespawnDistance())) Respawn(i);
         }

@@ -43,6 +43,7 @@ namespace RallyCar
         /// <summary>Saídas do escapamento, no espaço do carro; "exit" é para onde o fogo sai.</summary>
         public Vector3[] Pipes(out Vector3 exit)
         {
+            if (Bike) return Shape.Pipes(out exit);
             if (Open)
             {
                 exit = new Vector3(0f, 0.86f, -0.5f);
@@ -65,21 +66,33 @@ namespace RallyCar
         // Cabine: base (frente, trás, meia largura), teto (frente, trás, meia largura), alturas da cintura e do teto.
         public float[] Cabin;
         public bool Bed, Open, Spare, Boxy, Round;
+        /// <summary>Motor central e frente em cunha: para-choques baixos.</summary>
+        public bool Low;
+        /// <summary>Carro de rua: sem para-barro, antena nem tomada de ar de rally.</summary>
+        public bool Street;
+        /// <summary>Moto: duas rodas à vista, piloto, inclina na curva e empina.</summary>
+        public bool Bike;
+        /// <summary>Desenho da moto; só existe quando Bike.</summary>
+        public BikeShape Shape;
+        /// <summary>Resistência do ar e pressão sobre as rodas.</summary>
+        public float Drag = 0.42f, Downforce = 1.6f;
+        /// <summary>Visual de fábrica: pintura, adesivo, acabamento, cor do adesivo, roda e cor da roda.</summary>
+        public int[] Look = { 0, 2, 0, 4, 0, 0 };
         /// <summary>Quantas luzes auxiliares na frente e onde ficam.</summary>
         public int Lamps = 4;
         public bool RoofLamps;
         /// <summary>Asa que vem de fábrica (índice em CarLook.Wings).</summary>
         public int Wing = 1;
 
-        public Vector3 DriverEye { get { return new Vector3(-0.36f, Cabin[7] - 0.255f + Lift, Cabin[3] - 0.44f); } }
+        public Vector3 DriverEye { get { return Bike ? Shape.Eye : new Vector3(-0.36f, Cabin[7] - 0.255f + Lift, Cabin[3] - 0.44f); } }
 
-        public Vector3 BonnetEye { get { return new Vector3(0f, Cabin[6] + 0.175f + Lift, Cabin[0] - 0.30f); } }
+        public Vector3 BonnetEye { get { return Bike ? Shape.FrontEye : new Vector3(0f, Cabin[6] + 0.175f + Lift, Cabin[0] - 0.30f); } }
         public Vector3 SteeringPivot { get { return DriverEye + new Vector3(0f, -0.20f, 0.58f); } }
 
         /// <summary>Notas de 0 a 1 para a loja.</summary>
-        public float SpeedScore { get { return Mathf.Clamp01((TopSpeedKmh - 185f) / 110f); } }
-        public float PowerScore { get { return Mathf.Clamp01((Torque * 1250f / Mass * (Front > 0.2f && Front < 0.8f ? 1.06f : 0.96f) - 0.45f) / 2.4f); } }
-        public float GripScore { get { return Mathf.Clamp01((Grip - 0.82f) / 0.46f); } }
+        public float SpeedScore { get { return Mathf.Clamp01((TopSpeedKmh - 150f) / 220f); } }
+        public float PowerScore { get { return Mathf.Clamp01((Torque * 1250f / Mass * (Front > 0.2f && Front < 0.8f ? 1.06f : 0.96f) - 0.45f) / 2.9f); } }
+        public float GripScore { get { return Mathf.Clamp01((Grip - 0.82f) / 0.56f); } }
         public float OffRoadScore { get { return Mathf.Clamp01(0.2f + OffRoad * 1.2f); } }
 
         public float TopSpeedKmh { get { return Redline / (FinalDrive * Ratios[6]) * 2f * Mathf.PI / 60f * WheelRadius * 3.6f; } }
@@ -94,16 +107,16 @@ namespace RallyCar
             K(1.66f, 0.24f, 0.80f, 0.862f), K(1.90f, 0.26f, 0.725f, 0.81f), K(2.05f, 0.29f, 0.645f, 0.735f), K(2.12f, 0.36f, 0.56f, 0.665f)
         };
 
-        public static readonly CarSpec[] All =
+        static readonly CarSpec[] Cars =
         {
             new CarSpec
             {
-                Key = "compacto", Brand = "NORVI", Name = "KISKA R", Kind = "COMPACTO", Summary = "Leve e fácil de controlar", Price = 0,
+                Key = "compacto", Look = new[] { 0, 2, 0, 4, 0, 0 }, Brand = "NORVI", Name = "KISKA R", Kind = "COMPACTO", Summary = "Leve e fácil de controlar", Price = 0,
                 Keys = Hatch, Cabin = new[] { 1.02f, -2.03f, 0.765f, 0.22f, -1.62f, 0.575f, 0.945f, 1.425f }
             },
             new CarSpec
             {
-                Key = "seda", Brand = "TOVARO", Name = "BOREAL 4", Kind = "SEDÃ", Summary = "Estável em alta velocidade", Price = 1200,
+                Key = "seda", Look = new[] { 1, 2, 1, 4, 0, 0 }, Brand = "TOVARO", Name = "BOREAL 4", Kind = "SEDÃ", Summary = "Estável em alta velocidade", Price = 1200,
                 Mass = 1360f, Torque = 1.13f, FinalDrive = 4.45f, Grip = 1.02f, Brakes = 1.08f, SteerSlow = 32f, SteerFast = 12f, AntiRoll = 10500f,
                 Cylinders = 4, Depth = 1.12f, Rough = 0.85f, Wing = 2, Lamps = 0,
                 FrontAxle = 1.33f, RearAxle = -1.30f, HalfTrack = 0.80f,
@@ -117,7 +130,7 @@ namespace RallyCar
             },
             new CarSpec
             {
-                Key = "cupe", Brand = "VESTRA", Name = "ZENDA GT", Kind = "CUPÊ", Summary = "Tração traseira, feito para o drift", Price = 2500,
+                Key = "cupe", Look = new[] { 6, 1, 1, 5, 2, 1 }, Brand = "VESTRA", Name = "ZENDA GT", Kind = "CUPÊ", Summary = "Tração traseira, feito para o drift", Price = 2500,
                 Mass = 1180f, Torque = 1.10f, Redline = 7800f, FinalDrive = 4.55f, Front = 0f, Grip = 1.06f, Brakes = 1.12f, SteerSlow = 38f, SteerFast = 14f, AntiRoll = 11000f, MassHeight = 0.33f,
                 Cylinders = 6, Depth = 0.95f, Rough = 0.25f, Turbo = 0.7f, Wing = 1, Lamps = 0,
                 FrontAxle = 1.32f, RearAxle = -1.22f, HalfTrack = 0.80f,
@@ -131,7 +144,7 @@ namespace RallyCar
             },
             new CarSpec
             {
-                Key = "picape", Brand = "GRAUNA", Name = "SERRANA", Kind = "PICAPE", Summary = "Pesada, forte e não teme lama", Price = 3200,
+                Key = "picape", Look = new[] { 11, 3, 0, 4, 4, 2 }, Brand = "GRAUNA", Name = "SERRANA", Kind = "PICAPE", Summary = "Pesada, forte e não teme lama", Price = 3200,
                 Mass = 1750f, Torque = 1.55f, Redline = 5600f, FinalDrive = 4.3f, Grip = 0.96f, Brakes = 1.3f, SteerSlow = 33f, SteerFast = 11f,
                 Spring = 52000f, Damper = 5800f, Travel = 0.30f, AntiRoll = 16000f, MassHeight = 0.44f, OffRoad = 0.45f,
                 Cylinders = 8, Depth = 1.55f, Rough = 0.9f, Turbo = 0.35f, Wing = 0, Lamps = 0, RoofLamps = true, Bed = true, Boxy = true,
@@ -146,7 +159,7 @@ namespace RallyCar
             },
             new CarSpec
             {
-                Key = "suv", Brand = "ALTIRO", Name = "PAMPA X", Kind = "SUV", Summary = "Macio, alto e confiável", Price = 4200,
+                Key = "suv", Look = new[] { 3, 0, 1, 4, 1, 1 }, Brand = "ALTIRO", Name = "PAMPA X", Kind = "SUV", Summary = "Macio, alto e confiável", Price = 4200,
                 Mass = 1620f, Torque = 1.42f, Redline = 6400f, FinalDrive = 4.45f, Grip = 1.01f, Brakes = 1.22f, SteerSlow = 33f, SteerFast = 11.5f,
                 Spring = 48000f, Damper = 5400f, Travel = 0.28f, AntiRoll = 15000f, MassHeight = 0.43f, OffRoad = 0.4f,
                 Cylinders = 6, Depth = 1.3f, Rough = 0.4f, Turbo = 0.6f, Wing = 3, Boxy = true, Lamps = 2, RoofLamps = true, Spare = true,
@@ -161,7 +174,7 @@ namespace RallyCar
             },
             new CarSpec
             {
-                Key = "buggy", Brand = "CALANGO", Name = "DUNA 2", Kind = "BUGGY", Summary = "Só tubos e motor: salta como ninguém", Price = 5200,
+                Key = "buggy", Look = new[] { 2, 6, 0, 4, 4, 2 }, Brand = "CALANGO", Name = "DUNA 2", Kind = "BUGGY", Summary = "Só tubos e motor: salta como ninguém", Price = 5200,
                 Mass = 860f, Torque = 0.98f, Redline = 8200f, FinalDrive = 5.8f, Front = 0.35f, Grip = 0.98f, Brakes = 0.8f, SteerSlow = 38f, SteerFast = 14.5f,
                 Spring = 27000f, Damper = 3300f, Travel = 0.36f, AntiRoll = 6500f, MassHeight = 0.40f, OffRoad = 0.6f,
                 Cylinders = 4, Depth = 0.85f, Rough = 0.7f, Turbo = 0.2f, Wing = 0, Open = true, Lamps = 2, RoofLamps = true, Spare = true,
@@ -176,7 +189,7 @@ namespace RallyCar
             },
             new CarSpec
             {
-                Key = "classico", Brand = "SOLARE", Name = "1968 CORSÁRIO", Kind = "CLÁSSICO", Summary = "Charme antigo e traseira solta", Price = 6500,
+                Key = "classico", Look = new[] { 7, 1, 0, 4, 1, 1 }, Brand = "SOLARE", Name = "1968 CORSÁRIO", Kind = "CLÁSSICO", Summary = "Charme antigo e traseira solta", Price = 6500,
                 Mass = 980f, Torque = 0.90f, Redline = 7600f, FinalDrive = 4.9f, Front = 0f, Grip = 1.02f, Brakes = 0.92f, SteerSlow = 37f, SteerFast = 14f,
                 Spring = 30000f, Damper = 3400f, Travel = 0.25f, AntiRoll = 7000f, MassHeight = 0.34f,
                 Cylinders = 6, Depth = 1.05f, Rough = 0.6f, Turbo = 0f, Wing = 0, Round = true, Lamps = 2,
@@ -191,7 +204,7 @@ namespace RallyCar
             },
             new CarSpec
             {
-                Key = "prototipo", Brand = "KAIRÓS", Name = "K1 PROTO", Kind = "PROTÓTIPO", Summary = "O mais rápido de todos", Price = 12000,
+                Key = "prototipo", Look = new[] { 4, 5, 3, 0, 2, 4 }, Low = true, Brand = "KAIRÓS", Name = "K1 PROTO", Kind = "PROTÓTIPO", Summary = "O mais rápido de todos", Price = 12000,
                 Mass = 1080f, Torque = 1.38f, Redline = 8400f, FinalDrive = 4.75f, Grip = 1.12f, Brakes = 1.25f, SteerSlow = 34f, SteerFast = 13f,
                 Spring = 42000f, Damper = 5000f, Travel = 0.22f, AntiRoll = 13000f, MassHeight = 0.29f,
                 Cylinders = 5, Depth = 1f, Rough = 0.45f, Turbo = 1.3f, Wing = 4, Lamps = 0,
@@ -206,14 +219,28 @@ namespace RallyCar
             }
         };
 
+        /// <summary>Carros e motos à venda: os carros primeiro, as motos depois, cada grupo em ordem de preço (que é também a de desempenho).</summary>
+        public static readonly CarSpec[] All = Line(Cars, Garage.Cars, Garage.Bikes);
+
+        static CarSpec[] Line(CarSpec[] first, CarSpec[] more, CarSpec[] bikes)
+        {
+            System.Collections.Generic.List<CarSpec> all = new System.Collections.Generic.List<CarSpec>(first);
+            all.AddRange(more);
+            all.Sort((a, b) => a.Price.CompareTo(b.Price));
+            System.Collections.Generic.List<CarSpec> two = new System.Collections.Generic.List<CarSpec>(bikes);
+            two.Sort((a, b) => a.Price.CompareTo(b.Price));
+            all.AddRange(two);
+            return all.ToArray();
+        }
+
         static CarSpec() { foreach (CarSpec s in All) s.Refine(); }
 
         /// <summary>Para-choques cheios e verticais, como nos carros de verdade: as tabelas terminam em cunha.</summary>
         void Refine()
         {
             Voice = Key + ".0.0";
-            if (Open) return;
-            float k = Key == "prototipo" ? 0.45f : Round ? 0.6f : Boxy ? 0.8f : 1f;
+            if (Open || Bike) return;
+            float k = Low ? 0.45f : Round ? 0.6f : Boxy ? 0.8f : 1f;
             Keys = (float[][])Keys.Clone();
             int n = Keys.Length;
             float[][] change = { K(0f, -0.09f, 0f, 0.035f), K(0f, -0.05f, 0.005f, 0.012f), K(0f, -0.02f, 0.035f, 0.022f), K(0f, -0.05f, 0.060f, 0.045f), K(0f, -0.075f, 0.062f, 0.045f) };
@@ -231,19 +258,20 @@ namespace RallyCar
         {
             get
             {
+                if (Bike) return new Vector4(0f, 0f, -99f, 0.035f);
                 float f1 = Cabin[3], r1 = Cabin[4];
                 return new Vector4(Mathf.Min(0.36f, 0.13f * (Cabin[0] - Cabin[1])), Mathf.Lerp(f1, r1, Bed ? 0.9f : FourDoors ? 0.36f : 0.42f), Boxy && !Bed ? Mathf.Lerp(f1, r1, 0.72f) : -99f, Round ? 0.06f : 0.035f);
             }
         }
         public bool FourDoors { get { return Key == "seda" || Key == "suv" || Key == "compacto"; } }
-        public Vector4 CabinBase { get { return new Vector4(Cabin[0], Cabin[1], Cabin[2], Cabin[6] + Lift - 0.03f); } }
-        public Vector4 CabinTop { get { return new Vector4(Cabin[3], Cabin[4], Cabin[5], Cabin[7] + Lift); } }
+        public Vector4 CabinBase { get { return Bike ? new Vector4(-50f, -60f, 0.1f, -9f) : new Vector4(Cabin[0], Cabin[1], Cabin[2], Cabin[6] + Lift - 0.03f); } }
+        public Vector4 CabinTop { get { return Bike ? new Vector4(-50f, -60f, 0.1f, -8f) : new Vector4(Cabin[3], Cabin[4], Cabin[5], Cabin[7] + Lift); } }
         /// <summary>Vãos das portas: começo, coluna, fim da porta de trás e altura da soleira.</summary>
         public Vector4 Doors
         {
             get
             {
-                if (Open) return new Vector4(-99f, -99f, -99f, 0f);
+                if (Open || Bike) return new Vector4(-99f, -99f, -99f, 0f);
                 float front = Mathf.Min(Cabin[0] - 0.16f, FrontAxle - Arch - 0.10f), pillar = Pillars.y - 0.02f;
                 return new Vector4(front, pillar, Bed ? Cabin[1] - 0.02f : FourDoors ? RearAxle + Arch + 0.02f : -99f, 0.34f + Lift * 1.4f);
             }
@@ -253,7 +281,7 @@ namespace RallyCar
         {
             get
             {
-                if (Open) return new Vector4(99f, 99f, -99f, 0.5f);
+                if (Open || Bike) return new Vector4(99f, 99f, -99f, 0.5f);
                 return new Vector4(Keys[Keys.Length - 1][0] - 0.17f, Cabin[0] + 0.05f, Cabin[1] - Keys[0][0] > 0.35f && !Bed ? Cabin[1] - 0.04f : -99f, Keys[Keys.Length - 4][3] * 0.80f);
             }
         }
@@ -273,6 +301,8 @@ namespace RallyCar
         public static readonly string[] Finishes = { "BRILHANTE", "METÁLICA", "FOSCA", "PEROLADA", "CROMADA" };
         public static readonly string[] Wheels = { "SEIS RAIOS", "CINCO RAIOS", "MULTIRRAIOS", "FECHADA", "AÇO" };
         public static readonly string[] Wings = { "SEM ASA", "DUPLA", "ALTA", "NO TETO", "GIGANTE" };
+        /// <summary>As mesmas posições, com o nome que têm nas motos.</summary>
+        public static readonly string[] BikeWheels = { "SEIS RAIOS", "CINCO RAIOS", "MULTIRRAIOS", "FECHADA", "RAIADA" }, BikeWings = { "NENHUM", "ASAS CURTAS", "ASAS LARGAS", "MALAS LATERAIS", "MALAS E BAÚ" };
         public static readonly string[] Decals = { "NENHUM", "DUAS FAIXAS", "RAIO", "SAIA E BLUSA", "BANDEIRADA", "CHAMAS", "BLOCOS" };
         public static readonly string[] Heights = { "BAIXA", "NORMAL", "ALTA" };
         public static readonly string[] Lights = { "BRANCO", "AMARELO", "AZULADO", "VERDE", "ROSA" };
@@ -293,9 +323,8 @@ namespace RallyCar
         /// <summary>Visual de fábrica.</summary>
         public static CarLook For(CarSpec spec)
         {
-            int i = CarSpec.IndexOf(spec.Key);
-            int[] paint = { 0, 1, 6, 11, 3, 2, 7, 4 }, decal = { 2, 2, 1, 3, 0, 6, 1, 5 }, wheel = { 0, 0, 2, 4, 1, 4, 1, 2 }, rim = { 0, 0, 1, 2, 1, 2, 1, 4 };
-            return new CarLook { Paint = paint[i], Decal = decal[i], Finish = i == 1 || i == 2 || i == 4 ? 1 : i == 7 ? 3 : 0, DecalColor = i == 7 ? 0 : i == 3 || i == 6 ? 4 : i == 2 ? 5 : 4, Wheel = wheel[i], Rim = rim[i], Wing = spec.Wing };
+            int[] l = spec.Look;
+            return new CarLook { Paint = l[0], Decal = l[1], Finish = l[2], DecalColor = l[3], Wheel = l[4], Rim = l[5], Wing = spec.Wing };
         }
 
         /// <summary>Muda uma parte e dá a volta no fim da lista.</summary>

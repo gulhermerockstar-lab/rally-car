@@ -62,13 +62,33 @@ namespace RallyCar
 
         public void Lamp(out Vector3 position, out Vector3 forward)
         {
-            position = transform.TransformPoint(lampAt);
-            forward = transform.forward;
+            position = pose.TransformPoint(lampAt);
+            // Empinada, o farol mira o céu; só metade disso chega à luz no chão, para a estrada não sumir.
+            forward = bike ? Vector3.Slerp(transform.forward, pose.forward, 0.5f) : transform.forward;
+        }
+
+        /// <summary>Carrega a carroceria, as rodas, o interior e os fachos: a moto inclina e empina tudo de uma vez.</summary>
+        Transform pose;
+        bool bike;
+        Material cabin;
+
+        void Carry()
+        {
+            pose = new GameObject("Corpo").transform;
+            pose.SetParent(transform, false);
+            Body.transform.SetParent(pose, false);
+            BodyFar.transform.SetParent(pose, false);
+            foreach (Transform t in car.WheelVisuals) t.SetParent(pose, false);
+            Interior.transform.SetParent(pose, false);
+            LightCones.transform.SetParent(pose, false);
+            car.Pose = pose;
+            cabin = Cabin.GetComponent<Renderer>().sharedMaterial;
         }
 
         public void Setup(World scenery, bool isPlayer)
         {
             car = GetComponent<CarController>();
+            Carry();
             world = scenery;
             player = isPlayer;
             // Cada carro tem a sua cópia do material, com as cores escolhidas.
@@ -114,10 +134,17 @@ namespace RallyCar
             BodyFar.sharedMesh = model.BodyFar;
             for (int i = 0; i < 4; i++)
             {
-                Wheels[i].sharedMesh = i % 2 == 0 ? model.WheelLeft : model.WheelRight;
-                WheelsFar[i].sharedMesh = i % 2 == 0 ? model.WheelLeftFar : model.WheelRightFar;
+                Wheels[i].sharedMesh = model.Near[i];
+                WheelsFar[i].sharedMesh = model.Far[i];
             }
+            bike = spec.Bike;
+            car.Riding = true;
+            hidden = false;
+            Wheels[3].gameObject.SetActive(true);
+            WheelsFar[3].gameObject.SetActive(true);
             Cabin.sharedMesh = model.Interior;
+            // Os braços do piloto têm a cor do macacão.
+            Cabin.GetComponent<Renderer>().sharedMaterial = bike ? paint : cabin;
             Steering.sharedMesh = model.Steering;
             Steering.transform.localPosition = spec.SteeringPivot;
             Levels.RecalculateBounds();
@@ -138,9 +165,9 @@ namespace RallyCar
             cone.SetColor(Cor, light);
             LampColor = light;
             float nose = spec.Keys[spec.Keys.Length - 1][0], height = spec.Cabin[6] + spec.Lift - 0.27f;
-            lampAt = new Vector3(0f, height + 0.1f, nose + 0.05f);
+            lampAt = bike ? spec.Shape.Lamp : new Vector3(0f, height + 0.1f, nose + 0.05f);
             for (int i = 0; i < LightCones.transform.childCount; i++)
-                LightCones.transform.GetChild(i).localPosition = new Vector3((i == 0 ? -1f : 1f) * (spec.Open ? 0.30f : 0.55f), height, nose - 0.12f);
+                LightCones.transform.GetChild(i).localPosition = bike ? new Vector3((i == 0 ? -0.05f : 0.05f), lampAt.y, lampAt.z - 0.05f) : new Vector3((i == 0 ? -1f : 1f) * (spec.Open ? 0.30f : 0.55f), height, nose - 0.12f);
         }
 
         /// <summary>Cor da poeira e do que gruda na lataria neste mapa.</summary>
@@ -161,10 +188,28 @@ namespace RallyCar
             shownBeam = -1f;
         }
 
-        public void ShowInterior(bool visible) { if (Interior.activeSelf != visible) Interior.SetActive(visible); }
+        bool hidden;
+
+        public void ShowInterior(bool visible)
+        {
+            if (Interior.activeSelf != visible) Interior.SetActive(visible);
+            // De dentro do capacete o piloto some e ficam só os braços.
+            bool hide = visible && bike;
+            if (hide == hidden) return;
+            hidden = hide;
+            Wheels[3].gameObject.SetActive(!hide);
+            WheelsFar[3].gameObject.SetActive(!hide);
+        }
 
         /// <summary>Na garagem o carro aparece lavado.</summary>
-        public void Wash() { dirt = 0f; }
+        public void Wash()
+        {
+            dirt = 0f;
+            if (!bike) return;
+            // E a moto, no cavalete.
+            car.Riding = false;
+            Wheels[3].sharedMesh = WheelsFar[3].sharedMesh = model.Stand;
+        }
 
         public void OnPlaced()
         {
@@ -254,12 +299,12 @@ namespace RallyCar
         /// <summary>Labareda em cada ponteira: miolo azulado, língua laranja, clarão em volta, faíscas e um pouco de fumaça.</summary>
         void Burst(float strength)
         {
-            Vector3 way = transform.TransformDirection(exit), drift = car.Body.linearVelocity;
+            Vector3 way = pose.TransformDirection(exit), drift = car.Body.linearVelocity;
             int tongue = Mathf.RoundToInt(Mathf.Lerp(5f, 11f, strength) * Mathf.Lerp(0.6f, 1f, amount));
             float reach = 0.25f + 0.75f * strength;
             for (int k = 0; k < pipes.Length; k++)
             {
-                Vector3 from = transform.TransformPoint(pipes[k]);
+                Vector3 from = pose.TransformPoint(pipes[k]);
                 Flare(from + way * 0.2f, drift, 0.5f + 0.6f * strength, Glow, 0.10f, 0.12f);
                 // Da ponta para o cano: o miolo quente fica por cima.
                 for (int i = tongue - 1; i >= 0; i--)
@@ -321,7 +366,7 @@ namespace RallyCar
             bool muddy = false;
             for (int i = 0; i < 4; i++)
             {
-                if (close) Spray(i, dt);
+                if (close && !(bike && i % 2 == 1)) Spray(i, dt);
                 muddy |= car.States[i].Grounded && car.States[i].Surface == Surface.Mud;
             }
 
@@ -396,7 +441,7 @@ namespace RallyCar
             if (!visible) return;
             ContactShadow.SetPositionAndRotation(new Vector3(p.x, ground, p.z) + up * 0.035f, Quaternion.LookRotation(along, up));
             float grow = 1f + Mathf.Max(0f, height) * 0.5f, length = car.Spec.Keys[car.Spec.Keys.Length - 1][0] - car.Spec.Keys[0][0];
-            ContactShadow.localScale = new Vector3(car.Spec.HalfTrack * 2.98f * grow, 1f, length * 1.12f * grow);
+            ContactShadow.localScale = new Vector3((bike ? 0.30f : car.Spec.HalfTrack) * 2.98f * grow, 1f, length * 1.12f * grow);
         }
 
         float Ground(Vector3 p) { return world.Tiles.GroundHeight(p.x, p.z); }

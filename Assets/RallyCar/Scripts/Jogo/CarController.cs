@@ -69,6 +69,102 @@ namespace RallyCar
 
         float frontBrake, rearBrake, handbrake;
 
+        // ------------------------------------------------------------ moto
+        /// <summary>Peça que carrega o desenho: na moto ela inclina na curva e empina; no carro fica parada.</summary>
+        public Transform Pose;
+        /// <summary>Quanto a frente da moto está no alto, em graus.</summary>
+        public float Lift { get; private set; }
+        /// <summary>Inclinação da moto na curva, em graus, positiva para a direita.</summary>
+        public float Lean { get; private set; }
+        float liftRate, dive, acceleration, lastForward, wobble;
+        Vector3 steerHead, steerAxis;
+
+        /// <summary>
+        /// Empinar: direcional puxado para baixo e acelerador. A frente sobe até o ponto de equilíbrio e fica balançando ali;
+        /// soltar qualquer um dos dois deixa cair.
+        /// </summary>
+        void Wheelie(float dt)
+        {
+            acceleration = Mathf.Lerp(acceleration, (ForwardSpeed - lastForward) / dt, 0.15f);
+            lastForward = ForwardSpeed;
+            float target = 0f;
+            bool mine = Input.Pull > 0.2f && EffectiveThrottle > 0.2f && Engaged && Drivetrain.Gear > 0 && ForwardSpeed > 1.5f;
+            if (Input.Lift > 0f) target = Input.Lift;
+            else if (GroundedWheels < 2) target = Lift;
+            else if (mine)
+            {
+                // Muito rápido, o vento segura a frente.
+                float top = Spec.Shape.Lift * Mathf.Lerp(1f, 0.45f, Mathf.InverseLerp(45f, 85f, ForwardSpeed));
+                wobble += dt;
+                target = top * Mathf.Lerp(0.6f, 1f, Input.Pull) * Mathf.Lerp(0.6f, 1f, EffectiveThrottle) + 2.2f * Mathf.Sin(wobble * 2.3f) + 1.2f * Mathf.Sin(wobble * 5.1f);
+            }
+            // Arrancada forte alivia a frente sozinha.
+            else if (EffectiveThrottle > 0.9f && Drivetrain.Gear > 0 && Drivetrain.Gear < 3 && ForwardSpeed > 2f) target = Mathf.Clamp((acceleration - 5f) * 1.6f, 0f, 8f);
+            bool rising = target > Lift;
+            liftRate = Mathf.MoveTowards(liftRate, Mathf.Clamp((target - Lift) * (rising ? 3.4f : 5f), -150f, 100f), dt * (rising ? 300f : 480f));
+            Lift += liftRate * dt;
+            if (Lift <= 0f) { Lift = 0f; liftRate = Mathf.Max(0f, liftRate); }
+            Drivetrain.Hold = Lift > 8f;
+            // Freada forte: a traseira alivia.
+            dive = Mathf.Lerp(dive, GroundedWheels > 1 && Lift < 1f ? Mathf.Clamp((-acceleration - 6f) * 0.9f, 0f, 9f) : 0f, 1f - Mathf.Exp(-dt * 7f));
+        }
+
+        /// <summary>A moto deixa um rastro só, no meio; com a frente no alto, só a roda de trás marca o chão.</summary>
+        void OneTrack()
+        {
+            Vector3 right = Body.rotation * Vector3.right;
+            for (int i = 0; i < 4; i++)
+            {
+                WheelState s = States[i];
+                s.Point += right * (i % 2 == 0 ? Spec.HalfTrack : -Spec.HalfTrack);
+                if (i < 2 && Lift > 5f) s.Grounded = false;
+                States[i] = s;
+            }
+        }
+
+        /// <summary>Posição das peças da moto: corpo inclinado, garfo virado e rodas girando.</summary>
+        void Posture(float dt)
+        {
+            BikeShape b = Spec.Shape;
+            float yaw = Vector3.Dot(Body.angularVelocity, Body.rotation * Vector3.up), most = b.Style == BikeShape.Kind.Sport || b.Style == BikeShape.Kind.Grand ? 58f : 47f;
+            float want = GroundedWheels < 2 ? Lean * 0.9f : Mathf.Clamp(Mathf.Atan2(ForwardSpeed * yaw, 9.81f) * Mathf.Rad2Deg, -most, most) * (1f - 0.5f * Mathf.Clamp01(Lift / 50f));
+            Lean = Mathf.Lerp(Lean, want, 1f - Mathf.Exp(-dt * 8f));
+            Quaternion roll = Quaternion.Euler(0f, 0f, -Lean), pitch = Quaternion.Euler(dive - Lift, 0f, 0f);
+            // Empina em volta do eixo de trás; na freada, em volta do da frente.
+            Vector3 about = Lift > dive ? new Vector3(0f, b.RearRadius, Spec.RearAxle) : new Vector3(0f, b.FrontRadius, Spec.FrontAxle);
+            // Deitada, a moto apoia no ombro do pneu, que é mais baixo que o meio.
+            float shoulder = b.RearTyre * 0.45f * (1f - Mathf.Cos(Lean * Mathf.Deg2Rad));
+            Pose.localPosition = roll * (about - pitch * about) + Vector3.up * shoulder;
+            Pose.localRotation = roll * pitch;
+
+            float turn = steer * Mathf.Lerp(0.38f, 0.22f, Mathf.Clamp01(Mathf.Abs(ForwardSpeed) / 12f)), ease = 1f - Mathf.Exp(-30f * dt);
+            Quaternion bars = Quaternion.AngleAxis(turn, steerAxis);
+            for (int i = 0; i < 4; i += 2)
+            {
+                WheelCollider w = Wheels[i];
+                float radius = i == 0 ? b.FrontRadius : b.RearRadius, drop = (travel[i] + travel[i + 1]) * 0.5f * w.suspensionDistance;
+                // No ar e empinando, o garfo estica só um pouco.
+                float y = Mathf.Clamp(w.transform.localPosition.y - drop - w.radius, -0.05f, 0.05f) + radius;
+                spin[i] = Mathf.Repeat(spin[i] + w.rpm * w.radius / radius * 6f * dt, 360f);
+                Vector3 p = new Vector3(0f, y, i == 0 ? Spec.FrontAxle : Spec.RearAxle);
+                spin[i + 1] = Mathf.Lerp(spin[i + 1], p.y, ease);
+                p.y = spin[i + 1];
+                if (i == 0) p = steerHead + bars * (p - steerHead);
+                WheelVisuals[i].localPosition = p;
+                WheelVisuals[i].localRotation = (i == 0 ? bars : Quaternion.identity) * Quaternion.Euler(spin[i], 0f, 0f);
+            }
+            WheelVisuals[1].localPosition = steerHead - bars * steerHead;
+            WheelVisuals[1].localRotation = bars;
+            // O piloto cai um pouco mais para dentro da curva do que a moto.
+            Quaternion sway = Riding ? Quaternion.Euler(0f, turn * 0.5f, -Lean * 0.14f) : Quaternion.identity;
+            Vector3 seat = new Vector3(0f, b.Peg.y + 0.2f, b.Hip.z);
+            WheelVisuals[3].localPosition = seat - sway * seat;
+            WheelVisuals[3].localRotation = sway;
+        }
+
+        /// <summary>Falso na garagem: a moto fica no cavalete, sem piloto.</summary>
+        public bool Riding = true;
+
         /// <summary>Aplica a ficha do carro ao Rigidbody, às rodas e ao motor.</summary>
         public void Configure(CarSpec spec, float raise)
         {
@@ -77,16 +173,34 @@ namespace RallyCar
             Body = GetComponent<Rigidbody>();
             Body.mass = spec.Mass;
             Body.centerOfMass = new Vector3(0f, spec.MassHeight, (spec.FrontAxle + spec.RearAxle) * 0.5f + 0.06f);
+            // A moto tem colisores finos: a inércia calculada deles seria nervosa demais.
+            Body.ResetInertiaTensor();
+            if (spec.Bike)
+            {
+                Body.inertiaTensor = new Vector3(0.62f, 0.70f, 0.24f) * spec.Mass;
+                Body.inertiaTensorRotation = Quaternion.identity;
+            }
             Drivetrain.Configure(spec);
             float heavy = spec.Mass / 1250f * spec.Brakes;
             frontBrake = 2300f * heavy;
             rearBrake = 1500f * heavy;
             handbrake = 4200f * spec.Mass / 1250f;
             Shape(spec);
+            Lift = Lean = liftRate = dive = acceleration = lastForward = 0f;
+            if (Pose != null) { Pose.localPosition = Vector3.zero; Pose.localRotation = Quaternion.identity; }
+            if (spec.Bike)
+            {
+                BikeMeshes drawing = new BikeMeshes(spec, null, false);
+                steerHead = drawing.Head;
+                steerAxis = drawing.SteerAxis;
+                spin[1] = spec.Shape.FrontRadius;
+                spin[3] = spec.Shape.RearRadius;
+            }
             for (int i = 0; i < 4; i++)
             {
                 WheelCollider w = Wheels[i];
                 w.radius = spec.WheelRadius;
+                w.mass = spec.Bike ? 7f : 20f;
                 w.suspensionDistance = spec.Travel;
                 JointSpring s = w.suspensionSpring;
                 s.spring = spec.Spring;
@@ -106,6 +220,15 @@ namespace RallyCar
         {
             if (LowerBox == null || CabinBox == null) return;
             // Acima do chão, para as rodas cuidarem do contato com a pista.
+            if (spec.Bike)
+            {
+                float middle = (spec.FrontAxle + spec.RearAxle) * 0.5f;
+                LowerBox.center = new Vector3(0f, 0.64f, middle);
+                LowerBox.size = new Vector3(0.46f, 0.48f, spec.FrontAxle - spec.RearAxle + 0.45f);
+                CabinBox.center = new Vector3(0f, 1.12f, middle - 0.1f);
+                CabinBox.size = new Vector3(0.42f, 0.55f, 0.7f);
+                return;
+            }
             float[] tail = spec.Keys[0], nose = spec.Keys[spec.Keys.Length - 1];
             float length = nose[0] - tail[0], low = 0.36f + spec.Lift, belt = spec.Cabin[6] + spec.Lift, roof = spec.Cabin[7] + spec.Lift;
             LowerBox.center = new Vector3(0f, (low + belt - 0.08f) * 0.5f, (nose[0] + tail[0]) * 0.5f);
@@ -154,6 +277,7 @@ namespace RallyCar
             foreach (WheelCollider w in Wheels) { w.motorTorque = 0f; w.brakeTorque = 3000f; }
             Drivetrain.Reset();
             steer = 0f;
+            Lift = Lean = liftRate = dive = acceleration = lastForward = 0f;
         }
 
         void FixedUpdate() { if (track != null) Simulate(Time.fixedDeltaTime); }
@@ -175,9 +299,11 @@ namespace RallyCar
 
             ReadWheels(velocity, forward, right);
             Pedals();
+            if (Spec.Bike) Wheelie(dt);
             Steer(dt);
             Drive(dt, forward);
             Stabilize(dt, up, velocity);
+            if (Spec.Bike) OneTrack();
         }
 
         /// <summary>Contato, escorregamento e superfície de cada roda.</summary>
@@ -239,6 +365,8 @@ namespace RallyCar
         void Pedals()
         {
             float throttle = Input.Throttle, brake = Input.Brake;
+            // Na moto, para baixo com o acelerador aberto é grau, e não freio.
+            if (Spec.Bike && Input.Pull > 0.2f && throttle > 0.2f) brake = 0f;
             if (Drivetrain.Mode == GearboxMode.Automatic && Engaged)
             {
                 if (Drivetrain.Gear > 0 && brake > 0.1f && throttle < 0.05f && ForwardSpeed < 0.6f) Drivetrain.SetGear(-1);
@@ -252,7 +380,7 @@ namespace RallyCar
         void Steer(float dt)
         {
             float t = Mathf.Clamp01(Mathf.Abs(ForwardSpeed) / 42f);
-            float limit = Mathf.Lerp(Spec.SteerSlow, Spec.SteerFast, Mathf.Sqrt(t));
+            float limit = Mathf.Lerp(Spec.SteerSlow, Spec.SteerFast, Mathf.Sqrt(t)) * (1f - 0.5f * Mathf.Clamp01(Lift / 60f));
             float target = Input.Steer * limit;
             // Contraesterço automático: as rodas da frente seguem parte do deslizamento.
             if (ForwardSpeed > 4f) target += Mathf.Clamp(SlipAngle, -38f, 38f) * CounterSteer * (1f - 0.55f * Mathf.Abs(Input.Steer) * (Input.Steer * SlipAngle < 0f ? 1f : 0f));
@@ -269,6 +397,8 @@ namespace RallyCar
             float throttle = Engaged ? EffectiveThrottle : 0f;
             float omega = average * RpmToRad;
             float total = Drivetrain.Step(dt, throttle, omega, ForwardSpeed, Wheels[0].radius) * Power;
+            // A moto é leve: a eletrônica entrega só o que os pneus seguram.
+            if (Spec.Bike) total = Mathf.Min(total, Spec.Mass * 9.81f * Spec.WheelRadius * Spec.Grip * 1.15f);
             if (!Engaged) { total = 0f; RevInNeutral(dt); }
 
             float hand = Mathf.Clamp01(Input.Handbrake);
@@ -323,9 +453,9 @@ namespace RallyCar
             for (int i = 0; i < 4; i++) if (States[i].Grounded) soft += States[i].Surface == Surface.DeepSnow ? 0.085f : States[i].Surface == Surface.Mud ? 0.060f : States[i].Surface == Surface.Sand ? 0.045f : States[i].Surface == Surface.Grass ? 0.018f : 0f;
             // Quem está voltando para a estrada atola menos.
             if (soft > 0f && Mathf.Abs(RoadLateral) > 6.5f && Vector3.Dot(velocity, track.At(RoadDistance).Right) * -Mathf.Sign(RoadLateral) > speed * 0.2f) soft *= 0.35f;
-            Vector3 drag = velocity * (-0.42f * speed) + velocity * (-Body.mass * soft * (1f - 0.6f * Spec.OffRoad));
+            Vector3 drag = velocity * (-Spec.Drag * speed) + velocity * (-Body.mass * soft * (1f - 0.6f * Spec.OffRoad));
             Body.AddForce(drag);
-            if (GroundedWheels > 0) Body.AddForce(up * (-1.6f * speed * speed));
+            if (GroundedWheels > 0) Body.AddForce(up * (-Spec.Downforce * speed * speed));
 
             Vector3 spinRate = Body.angularVelocity;
             if (GroundedWheels == 0)
@@ -361,6 +491,7 @@ namespace RallyCar
 
         void Update()
         {
+            if (Spec != null && Spec.Bike && Pose != null) { Posture(Time.deltaTime); return; }
             // As rodas visuais acompanham a carroceria interpolada, sem tremer entre passos da física.
             for (int i = 0; i < WheelVisuals.Length; i++)
             {

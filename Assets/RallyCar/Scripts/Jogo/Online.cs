@@ -326,7 +326,7 @@ namespace RallyCar
             text.Append(number); Put(p.x, 100f); Put(p.y, 100f); Put(p.z, 100f);
             Put(q.x, 10000f); Put(q.y, 10000f); Put(q.z, 10000f); Put(q.w, 10000f);
             Put(v.x, 100f); Put(v.y, 100f); Put(v.z, 100f); Put(w.x, 100f); Put(w.y, 100f); Put(w.z, 100f);
-            Put(c.Input.Steer, 100f); Put(c.Input.Throttle, 100f); Put(c.Input.Brake, 100f); Put(c.Input.Handbrake, 100f); Put(total, 10f);
+            Put(c.Input.Steer, 100f); Put(c.Input.Throttle, 100f); Put(c.Input.Brake, 100f); Put(c.Lift > 1f ? 2f + c.Lift * 0.01f : c.Input.Handbrake, 100f); Put(total, 10f);
         }
 
         void Put(float value, float scale) { text.Append(',').Append(Mathf.RoundToInt(value * scale)); }
@@ -374,7 +374,7 @@ namespace RallyCar
             r.Velocity = v;
             r.Rotation = new Quaternion(q.x / size, q.y / size, q.z / size, q.w / size);
             r.Spin = Vector3.ClampMagnitude(new Vector3(read[11], read[12], read[13]) * 0.01f, 12f);
-            r.Input = new DriveInput { Steer = Mathf.Clamp(read[14] * 0.01f, -1f, 1f), Throttle = Mathf.Clamp01(read[15] * 0.01f), Brake = Mathf.Clamp01(read[16] * 0.01f), Handbrake = Mathf.Clamp01(read[17] * 0.01f) };
+            r.Input = new DriveInput { Steer = Mathf.Clamp(read[14] * 0.01f, -1f, 1f), Throttle = Mathf.Clamp01(read[15] * 0.01f), Brake = Mathf.Clamp01(read[16] * 0.01f), Handbrake = read[17] >= 200f ? 0f : Mathf.Clamp01(read[17] * 0.01f), Lift = Mathf.Clamp(read[17] - 200f, 0f, 70f) };
             r.Total = read[18] * 0.1f;
             r.Heard = Time.unscaledTime;
             r.Fresh = true;

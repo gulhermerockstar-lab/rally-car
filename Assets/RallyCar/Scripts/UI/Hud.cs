@@ -20,7 +20,8 @@ namespace RallyCar
 
         static readonly Vector2 TopLeft = new Vector2(0f, 1f), Top = new Vector2(0.5f, 1f), TopRight = Vector2.one, Bottom = new Vector2(0.5f, 0f);
         static readonly Vector2 BottomLeft = Vector2.zero, BottomRight = new Vector2(1f, 0f), Center = new Vector2(0.5f, 0.5f), Left = new Vector2(0f, 0.5f);
-        const float TopRpm = 9000f;
+        /// <summary>Fim da escala do conta-giros: cresce nas motos, que giram muito mais.</summary>
+        float TopRpm = 9000f;
         GameObject help;
 
         UiKit ui;
@@ -291,6 +292,7 @@ namespace RallyCar
             // O passeio livre pode passar direto para a corrida, sem contagem.
             if (driving)
             {
+                TopRpm = Mathf.Max(9000f, Race.Player.Drivetrain.RedlineRpm * 1.12f);
                 float red = Race.Player.Drivetrain.RedlineRpm * 0.93f / TopRpm;
                 limitMark.anchorMin = new Vector2(red, 1f);
                 limitMark.anchorMax = new Vector2(Race.Player.Drivetrain.RedlineRpm / TopRpm, 1f);
@@ -357,6 +359,8 @@ namespace RallyCar
         const string WaitText = "ESPERANDO OS OUTROS JOGADORES";
         static readonly string[] Times = { "", "DRIFT", "DRIFT  x2", "DRIFT  x3", "DRIFT  x4", "DRIFT  x5" };
 
+        static readonly string[] Wheelies = { "", "GRAU", "GRAU  x2", "GRAU  x3", "GRAU  x4", "GRAU  x5" };
+
         /// <summary>Pontos do drift, de 10 em 10 e no máximo 10 vezes por segundo.</summary>
         void DriftNumbers()
         {
@@ -371,7 +375,8 @@ namespace RallyCar
                 lastDrift = v;
                 driftPoints.text = (v * 10).ToString();
             }
-            if (d.Multiplier != lastTimes) { lastTimes = d.Multiplier; driftTimes.text = Times[Mathf.Clamp(lastTimes, 0, 5)]; }
+            int kind = d.Multiplier + (d.Wheelie ? 10 : 0);
+            if (kind != lastTimes) { lastTimes = kind; driftTimes.text = (d.Wheelie ? Wheelies : Times)[Mathf.Clamp(d.Multiplier, 0, 5)]; }
         }
 
         float nextDrift;
