@@ -40,7 +40,7 @@ namespace RallyCar
         /// <summary>Acerta a volta e o checkpoint pela distância que outro aparelho contou, quando a daqui ficou para trás.</summary>
         public void Sync(float total)
         {
-            if (Finished || total < 0f || Mathf.Abs(total - Total) < 40f) return;
+            if (Finished || !(total >= 0f) || Mathf.Abs(total - Total) < 40f) return; // "!" também recusa NaN
             int lap = Mathf.FloorToInt(total / track.Length), next = 0;
             if (lap >= laps) return;
             float rest = total - lap * track.Length;
