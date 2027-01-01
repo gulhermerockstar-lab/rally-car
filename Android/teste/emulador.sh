@@ -5,10 +5,11 @@ foto() { adb exec-out screencap -p > "fotos/$1.png"; }
 adb install -r RallyCar.apk || exit 1
 adb shell settings put global window_animation_scale 0
 adb shell settings put secure immersive_mode_confirmations confirmed
+adb shell wm size 720x1280; adb shell wm density 320 # menos pontos para desenhar sem placa de vídeo
 adb logcat -c
 adb shell monkey -p $P -c android.intent.category.LAUNCHER 1 > /dev/null
 (adb logcat -v time > fotos/registro.txt) &
-for i in 1 2 3 4 5 6; do sleep 15; foto "abrir$i"; done
+for i in 1 2 3 4 5 6; do sleep 15; foto "abrir$i"; adb get-state > /dev/null 2>&1 || { echo "o emulador caiu, não o jogo"; free -m; sudo dmesg | grep -iE "oom|killed|segfault|trap" | tail; exit 1; }; done
 timeout 900 node Android/teste/online.js; saida=$?
 foto fim
 adb shell dumpsys meminfo $P | head -40 > fotos/memoria.txt

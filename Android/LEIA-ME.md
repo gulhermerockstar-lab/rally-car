@@ -20,6 +20,6 @@ apksigner sign --ks rally-car.keystore RallyCar.apk
 ## Testes
 
 Cada execução abre o jogo em um celular virtual e faz uma corrida online entre o aplicativo e o navegador (`Android/teste`).
-As fotos e o registro ficam no arquivo `teste-android`.
+As fotos e o registro ficam no arquivo `teste-android-...`, um por jeito de desenhar.
 
 Textos e respostas para a loja: `Android/loja/textos.md`.
