@@ -6,6 +6,10 @@ adb install -r RallyCar.apk || exit 1
 adb shell settings put global window_animation_scale 0
 adb shell settings put secure immersive_mode_confirmations confirmed
 adb shell wm size 720x1280; adb shell wm density 320 # menos pontos para desenhar sem placa de vídeo
+# Sem placa de vídeo, a tela inicial do Android trava e o aviso dela cobre o jogo: avisos desligados e um tempo para ela assentar.
+adb shell settings put global hide_error_dialogs 1
+sleep 20
+adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null
 adb logcat -c
 adb shell monkey -p $P -c android.intent.category.LAUNCHER 1 > /dev/null
 (adb logcat -v time > fotos/registro.txt) &
