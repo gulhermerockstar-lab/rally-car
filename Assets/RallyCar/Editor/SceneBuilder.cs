@@ -65,6 +65,7 @@ namespace RallyCar.EditorTools
                 {
                     m.SetTexture("_NeveMapa", snow);
                     m.SetTexture("_GeloMapa", ice);
+                    m.SetTexture("_RochaMapa", rock);
                     foreach (string n in new[] { "Grama", "Terra", "Asfalto" })
                     {
                         m.SetTexture("_" + n + "Cor", AssetFactory.Photo(n + "Cor", true));
@@ -82,6 +83,7 @@ namespace RallyCar.EditorTools
                 trees.SetFloat("_Recorte", 1f);
                 trees.SetFloat("_Cull", (float)CullMode.Off);
                 trees.EnableKeyword("_ALPHATEST_ON");
+                trees.SetFloat("_Vento", 1f);
                 trees.renderQueue = (int)RenderQueue.AlphaTest;
                 EditorUtility.SetDirty(trees);
                 // Desenhadas em lote: sem isto a versão de shader com instancing seria removida do build.
@@ -98,6 +100,9 @@ namespace RallyCar.EditorTools
                 EditorUtility.SetDirty(cards);
                 Material city = AssetFactory.Material("Cidade", "Predio", delegate (Material m) { m.SetTexture("_Parede", wall); });
                 Material rocks = Solid("Pedras", rock, 0.30f, 1f, 1f, 0.45f);
+                rocks.enableInstancing = true; // pedras soltas do Meadow
+                EditorUtility.SetDirty(rocks);
+                AssetFactory.PlantShadow();
                 Material mountains = Solid("Montanhas", rock, 0.10f, 1f, 0.6f, 0.021f);
                 Material props = Solid("Placas", snow, 0.35f, 0f, 0f, 0.5f);
                 Material particle = AssetFactory.Material("NeveSolta", "Particula", delegate (Material m) { m.SetTexture("_BaseMap", puff); });

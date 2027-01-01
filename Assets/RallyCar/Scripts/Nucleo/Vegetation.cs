@@ -16,6 +16,13 @@ namespace RallyCar
         static readonly Vector4 Fir = new Vector4(0f, 0f, 0.5f, 0.5f), SnowFir = new Vector4(0.5f, 0f, 0.5f, 0.5f), Frond = new Vector4(0f, 0.5f, 0.5f, 0.5f),
                                 OldBark = new Vector4(0.51f, 0.51f, 0.48f, 0.48f), PineBark = new Vector4(0.51f, 0.51f, 0.23f, 0.48f), RingBark = new Vector4(0.76f, 0.51f, 0.23f, 0.48f);
         static Vector4 Clump(int i) { i = (i % 3 + 3) % 3; return new Vector4(i == 1 ? 0.5f : 0f, i == 2 ? 0.5f : 0f, 0.5f, 0.5f); }
+        /// <summary>Peso do vento de cada vértice, no canal do número da peça (RallyObjeto.shader): 0 no tronco, até 0,45 na ponta das folhas.</summary>
+        static void Sway(MeshBuilder m, int firstLeaf)
+        {
+            m.Ids.Clear();
+            for (int i = 0; i < m.Vertices.Count; i++) m.Ids.Add(new Vector2(i < firstLeaf ? 0f : 0.45f * Mathf.Clamp01((m.Colors[i].a - 0.3f) * 1.4f), 0f));
+        }
+
         static Vector2 In(Vector4 area, float u, float v) { return new Vector2(area.x + area.z * (0.01f + 0.98f * u), area.y + area.w * (0.01f + 0.98f * v)); }
 
         /// <summary>Altura do modelo antes da escala.</summary>
@@ -43,7 +50,7 @@ namespace RallyCar
             if (kind == TreeKind.Cactus) return Cactus(seed, detail, tint);
             if (kind == TreeKind.Round || kind == TreeKind.Maple) return Crown(seed, detail, tint, false);
             if (kind == TreeKind.Dry) return Crown(seed, detail, tint, true);
-            return Pine(seed, detail == 2 ? 14 : detail == 1 ? 10 : 8, detail == 2 ? 6 : detail == 1 ? 5 : 4, detail == 2, tint, leaf.a > 0f ? Fir : SnowFir);
+            return Pine(seed, detail == 2 ? 19 : detail == 1 ? 10 : 8, detail == 2 ? 5 : detail == 1 ? 5 : 4, detail == 2, tint, leaf.a > 0f ? Fir : SnowFir);
         }
 
         /// <summary>Cores de outono, uma por variante.</summary>
@@ -76,7 +83,8 @@ namespace RallyCar
                 Trunk(m, last, p, 0.24f - 0.10f * (i - 1f) / parts, 0.21f - 0.10f * t, sides, PalmBark, RingBark, (i - 1f) / parts, t);
                 last = p;
             }
-            int fronds = detail == 2 ? 15 : detail == 1 ? 11 : 8, cuts = detail == 2 ? 4 : detail == 1 ? 3 : 2;
+            int firstLeaf = m.Vertices.Count;
+            int fronds = detail == 2 ? 17 : detail == 1 ? 11 : 8, cuts = detail == 2 ? 4 : detail == 1 ? 3 : 2;
             for (int f = 0; f < fronds; f++)
             {
                 float h = Noise.Hash(seed * 31 + f, 73), a = (f + 0.4f * h) * 2.39996f, rise = 0.95f - 1.25f * f / fronds, length = 3.0f + 0.7f * h;
@@ -106,6 +114,7 @@ namespace RallyCar
                     }
                 }
             }
+            Sway(m, firstLeaf);
             return m;
         }
 
@@ -156,11 +165,13 @@ namespace RallyCar
         public static MeshBuilder Shrub(int seed, int detail, Color tint)
         {
             MeshBuilder m = new MeshBuilder();
-            int cards = detail == 2 ? 9 : detail == 1 ? 7 : 4;
+            int cards = detail == 2 ? 15 : detail == 1 ? 7 : 4;
             for (int i = 0; i < cards; i++)
             {
-                float a = i * 2.39996f + seed, r = 0.42f * Mathf.Sqrt(i / (float)cards), h = Noise.Hash(seed * 17 + i, 91), s = (detail == 0 ? 0.66f : 0.52f) * (0.8f + 0.4f * h);
-                Vector3 d = Side(a), p = d * r + Vector3.up * (s * 0.72f), x = Side(a + 1.2f + h), up = (Vector3.up + d * (0.25f + r)).normalized;
+                float a = i * 2.39996f + seed, r = 0.42f * Mathf.Sqrt(i / (float)cards), h = Noise.Hash(seed * 17 + i, 91), s = (detail == 0 ? 0.66f : detail == 1 ? 0.52f : 0.44f) * (0.8f + 0.4f * h);
+                // De perto, a moita é um monte de punhados em duas alturas, mais alta de um lado: nada de bola perfeita.
+                if (detail == 2) r *= 1.25f;
+                Vector3 d = Side(a), p = d * r + Vector3.up * (s * 0.72f + (detail == 2 ? (i % 3) * 0.17f * (1f - r) * (1f + 0.6f * d.x) : 0f)), x = Side(a + 1.2f + h), up = (Vector3.up + d * (0.25f + r)).normalized;
                 Vector3 n = (Vector3.up + d * 0.7f).normalized;
                 Color low = new Color(tint.r * (0.75f + 0.3f * h), tint.g * (0.75f + 0.3f * h), tint.b * 0.9f, 0.4f), top = new Color(tint.r * (0.9f + 0.3f * h), tint.g * (0.9f + 0.3f * h), tint.b, 1f);
                 int v = m.Vertices.Count;
@@ -172,6 +183,7 @@ namespace RallyCar
                 m.Triangles.Add(v); m.Triangles.Add(v + 1); m.Triangles.Add(v + 2);
                 m.Triangles.Add(v + 2); m.Triangles.Add(v + 1); m.Triangles.Add(v + 3);
             }
+            Sway(m, 0);
             return m;
         }
 
@@ -185,7 +197,7 @@ namespace RallyCar
         static MeshBuilder Tuft(int seed, int detail, Color tint)
         {
             MeshBuilder m = new MeshBuilder();
-            int count = detail == 2 ? 11 : detail == 1 ? 8 : 4;
+            int count = detail == 2 ? 16 : detail == 1 ? 8 : 4;
             for (int i = 0; i < count; i++)
             {
                 float h = Noise.Hash(seed * 23 + i, 95), a = i * 2.39996f + seed, r = 2.1f * Mathf.Sqrt((i + 0.3f) / count), w = 0.55f + 0.35f * h, tall = 0.42f + 0.40f * Noise.Hash(seed * 23 + i, 96);
@@ -200,6 +212,7 @@ namespace RallyCar
                 m.Triangles.Add(v); m.Triangles.Add(v + 1); m.Triangles.Add(v + 2);
                 m.Triangles.Add(v + 2); m.Triangles.Add(v + 1); m.Triangles.Add(v + 3);
             }
+            Grassy(m);
             return m;
         }
 
@@ -254,8 +267,21 @@ namespace RallyCar
             float height = flat ? 5.6f : 8.6f;
             Vector3 fork = new Vector3((Noise.Hash(seed, 3) - 0.5f) * 0.8f, height * (flat ? 0.42f : 0.36f), (Noise.Hash(seed, 4) - 0.5f) * 0.8f);
             Vector3 center = new Vector3(fork.x * 1.2f, height * (flat ? 0.80f : 0.62f), fork.z * 1.2f), size = flat ? new Vector3(2.4f, 0.75f, 2.4f) : new Vector3(2.35f, 2.5f, 2.35f);
-            int sides = detail > 0 ? 6 : 3, lobes = flat ? 5 : 7, cards = flat ? (detail == 2 ? 30 : detail == 1 ? 18 : 10) : (detail == 2 ? 49 : detail == 1 ? 28 : 14);
-            Trunk(m, Vector3.zero, fork, 0.25f, 0.16f, sides);
+            int sides = detail > 0 ? 6 : 3, lobes = flat ? 5 : 7, cards = flat ? (detail == 2 ? 40 : detail == 1 ? 18 : 10) : (detail == 2 ? 63 : detail == 1 ? 28 : 14);
+            if (detail < 2) Trunk(m, Vector3.zero, fork, 0.25f, 0.16f, sides);
+            else
+            {
+                // Tronco torto que engrossa no pé, com raízes entrando no chão.
+                Vector3 foot = new Vector3(0f, 0.45f, 0f), waist = fork * 0.55f + Side(seed * 2.1f) * 0.14f;
+                Trunk(m, Vector3.down * 0.2f, foot, 0.40f, 0.255f, 8, Bark, OldBark, 0f, 0.15f);
+                Trunk(m, foot, waist, 0.255f, 0.205f, 8, Bark, OldBark, 0.15f, 0.6f);
+                Trunk(m, waist, fork, 0.205f, 0.17f, 8, Bark, OldBark, 0.6f, 1f);
+                for (int i = 0; i < 4; i++)
+                {
+                    float a = seed + i * 1.57f + 0.5f * Noise.Hash(seed, 140 + i);
+                    Trunk(m, Vector3.up * 0.42f + Side(a) * 0.12f, Side(a) * (0.52f + 0.2f * Noise.Hash(seed, 150 + i)) + Vector3.down * 0.05f, 0.13f, 0.03f, 4);
+                }
+            }
             Vector3[] lobe = new Vector3[lobes];
             float[] wide = new float[lobes];
             for (int i = 0; i < lobes; i++)
@@ -266,9 +292,17 @@ namespace RallyCar
                 float y = top ? 0.60f : flat ? 0.25f * (h - 0.4f) : (i % 2 == 0 ? -0.42f : 0.12f) + 0.25f * (h - 0.5f), r = top ? 0.1f : 0.50f + 0.16f * Noise.Hash(seed + 29, i);
                 lobe[i] = center + Vector3.Scale(new Vector3(Mathf.Sin(a) * r, y, Mathf.Cos(a) * r), size);
                 wide[i] = (flat ? 0.42f : 0.46f) + 0.12f * h;
-                if (detail > 0 || i < 2 && !top) Trunk(m, fork, lobe[i], top ? 0.13f : 0.10f, 0.025f, Mathf.Max(3, sides - 2));
+                if (detail == 2)
+                {
+                    // Galho em dois pedaços: sai deitado e depois sobe.
+                    Vector3 elbow = Vector3.Lerp(fork, lobe[i], 0.5f) + Vector3.down * (top ? 0f : 0.28f) + Side(i * 2.4f + seed) * 0.12f;
+                    Trunk(m, fork, elbow, top ? 0.14f : 0.105f, 0.07f, 5);
+                    Trunk(m, elbow, lobe[i], 0.07f, 0.02f, 4);
+                }
+                else if (detail > 0 || i < 2 && !top) Trunk(m, fork, lobe[i], top ? 0.13f : 0.10f, 0.025f, Mathf.Max(3, sides - 2));
             }
-            float big = (flat ? 0.98f : 1.06f) * (detail == 0 ? 1.62f : detail == 1 ? 1.24f : 1f);
+            int firstLeaf = m.Vertices.Count;
+            float big = (flat ? 0.98f : 1.06f) * (detail == 0 ? 1.62f : detail == 1 ? 1.24f : 0.90f);
             for (int i = 0; i < cards; i++)
             {
                 int l = i % lobes;
@@ -295,7 +329,40 @@ namespace RallyCar
                 m.Triangles.Add(v); m.Triangles.Add(v + 1); m.Triangles.Add(v + 2);
                 m.Triangles.Add(v + 2); m.Triangles.Add(v + 1); m.Triangles.Add(v + 3);
             }
+            Sway(m, firstLeaf);
             return m;
+        }
+
+        /// <summary>Canteiro baixo que forra o chão perto da câmera (Meadow): mato curto e fechado, de uns 3 m.</summary>
+        public static MeshBuilder Meadow(int seed, Color tint)
+        {
+            MeshBuilder m = new MeshBuilder();
+            const int count = 18;
+            for (int i = 0; i < count; i++)
+            {
+                float h = Noise.Hash(seed * 29 + i, 195), g = Noise.Hash(seed * 29 + i, 196), a = i * 2.39996f + seed, r = 1.7f * Mathf.Sqrt((i + 0.3f) / count), w = 0.26f + 0.20f * h, tall = 0.26f + 0.36f * g * g + 0.12f * h;
+                Vector3 p = Side(a) * r, x = Side(a * 1.9f + h * 3f) * w, lean = Side(a + h * 5f) * 0.09f, n = (Vector3.up + Side(a) * 0.12f).normalized;
+                // Cada tufo usa um pedaço da foto do capim, às vezes espelhado: um lote não parece cópia do outro.
+                float tone = 0.78f + 0.40f * h, u0 = i % 2 * 0.5f + 0.02f + 0.16f * g, u1 = u0 + 0.24f;
+                if (i % 3 == 0) { float k = u0; u0 = u1; u1 = k; }
+                Color low = new Color(tint.r * tone * 0.70f, tint.g * tone * 0.78f, tint.b * tone * 0.70f, 0.45f), top = new Color(tint.r * tone, tint.g * tone, tint.b * tone * 0.92f, 1f);
+                int v = m.Vertices.Count;
+                m.Vertex(p - x + Vector3.down * 0.07f, n, new Vector2(u0, 0.01f), low);
+                m.Vertex(p - x + lean + Vector3.up * tall, n, new Vector2(u0, 0.90f), top);
+                m.Vertex(p + x + Vector3.down * 0.07f, n, new Vector2(u1, 0.01f), low);
+                m.Vertex(p + x + lean + Vector3.up * tall, n, new Vector2(u1, 0.90f), top);
+                m.Triangles.Add(v); m.Triangles.Add(v + 1); m.Triangles.Add(v + 2);
+                m.Triangles.Add(v + 2); m.Triangles.Add(v + 1); m.Triangles.Add(v + 3);
+            }
+            Grassy(m);
+            return m;
+        }
+
+        /// <summary>Capim: o pé fica preso no chão e só a ponta balança.</summary>
+        static void Grassy(MeshBuilder m)
+        {
+            m.Ids.Clear();
+            for (int i = 0; i < m.Vertices.Count; i++) m.Ids.Add(new Vector2(m.Colors[i].a > 0.9f ? 0.45f : 0f, 0f));
         }
 
         /// <summary>Pinheiro de ramos recortados: cada ramo é um plano dobrado que cai para os lados.</summary>
@@ -324,9 +391,12 @@ namespace RallyCar
                 {
                     float h0 = Noise.Hash(seed * 101 + w * 13 + b, 5), h1 = Noise.Hash(seed * 77 + b, w + 40);
                     float a = (b + 0.55f * (w % 2) + 0.35f * (h0 - 0.5f)) * 2f * Mathf.PI / branches + seed;
-                    float len = r * (0.86f + 0.3f * h1), droop = 0.52f - 0.30f * t + 0.12f * (h0 - 0.5f);
+                    float len = r * (0.86f + 0.3f * h1), droop;
+                    // Os ramos nascem em alturas desencontradas, caem embaixo e sobem perto da ponta: nada de guarda-chuvas empilhados.
+                    droop = 0.60f - (folded ? 0.74f : 0.42f) * t + 0.34f * (h0 - 0.5f);
+                    len *= 0.80f + 0.42f * Noise.Hash(seed * 59 + w, b + 90);
                     Vector3 dir = new Vector3(Mathf.Sin(a), 0f, Mathf.Cos(a)), side = new Vector3(dir.z, 0f, -dir.x);
-                    Vector3 root = Vector3.up * (y + 0.15f * (h1 - 0.5f)), tip = root + dir * len - Vector3.up * (len * droop);
+                    Vector3 root = Vector3.up * (y + (0.95f * height / whorls) * (h1 - 0.5f)), tip = root + dir * len - Vector3.up * (len * droop);
                     float width = len * (folded ? 0.50f : 0.62f) + 0.12f;
                     Vector3 sag = Vector3.up * (folded ? -width * 0.55f : -width * 0.25f);
                     // Normais apontando para fora e para cima deixam a luz macia, como em folhagem de verdade.
@@ -347,6 +417,7 @@ namespace RallyCar
                     }
                 }
             }
+            Sway(m, 2 * (sides + 1));
             return m;
         }
 

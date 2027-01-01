@@ -19,6 +19,7 @@ Shader "RallyCar/Neve"
         [NoScaleOffset] _TerraRelevo ("Terra: foto do relevo", 2D) = "grey" {}
         [NoScaleOffset] _AsfaltoCor ("Asfalto: foto da cor", 2D) = "grey" {}
         [NoScaleOffset] _AsfaltoRelevo ("Asfalto: foto do relevo", 2D) = "grey" {}
+        [NoScaleOffset] _RochaMapa ("Rocha: normal XY, altura B", 2D) = "grey" {}
         _Molhado ("Asfalto molhado", Range(0, 1)) = 0
         _BatidaA ("Pista, sulco", Color) = (0.765, 0.797, 0.839, 1)
         _BatidaB ("Pista, topo", Color) = (0.925, 0.940, 0.958, 1)
@@ -45,7 +46,29 @@ Shader "RallyCar/Neve"
         #if defined(RALLY_LEVE)
         #define FOTO(t, p) (SAMPLE_TEXTURE2D(t, sampler_GramaCor, (p) * 0.42).rgb * 4.0)
         #else
-        #define FOTO(t, p) (SAMPLE_TEXTURE2D(t, sampler_GramaCor, (p) * 0.42).rgb * 4.0 * lerp(1.0, SAMPLE_TEXTURE2D(t, sampler_GramaCor, float2((p).x * 0.28 + (p).y * 0.96, (p).y * 0.28 - (p).x * 0.96) * 0.071).rgb * 4.0, 0.55))
+        TEXTURE2D(_RochaMapa);
+        // Cada região do chão lê a foto a partir de outro canto, e as vizinhas se misturam: o desenho não se repete em fileiras.
+        // As derivadas vêm de fora para a leitura poder ficar dentro de "if": só a foto que aparece é lida.
+        struct Recorte { float2 uv, dx, dy, deA, deB; float mix; };
+        Recorte Recortar(float2 p, half regiao)
+        {
+            Recorte c;
+            c.uv = p * 0.42; c.dx = ddx(c.uv); c.dy = ddy(c.uv);
+            float n = regiao * 9.0, k = floor(n);
+            c.mix = smoothstep(0.25, 0.75, n - k);
+            c.deA = frac(sin(float2(3.0, 7.0) * k) * 17.13);
+            c.deB = frac(sin(float2(3.0, 7.0) * (k + 1.0)) * 17.13);
+            return c;
+        }
+        half3 Ler(TEXTURE2D_PARAM(t, s), Recorte c)
+        {
+            return lerp(SAMPLE_TEXTURE2D_GRAD(t, s, c.uv + c.deA, c.dx, c.dy).rgb, SAMPLE_TEXTURE2D_GRAD(t, s, c.uv + c.deB, c.dx, c.dy).rgb, c.mix);
+        }
+        float2 Girar(float2 v) { return float2(v.x * 0.28 + v.y * 0.96, v.y * 0.28 - v.x * 0.96) * 0.169; }
+        half3 Foto(TEXTURE2D_PARAM(t, s), Recorte c)
+        {
+            return Ler(TEXTURE2D_ARGS(t, s), c) * 4.0 * lerp(1.0, SAMPLE_TEXTURE2D_GRAD(t, s, Girar(c.uv), Girar(c.dx), Girar(c.dy)).rgb * 4.0, 0.55);
+        }
         #endif
         ENDHLSL
 
@@ -100,7 +123,7 @@ Shader "RallyCar/Neve"
                 half asfalto = saturate(_Asfalto);
                 half gelo = i.cor.r, ao = i.cor.g, batida = i.cor.b;
                 // Asfalto é asfalto mesmo cercado de neve.
-                half nevado = i.soltaA.a * (1.0 - asfalto * batida), camadas = i.soltaB.a;
+                half camadas = i.soltaB.a;
                 float3 paraCamera = _WorldSpaceCameraPos - i.positionWS;
                 float dist = length(paraCamera);
                 half3 V = paraCamera / dist;
@@ -109,13 +132,28 @@ Shader "RallyCar/Neve"
                 half4 fino = SAMPLE_TEXTURE2D(_NeveMapa, sampler_NeveMapa, p * 0.31);
                 half4 medio = SAMPLE_TEXTURE2D(_NeveMapa, sampler_NeveMapa, float2(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8) * 0.067);
                 half4 grande = SAMPLE_TEXTURE2D(_NeveMapa, sampler_NeveMapa, p.yx * 0.0125 + 0.37);
+                // Beirada da pista: o asfalto quebra em lascas e a terra invade em línguas, em vez de um degradê liso.
+            #if defined(RALLY_LEVE)
+                if (_Asfalto > 0.0)
+            #endif
+                {
+                half orla = batida * (1.0 - batida) * 4.0;
+                batida = saturate((batida - 0.5 + orla * ((fino.b - 0.5) * 0.5 + (medio.b - 0.5) * 0.5)) * (1.0 + asfalto * 6.0 + orla) + 0.5);
+                }
+                half nevado = i.soltaA.a * (1.0 - asfalto * batida);
+                half3 chao = normalize(i.normalWS);
                 half2 solta = (fino.xy - 0.5) * 1.3 + (medio.xy - 0.5) * 1.5 + (grande.xy - 0.5) * 0.7;
 
                 // Estrada: sulcos esticados no sentido do movimento (UV = lateral, distância).
                 half4 sulco = SAMPLE_TEXTURE2D(_NeveMapa, sampler_NeveMapa, float2(i.uv.x * 0.42, i.uv.y * 0.034));
                 half4 grao = SAMPLE_TEXTURE2D(_NeveMapa, sampler_NeveMapa, i.uv * 0.9);
                 half2 pisada = half2((sulco.x - 0.5) * 2.1, (sulco.y - 0.5) * 0.25) + (grao.xy - 0.5) * 0.7;
+            #if defined(RALLY_LEVE)
+                half4 vidro = 0.5; // sem gelo no mapa, uma leitura a menos
+                if (_Neve > 0.0 || _Bioma.x > 0.0) vidro = SAMPLE_TEXTURE2D(_GeloMapa, sampler_GeloMapa, p * 0.13);
+            #else
                 half4 vidro = SAMPLE_TEXTURE2D(_GeloMapa, sampler_GeloMapa, p * 0.13);
+            #endif
 
                 // O gelo aparece primeiro nos sulcos: a borda segue o relevo, não um degradê liso.
                 half mascara = saturate((gelo - 0.5 + (sulco.b - 0.5) * 0.9) * 4.0 + 0.5) * step(0.02, gelo);
@@ -123,6 +161,27 @@ Shader "RallyCar/Neve"
                 pisada = lerp(pisada, (grao.xy - 0.5) * 0.55, asfalto);
                 half2 nxy = lerp(lerp(solta, pisada, batida), poca, mascara) * _Relevo;
                 half miudo = 0.5, pedra = 0.0;
+            #if !defined(RALLY_LEVE)
+                // Inclinação: no barranco a grama rala e mostra a terra; no paredão sobra a rocha, com a foto projetada de lado.
+                half tombo = 1.0 - chao.y + (medio.b - 0.5) * 0.16 + (grande.b - 0.5) * 0.14;
+                half solo = smoothstep(0.045, 0.15, tombo) * (1.0 - nevado) * (1.0 - batida) * (1.0 - camadas);
+                // O barranco da estrada (UV = lateral e distância, diferente do lugar no mapa) é terra empurrada, não pedra.
+                half penha = smoothstep(0.17, 0.33, tombo) * (1.0 - batida) * step(abs(i.uv.x - p.x) + abs(i.uv.y - p.y), 0.05);
+                // Acostamento: faixa de cascalho e terra pisada entre o asfalto e o mato.
+                half acosta = asfalto * (1.0 - batida) * (1.0 - nevado) * saturate((i.cor.b - 0.10 + (medio.b - 0.5) * 0.7 + (fino.b - 0.5) * 0.5) * 5.0) * step(0.004, i.cor.b);
+                half3 lasca = 0.5, desvio = 0.0;
+                float3 rx = ddx(i.positionWS) * 0.21, ry = ddy(i.positionWS) * 0.21;
+                if (penha > 0.01)
+                {
+                    float3 q = i.positionWS * 0.21;
+                    half2 lado = chao.xz * chao.xz + 0.001;
+                    lado /= lado.x + lado.y;
+                    half3 a = SAMPLE_TEXTURE2D_GRAD(_RochaMapa, sampler_GramaCor, q.zy, rx.zy, ry.zy).rgb, b = SAMPLE_TEXTURE2D_GRAD(_RochaMapa, sampler_GramaCor, q.xy, rx.xy, ry.xy).rgb;
+                    half3 larga = SAMPLE_TEXTURE2D_GRAD(_RochaMapa, sampler_GramaCor, float2(q.x + q.z, q.y) * 0.23, float2(rx.x + rx.z, rx.y) * 0.23, float2(ry.x + ry.z, ry.y) * 0.23).rgb;
+                    lasca = (a * lado.x + b * lado.y) * 0.6 + larga * 0.4;
+                    desvio = (half3(0, a.y - 0.5, a.x - 0.5) * lado.x + half3(b.x - 0.5, b.y - 0.5, 0) * lado.y) * 2.2 * penha;
+                }
+            #endif
                 // Foto do chão: grama onde a cor é verde, terra no resto e asfalto na pista. Na neve não entra.
                 half3 foto = 1.0;
                 half fotoAltura = 0.5;
@@ -130,15 +189,31 @@ Shader "RallyCar/Neve"
                 if (temFoto)
                 {
                     half verde = saturate((i.soltaA.g + i.soltaB.g) / max(i.soltaA.r + i.soltaB.r, 0.01) * 5.0 - 4.7) * (1.0 - batida) * step(0.02, i.cor.a);
+                #if !defined(RALLY_LEVE)
+                    verde *= (1.0 - solo) * (1.0 - acosta);
+                #endif
                     half manto = saturate((fino.b - 0.5) * 1.6 + verde * 2.0 - 0.5) * step(0.01, verde) * i.cor.a;
                     half pista = asfalto * batida;
+                #if defined(RALLY_LEVE)
                     foto = lerp(FOTO(_TerraCor, p), FOTO(_GramaCor, p), manto);
                     foto = lerp(dot(foto, half3(0.3, 0.59, 0.11)).xxx, foto, 0.55);
                     if (_Asfalto > 0.0) foto = lerp(foto, FOTO(_AsfaltoCor, p), pista);
-                #if !defined(RALLY_LEVE)
-                    half3 rel = lerp(SAMPLE_TEXTURE2D(_TerraRelevo, sampler_GramaCor, p * 0.42).rgb, SAMPLE_TEXTURE2D(_GramaRelevo, sampler_GramaCor, p * 0.42).rgb, manto);
-                    if (_Asfalto > 0.0) rel = lerp(rel, SAMPLE_TEXTURE2D(_AsfaltoRelevo, sampler_GramaCor, p * 0.42).rgb, pista);
+                #else
+                    Recorte rec = Recortar(p, grande.b);
+                    half3 rel = half3(0.5, 0.5, 0.5);
+                    if (pista < 0.99)
+                    {
+                        half3 f0 = 0.0, r0 = 0.0;
+                        if (manto < 0.99) { f0 = Foto(TEXTURE2D_ARGS(_TerraCor, sampler_GramaCor), rec) * (1.0 - manto); r0 = Ler(TEXTURE2D_ARGS(_TerraRelevo, sampler_GramaCor), rec) * (1.0 - manto); }
+                        if (manto > 0.01) { f0 += Foto(TEXTURE2D_ARGS(_GramaCor, sampler_GramaCor), rec) * manto; r0 += Ler(TEXTURE2D_ARGS(_GramaRelevo, sampler_GramaCor), rec) * manto; }
+                        foto = lerp(dot(f0, half3(0.3, 0.59, 0.11)).xxx, f0, 0.55);
+                        rel = r0;
+                    }
+                    if (pista > 0.01) { foto = lerp(foto, Foto(TEXTURE2D_ARGS(_AsfaltoCor, sampler_GramaCor), rec), pista); rel = lerp(rel, Ler(TEXTURE2D_ARGS(_AsfaltoRelevo, sampler_GramaCor), rec), pista); }
                     half firme = (1.0 - nevado) * (1.0 - mascara);
+                    // No paredão a foto de cima sairia esticada: lá quem manda é a rocha.
+                    foto = lerp(foto, half3(1, 1, 1), penha);
+                    rel = lerp(rel, half3(0.5, 0.5, 0.5), penha);
                     nxy = lerp(nxy, nxy * 0.45 + (rel.xy - 0.5) * lerp(1.9, 1.3, pista), firme);
                     fotoAltura = lerp(0.5, rel.b, firme);
                 #endif
@@ -156,10 +231,23 @@ Shader "RallyCar/Neve"
                 half gr = 0.07 + 0.15 * frac(gs * 3.7);
                 pedra = saturate((gr - length(gd)) / 0.035) * step(0.86, gs) * junto * (1.0 - nevado) * (1.0 - asfalto * batida) * (1.0 - mascara);
                 nxy += gd / gr * pedra * 0.8;
+                nxy *= 1.0 - 0.7 * penha;
             #endif
 
-                half3 N = normalize(i.normalWS);
+                half3 N = chao;
                 half3 T = normalize(cross(N, half3(0, 0, 1))), B = cross(T, N);
+            #if !defined(RALLY_LEVE)
+                // Areia e pó: marolas do vento, só onde o segundo chão é claro e amarelado.
+                half duna = saturate((i.soltaC.r + i.soltaC.g - 0.62) * 5.0) * saturate((i.soltaC.r - i.soltaC.b * 1.4) * 6.0) * smoothstep(0.35, 0.75, 1.0 - i.cor.a) * (1.0 - batida) * (1.0 - penha) * saturate(1.4 - dist / 45.0);
+                half marola = 0.0;
+                if (duna > 0.01)
+                {
+                    float fase = p.x * 7.1 + p.y * 4.3 + medio.b * 9.0 + grande.b * 30.0;
+                    marola = sin(fase) * duna;
+                    nxy += half2(0.34, 0.20) * cos(fase) * duna;
+                }
+                N += desvio;
+            #endif
                 N = normalize(N + T * nxy.x + B * nxy.y);
 
                 half altura = fino.b * 0.45 + medio.b * 0.35 + grande.b * 0.2;
@@ -176,9 +264,27 @@ Shader "RallyCar/Neve"
                 corOutra *= 1.0 + camadas * faixa * 0.55;
                 corOutra = Natural(corOutra);
                 corSolta = lerp(corSolta, corOutra, outro);
+            #if !defined(RALLY_LEVE)
+                // Campos de centenas de metros: um mais seco, outro mais fechado. De longe é isto que quebra o tapete igual.
+                half campo = SAMPLE_TEXTURE2D(_NeveMapa, sampler_NeveMapa, float2(p.y + p.x * 0.4, p.x - p.y * 0.4) * 0.00083 + 0.23).b;
+                corSolta *= lerp(half3(1, 1, 1), lerp(half3(0.74, 0.84, 0.76), half3(1.24, 1.12, 0.94), smoothstep(0.34, 0.66, campo * 0.7 + vasto * 0.3)), (1.0 - nevado) * (1.0 - 0.6 * camadas));
+                corSolta *= 1.0 + 0.10 * marola;
+                // Neve: crosta soprada pelo vento em algumas áreas e, na beira da pista, a sujeira que o pneu joga.
+                corSolta *= 1.0 - nevado * (0.16 * smoothstep(0.44, 0.60, campo * 0.5 + grande.b * 0.5) + 0.10 * (1.0 - altura));
+                corSolta = lerp(corSolta, half3(0.40, 0.36, 0.31), nevado * i.cor.b * (1.0 - i.cor.b) * 4.0 * smoothstep(0.42, 0.62, fino.b * 0.6 + medio.b * 0.4) * 0.55);
+                half3 corSolo = lerp(half3(0.215, 0.150, 0.092), i.soltaC * 0.75, 0.35) * (0.62 + 0.76 * altura);
+                corSolta = lerp(corSolta, corSolo, solo * (1.0 - 0.6 * outro));
+                corSolta = lerp(corSolta, half3(0.270, 0.232, 0.186) * (0.55 + 0.9 * fino.b), acosta * 0.9);
+                half3 corRocha = lerp(half3(0.190, 0.182, 0.172), Natural(i.soltaC), 0.25 + 0.75 * camadas) * (1.0 + (0.30 + 0.25 * camadas) * faixa);
+                corSolta = lerp(corSolta, lerp(corRocha, corSolta, camadas * 0.3) * (0.42 + 1.15 * lasca.b), penha * (1.0 - nevado));
+            #endif
                 // Neve não para em encosta íngreme: aparece a rocha, em faixas que seguem o relevo.
-                half rocha = smoothstep(0.10, 0.30, 1.0 - normalize(i.normalWS).y + (grande.b - 0.5) * 0.34 + (medio.b - 0.5) * 0.20) * nevado * (1.0 - batida);
-                corSolta = lerp(corSolta, half3(0.150, 0.145, 0.142) * (0.55 + 0.9 * medio.b) * (1.0 + 0.35 * faixa), rocha * 0.92);
+                half rocha = smoothstep(0.10, 0.30, 1.0 - chao.y + (grande.b - 0.5) * 0.34 + (medio.b - 0.5) * 0.20) * nevado * (1.0 - batida);
+                corSolta = lerp(corSolta, half3(0.150, 0.145, 0.142) * (0.55 + 0.9 * medio.b) * (1.0 + 0.35 * faixa)
+                #if !defined(RALLY_LEVE)
+                    * lerp(1.0, 0.5 + lasca.b, penha)
+                #endif
+                    , rocha * 0.92);
                 half trilha = lerp(saturate(sulco.b * 1.25 + (grao.b - 0.5) * 0.5), grao.b, asfalto);
                 half3 corBatida = lerp(_BatidaA.rgb, _BatidaB.rgb, trilha);
                 half3 corPlaca = lerp(_PlacaA.rgb, _PlacaB.rgb, lerp(medio.b, saturate(vidro.b * 0.9 + 0.12), nevado));
@@ -201,6 +307,21 @@ Shader "RallyCar/Neve"
                     remendo = dentroR * ha;
                     albedo *= 1.0 - remendo * (frac(sorte2 * 71.0) > 0.35 ? 0.24 : -0.14);
                     albedo *= 1.0 - 0.5 * emenda * ha;
+                    // Trincas: cobras de piche onde a prefeitura selou, e couro de jacaré nas trilhas de roda dos trechos mais gastos.
+                    half longe = saturate(1.25 - dist / 70.0), gasto = smoothstep(0.47, 0.60, vasto * 0.55 + grande.b * 0.45);
+                    if (longe > 0.01)
+                    {
+                        half veio = SAMPLE_TEXTURE2D(_NeveMapa, sampler_NeveMapa, float2(i.uv.x * 0.040, i.uv.y * 0.017) + 0.19).b;
+                        half grossura = max(fwidth(veio), 0.0016);
+                        half cobra = saturate((0.0045 - abs(veio - 0.5)) / grossura + 0.5) * longe * (1.0 - gasto * 0.5) * (1.0 - remendo);
+                        half jacare = SAMPLE_TEXTURE2D(_GeloMapa, sampler_GeloMapa, p * 0.47 + 0.3).b;
+                        half trilhaR = 1.0 - smoothstep(0.3, 1.15, abs(abs(abs(i.uv.x) - 2.7) - 0.8));
+                        jacare = smoothstep(0.25, 0.7, jacare) * trilhaR * gasto * longe * (1.0 - remendo);
+                        albedo *= 1.0 - piche * max(cobra * 0.62, jacare * 0.50);
+                    }
+                    // Poeira e cascalho trazidos do acostamento se juntam na beira, onde ninguém passa.
+                    half beirada = smoothstep(4.7, 6.1, abs(i.uv.x) + (medio.b - 0.5) * 1.6) * piche * saturate(i.cor.b < 0.999 || abs(i.uv.x) < 6.0 ? 1.0 : 0.0) * (1.0 - nevado);
+                    albedo = lerp(albedo, half3(0.20, 0.175, 0.145), beirada * (0.15 + 0.5 * fino.b));
                 #endif
                     // Mancha de óleo no meio de cada faixa, entre as rodas; e a pista mais clara onde quase ninguém passa.
                     half miolo = 1.0 - smoothstep(0.10, 0.55, abs(abs(i.uv.x) - 2.7));
@@ -227,7 +348,7 @@ Shader "RallyCar/Neve"
                 liso = lerp(liso, lerp(lerp(0.52, 0.72, beira), 0.96, poca2), molhado * piche);
                 albedo *= 1.0 - (0.34 + 0.14 * beira) * molhado * piche;
                 // Terra e grama: mais escuras, com lâminas de água barrenta nas baixadas da estrada.
-                half lamina = (1.0 - nevado) * (1.0 - piche) * funda * saturate(batida * 1.1 + 0.12 * step(0.99, normalize(i.normalWS).y) * (1.0 - batida));
+                half lamina = (1.0 - nevado) * (1.0 - piche) * funda * saturate(batida * 1.1 + 0.12 * step(0.99, chao.y) * (1.0 - batida));
                 albedo *= 1.0 - barro * (0.28 + 0.12 * batida + 0.12 * beira * batida);
                 liso = lerp(liso, lerp(lerp(0.34, 0.58, beira), 0.94, lamina), barro * (0.50 + 0.50 * batida));
                 albedo *= 1.0 - 0.12 * _Chuva * nevado;
@@ -236,7 +357,7 @@ Shader "RallyCar/Neve"
                 poca2 = max(poca2, lamina * barro);
                 // Água funda engole o grão do chão.
                 albedo *= 1.0 - 0.45 * poca2;
-                N = normalize(lerp(N, normalize(i.normalWS), poca2 * 0.97));
+                N = normalize(lerp(N, chao, poca2 * 0.97));
             #if !defined(RALLY_LEVE)
                 // Anéis das gotas batendo na água.
                 if (_Chuva > 0.05 && poca2 > 0.05 && dist < 24.0)
