@@ -444,7 +444,7 @@ namespace RallyCar
             // A mesma voz serve ao piso solto e à água do asfalto molhado: raramente aparecem juntos.
             bool spray = softShare < 0.3f && hardShare > 0.2f && wet > 0.15f;
             if (spray) soft.Set(bank.Wet, hardShare * wet * Mathf.Clamp01(speed / 130f) * 0.50f, 0.80f + speed / 420f, dt);
-            else soft.Set(bank.Roll(loose), softShare * Mathf.Clamp01(speed / 85f) * 0.62f * inside, 0.72f + speed / 260f, dt);
+            else soft.Set(bank.Roll(loose), softShare * Mathf.Clamp01(speed / 85f) * 0.52f * inside, 0.72f + speed / 260f, dt);
             // No asfalto seco a borracha canta; molhado, quase não canta: só chia.
             float sing = Mathf.Clamp01((hardSlide - 2.4f) / 7f);
             squeal.Set(bank.Squeal, hardShare * sing * Mathf.Clamp01(speed / 12f + hardSlide / 14f) * 0.46f * (1f - 0.72f * wet), 0.84f + Mathf.Clamp01(hardSlide / 22f) * 0.34f, dt, 16f);
@@ -455,12 +455,13 @@ namespace RallyCar
             // Suspensão: a descida que o chão interrompeu de repente.
             thumped -= dt;
             float fall = car.Body.linearVelocity.y, knock = fall - lastFall;
-            lastFall = fall;
-            if (knock > 1.5f && knock < 30f && thumped <= 0f && car.GroundedWheels > 0 && dt > 0f)
+            // Comparado com a média dos últimos centésimos, e não com o quadro anterior: dá o mesmo a 30 e a 60 quadros.
+            lastFall += knock * (1f - Mathf.Exp(-dt * 14f));
+            if (knock > 0.9f && knock < 30f && thumped <= 0f && car.GroundedWheels > 0 && dt > 0f)
             {
                 thumped = 0.16f;
-                Effect(Random.Range(0.86f, 1.12f)).PlayOneShot(bank.Thump, Mathf.Clamp01((knock - 1.0f) / 6f) * (0.55f + 0.25f * Ear.Inside));
-                ControlSettings.Shake(Mathf.Clamp01(knock / 8f), 0.2f, 110);
+                Effect(Random.Range(0.86f, 1.12f)).PlayOneShot(bank.Thump, Mathf.Clamp01((knock - 0.5f) / 4f) * (0.55f + 0.25f * Ear.Inside));
+                ControlSettings.Shake(Mathf.Clamp01(knock / 5f), 0.2f, 110);
             }
         }
     }

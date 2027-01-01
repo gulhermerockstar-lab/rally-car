@@ -130,6 +130,15 @@ namespace RallyCar
             int k = warmed++;
             if (k < birds.Length) { if (birds[k] == null) birds[k] = CarAudio.Bank.Clip("Bicho", NatureSounds.Bird(k)); return; }
             if (k == birds.Length) { if (horn == null) horn = CarAudio.Bank.Clip("Buzina", NatureSounds.Horn()); return; }
+            switch (k - birds.Length - 1)
+            {
+                case 0: if (city == null) city = Make(0); return;
+                case 1: if (leaves == null) leaves = Make(1); return;
+                case 2: if (breeze == null) breeze = Make(2); return;
+                case 3: if (crickets == null) crickets = Make(3); return;
+                case 4: if (sea == null) sea = Make(4); return;
+                case 5: if (roof == null) roof = Make(5); return;
+            }
             CarAudio mine = race.Player.GetComponent<CarAudio>();
             if (mine.Sounds == null || !mine.Sounds.Warm()) warm = 1e9f;
         }
