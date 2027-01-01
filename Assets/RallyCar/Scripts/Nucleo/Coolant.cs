@@ -4,7 +4,7 @@ namespace RallyCar
 {
     /// <summary>
     /// Temperatura da água do motor, estimada pelo que o carro está fazendo: acelerar em giro alto esquenta, o ar da velocidade
-    /// esfria e motor batido esquenta mais. Só informa: o que tira força do motor continua sendo o estrago.
+    /// esfria, e motor batido ou radiador furado esquenta mais. Só informa: quem tira força do motor é o carro.
     /// </summary>
     public class Coolant
     {

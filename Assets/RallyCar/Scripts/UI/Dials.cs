@@ -122,7 +122,7 @@ namespace RallyCar
             int l = Mathf.RoundToInt(throttleLimit * 100f);
             if (l != lastLimit) { lastLimit = l; limit.text = l >= 100 ? "" : "ACEL. ATÉ " + l + "%"; }
 
-            water.Step(dt, car.EffectiveThrottle, Mathf.Clamp01(revs / redline), car.SpeedKmh, car.Health);
+            water.Step(dt, car.EffectiveThrottle, Mathf.Clamp01(revs / redline), car.SpeedKmh, Mathf.Min(car.Health, 1f - 0.75f * car.Overheat));
             int t = Mathf.RoundToInt(water.Degrees);
             if (t != lastHeat)
             {

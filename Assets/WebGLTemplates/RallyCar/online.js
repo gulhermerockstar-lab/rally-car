@@ -392,6 +392,8 @@
       saving = false;
       if (r.erro === "sessao") { expired(); return; }
       if (r.rede) { if (!pending) pending = data; setTimeout(flushSave, 10000); return; }
+      // Recusado pelo banco: avisa e guarda; a próxima gravação do jogo tenta de novo.
+      if (r.erro) { if (!pending) pending = data; warn("O progresso não foi salvo na conta: " + r.erro); return; }
       if (r.revisao !== undefined) game("AccountSaved", r.revisao);
       flushSave();
     });

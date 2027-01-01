@@ -74,6 +74,8 @@ namespace RallyCar
             layout = controls;
             touching = phone;
             Meter = PlayerPrefs.GetInt(MeterKey, 0) == 1;
+            // Esc nas opções abertas pela pausa volta à pausa, e não à corrida.
+            race.Escape = () => page == Page.Options || page == Page.Install || escaped == Time.frameCount;
             BuildHome();
             BuildGarage();
             BuildWorkshop();
@@ -167,13 +169,15 @@ namespace RallyCar
             if (k.escapeKey.wasPressedThisFrame) Back();
         }
 
+        int escaped = -1;
+
         void Back()
         {
             if (page == Page.Garage || page == Page.Maps) Home();
             else if (page == Page.Workshop || page == Page.Creator) Go(Page.Garage);
             else if (page == Page.Parts) CloseParts();
             else if (page == Page.World) CloseWorld();
-            else if (page == Page.Options || page == Page.Install) Go(before);
+            else if (page == Page.Options || page == Page.Install) { escaped = Time.frameCount; Go(before); }
             else if (page == Page.Layout) CloseLayout();
         }
 
@@ -646,6 +650,7 @@ namespace RallyCar
             {
                 if (cardRoutes[i].enabled) continue;
                 yield return null;
+                if (cardRoutes[i].enabled) continue; // a página foi reaberta e a outra volta já desenhou este
                 Rect area;
                 cardRoutes[i].texture = MiniMap.Paint(new TrackLayout(MapInfo.All[i]), 256, out area);
                 cardRoutes[i].enabled = true;
