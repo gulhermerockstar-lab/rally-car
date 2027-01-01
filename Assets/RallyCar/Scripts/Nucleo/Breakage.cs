@@ -201,8 +201,9 @@ namespace RallyCar
     }
 
     /// <summary>
-    /// Lataria que amassa: cada batida empurra os pontos perto dela para dentro, com dobras, e as normais acompanham.
-    /// A zona da frente e a de trás cedem mais; a cabine resiste. Os pontos guardam onde estavam de fábrica.
+    /// Lataria que amassa: cada batida empurra os pontos perto dela para dentro, com vincos, e as normais acompanham.
+    /// A zona da frente e a de trás cedem mais; a cabine resiste; capô e tampa dobram para cima em telhado.
+    /// Os pontos guardam onde estavam de fábrica.
     /// </summary>
     public class Crumple
     {
@@ -216,40 +217,77 @@ namespace RallyCar
         public Crumple(IList<Vector3> points, IList<Vector3> normals, CarSpec spec)
         {
             int n = points.Count;
-            Rest = new Vector3[n]; Now = new Vector3[n]; Normals = new Vector3[n]; straight = new Vector3[n]; Wear = new float[n];
+            Rest = new Vector3[n]; Now = new Vector3[n]; Normals = new Vector3[n]; straight = new Vector3[n]; Wear = new float[n]; gone = new bool[n];
             for (int i = 0; i < n; i++) { Rest[i] = Now[i] = points[i]; Normals[i] = straight[i] = normals[i]; }
             front = spec.Cabin[0] + 0.05f;
             rear = spec.Cabin[4] - 0.25f;
             give = 1f;
+            keys = spec.Keys;
+            lift = spec.Lift;
+        }
+
+        readonly float[][] keys;
+        readonly float lift;
+
+        /// <summary>Quanto o ponto é do capô ou da tampa: 1 no alto da carroceria, 0 mais de um palmo abaixo. Depende só do lugar, para a chapa não abrir nas quinas.</summary>
+        float Lid(Vector3 p)
+        {
+            int k = 1;
+            while (k < keys.Length - 1 && keys[k][0] < p.z) k++;
+            float top = Mathf.Lerp(keys[k - 1][2], keys[k][2], (p.z - keys[k - 1][0]) / (keys[k][0] - keys[k - 1][0])) + lift;
+            return Mathf.Clamp01(1f - (top - p.y) / 0.12f);
         }
 
         /// <summary>Volta ao desenho de fábrica.</summary>
         public void Mend()
         {
-            for (int i = 0; i < Rest.Length; i++) { Now[i] = Rest[i]; Normals[i] = straight[i]; Wear[i] = 0f; }
+            for (int i = 0; i < Rest.Length; i++) { Now[i] = Rest[i]; Normals[i] = straight[i]; Wear[i] = 0f; gone[i] = false; }
         }
 
         /// <summary>Fundo do amassado para uma mudança de velocidade, em m/s.</summary>
         public static float DepthOf(float change) { return Mathf.Clamp((change - 0.4f) * 0.034f, 0f, 0.46f); }
 
-        static float Wave(Vector3 p) { return Mathf.Sin(p.x * 11f + 1.3f) * Mathf.Sin(p.y * 13f + p.z * 3f) * Mathf.Sin(p.z * 10f + 0.7f); }
+        /// <summary>Dobra de chapa: sobe e desce em linha reta entre -1 e 1, com quina no topo, em vez da onda lisa do mar.</summary>
+        static float Crease(float x)
+        {
+            x = x * 0.5f - Mathf.Floor(x * 0.5f);
+            return 1f - Mathf.Abs(x * 4f - 2f);
+        }
 
-        Vector3 Push(Vector3 p, Vector3 at, Vector3 into, float depth, float radius, float left)
+        readonly bool[] gone;
+        /// <summary>A peça caiu: os pontos dela viram um só, dentro do carro, e não desenham nada.</summary>
+        public void Hide(sbyte[] map, int part)
+        {
+            for (int i = 0; i < Now.Length && i < map.Length; i++) if (map[i] == part) { gone[i] = true; Now[i] = new Vector3(0f, 0.55f, 0f); }
+        }
+
+        /// <summary>Chapa amarrotada: duas famílias de vincos cruzados, sem repetir igual dos dois lados.</summary>
+        static float Wave(Vector3 p) { return 0.6f * Crease(p.x * 3.1f + p.y * 1.7f + p.z * 0.9f + 0.4f) + 0.4f * Crease(p.y * 4.3f - p.x * 1.9f + p.z * 3.7f); }
+
+        Vector3 Push(Vector3 p, Vector3 at, Vector3 into, float depth, float radius, float left, float flat)
         {
             Vector3 q = p - at;
             float deep = Vector3.Dot(q, into), side = (q - into * deep).magnitude;
             float w = Mathf.Clamp01(1f - side / radius);
-            w = w * w * (3f - 2f * w) * Mathf.Exp(-Mathf.Max(0f, deep + 0.10f) * 1.9f);
+            // Meio redondo, meio cônico: o ponto da batida fica marcado.
+            w = Mathf.Lerp(w * w * (3f - 2f * w), w * w, 0.25f) * Mathf.Exp(-Mathf.Max(0f, deep + 0.10f) * 1.9f);
             if (w < 0.004f) return Vector3.zero;
             // A cabine é uma gaiola: cede menos.
             float cage = Mathf.Clamp01((front - p.z) * 3f) * Mathf.Clamp01((p.z - rear) * 3f);
             w *= (1f - 0.55f * cage) * left * give;
             float fold = Wave(p);
-            Vector3 d = into * (depth * w * (1f + 0.45f * fold));
-            // Chapa comprimida dobra para cima, em ondas ao longo da batida.
-            float ripple = Mathf.Sin(deep * 17f + side * 4f);
-            d.y += depth * w * (1f - w * 0.6f) * 0.34f * ripple * (1f - Mathf.Abs(into.y));
-            d.x += depth * w * 0.16f * fold;
+            Vector3 d = into * (depth * w * (1f + (0.28f + 0.22f * Mathf.Abs(into.x)) * fold));
+            // Chapa comprimida dobra em vincos ao longo da batida, cada vez mais fracos para longe dela.
+            float ripple = Crease(deep * 6.5f + side * 1.6f + at.x);
+            d.y += depth * w * (1f - w * 0.6f) * 0.26f * ripple * (1f - Mathf.Abs(into.y));
+            // Capô e tampa (chapas deitadas) cedem no meio e sobem em telhado, com a quina atravessada.
+            float roof = flat * Mathf.Abs(into.z) * (1f - cage);
+            if (roof > 0.01f)
+            {
+                float ridge = 1f - Mathf.Abs(deep - 0.66f) / 0.34f, across = 1f - side / radius;
+                if (ridge > 0f && across > 0f) d.y += depth * ridge * across * roof * left * 0.30f;
+            }
+            d.x += depth * w * 0.10f * fold;
             return d;
         }
 
@@ -263,16 +301,18 @@ namespace RallyCar
             for (int i = 0; i < Now.Length; i++)
             {
                 Vector3 p = Now[i];
+                if (gone[i]) continue;
                 if ((p - at).sqrMagnitude > 6.25f) continue;
                 float used = (p - Rest[i]).magnitude, left = Mathf.Clamp01(1f - used / Most);
-                Vector3 d = Push(p, at, into, depth, radius, left);
+                float flat = Lid(Rest[i]);
+                Vector3 d = Push(p, at, into, depth, radius, left, flat);
                 float size = d.magnitude;
                 if (size < 0.0008f) continue;
                 any = true;
                 // A normal gira junto com a chapa: mede-se a mesma deformação em dois pontos vizinhos.
                 Vector3 n = Normals[i], u = Vector3.Cross(n, Mathf.Abs(n.y) < 0.9f ? Vector3.up : Vector3.right).normalized, v = Vector3.Cross(n, u);
                 const float e = 0.012f;
-                Vector3 a = u * e + Push(p + u * e, at, into, depth, radius, left) - d, b = v * e + Push(p + v * e, at, into, depth, radius, left) - d;
+                Vector3 a = u * e + Push(p + u * e, at, into, depth, radius, left, flat) - d, b = v * e + Push(p + v * e, at, into, depth, radius, left, flat) - d;
                 Vector3 turned = Vector3.Cross(a, b);
                 if (Vector3.Dot(turned, n) < 0f) turned = turned * -1f;
                 if (turned.sqrMagnitude > 1e-12f) Normals[i] = Vector3.Slerp(n, turned.normalized, 0.85f).normalized;

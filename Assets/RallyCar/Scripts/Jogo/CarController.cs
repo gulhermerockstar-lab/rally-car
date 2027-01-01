@@ -4,8 +4,8 @@ using UnityEngine;
 namespace RallyCar
 {
     /// <summary>
-    /// Carro de rally 4x4 com Rigidbody e WheelCollider: suspensão, transferência de peso, câmbio, ABS,
-    /// controle de tração leve, barras estabilizadoras e aderência que muda com a superfície.
+    /// Carro com Rigidbody e WheelCollider: suspensão independente, transferência de peso, câmbio, diferenciais, ABS,
+    /// controle de tração leve, barras estabilizadoras e pneus que sentem a carga, a temperatura e o piso.
     /// Jogador e adversários usam exatamente este mesmo componente.
     /// </summary>
     [RequireComponent(typeof(Rigidbody))]
@@ -18,6 +18,8 @@ namespace RallyCar
             public Vector3 Point, Normal;
             public float Slide;        // velocidade de escorregamento no chão (m/s)
             public Surface Surface;
+            public float Load;         // peso sobre a roda, em relação ao dela parada (1 = parado)
+            public float Skid;         // quanto passou do ponto em que o pneu mais agarra: 0 = agarrado, 1 = arrastando de vez
         }
 
         [Header("Rodas: frente-esq, frente-dir, trás-esq, trás-dir")]
@@ -88,6 +90,25 @@ namespace RallyCar
         /// <summary>Estado de cada roda: inteira, pneu estourado ou arrancada.</summary>
         public readonly Tyre[] Tyres = new Tyre[4];
         readonly float[] worn = new float[4];
+        readonly float[] heat = { Warm, Warm, Warm, Warm }, bald = new float[4];
+        /// <summary>Temperatura do pneu: 0 = gelado, 0,4 a 0,8 = no ponto, acima de 1 = passado e escorregando.</summary>
+        public float TyreHeat(int i) { return heat[i]; }
+        /// <summary>Borracha gasta, de 0 (novo) a 1 (careca).</summary>
+        public float TyreWear(int i) { return bald[i]; }
+        const float Warm = 0.42f;
+
+        /// <summary>Estrago da frente (radiador e direção) e de trás (escape e porta-malas), de 0 a 1.</summary>
+        public float FrontHurt { get; private set; }
+        public float RearHurt { get; private set; }
+        /// <summary>Radiador furado: o motor esquenta com o pé embaixo e esfria andando solto. Perto de 1, perde força e solta vapor.</summary>
+        public float Overheat { get; private set; }
+        /// <summary>A asa caiu numa batida: a traseira perde parte da pressão do ar.</summary>
+        public bool WingLost;
+        /// <summary>Suspensão torta de uma roda, de 0 a 1.</summary>
+        public float Bent(int i) { return bend[i] / 11f; }
+        /// <summary>ABS ou controle de tração trabalhando agora, para o painel.</summary>
+        public bool AbsActive { get; private set; }
+        public bool TractionActive { get; private set; }
         /// <summary>Explodiu: sem motor até ser restaurado.</summary>
         public bool Wrecked { get; private set; }
         /// <summary>Carro de outro aparelho: as batidas daqui só amassam; o estrago vem de quem o dirige.</summary>
@@ -226,6 +247,7 @@ namespace RallyCar
                 s.spring = spec.Spring * Soft * stiff;
                 s.damper = spec.Damper * 0.86f * Mathf.Sqrt(stiff);
                 s.targetPosition = 0.5f;
+                damper[i] = s.damper;
                 w.suspensionSpring = s;
                 w.forceAppPointDistance = 0.12f;
                 // O ponto fica no alto do curso; em repouso a roda desce metade e apoia no chão. "raise" sobe só a carroceria.
@@ -239,10 +261,14 @@ namespace RallyCar
         const float Soft = 0.76f;
 
         /// <summary>Suspensão torta fica arriada: o carro batido anda caído para aquele lado.</summary>
+        readonly float[] damper = new float[4];
+
         void Sag(int i)
         {
             JointSpring s = Wheels[i].suspensionSpring;
             s.targetPosition = 0.5f + bend[i] * 0.016f;
+            // Amortecedor batido segura menos: a roda torta quica.
+            s.damper = damper[i] * (1f - 0.045f * bend[i]);
             Wheels[i].suspensionSpring = s;
         }
 
@@ -250,6 +276,9 @@ namespace RallyCar
         public void Mend()
         {
             Health = 1f;
+            FrontHurt = RearHurt = Overheat = 0f;
+            WingLost = false;
+            for (int i = 0; i < 4; i++) { heat[i] = Warm; bald[i] = 0f; abs[i] = 1f; }
             Grace = 3f;
             Wrecked = false;
             stalled = Draft = 0f;
@@ -274,8 +303,13 @@ namespace RallyCar
             if (change < Scratch) return;
             // A lataria cede fácil e absorve a pancada; a mecânica, protegida atrás dela, só sofre nas batidas fortes.
             if (!Puppet && change > 13f) stalled = Mathf.Max(stalled, Mathf.Min(0.8f, change * 0.03f));
-            if (!Puppet) Health = Mathf.Max(0.04f, Health - Mathf.Max(0f, change - 3f) * 0.011f * Fragile);
             Vector3 at = transform.InverseTransformPoint(point), way = transform.InverseTransformDirection(into);
+            // Cada lado guarda uma coisa: o motor sofre mais na ponta em que ele fica, e menos quando a pancada é na outra ou na porta.
+            bool nose = way.z < -0.6f, tail = way.z > 0.6f;
+            float motor = nose ? (Spec.RearEngine ? 0.70f : 1.10f) : tail ? (Spec.RearEngine ? 1.10f : 0.55f) : 0.80f;
+            if (!Puppet) Health = Mathf.Max(0.04f, Health - Mathf.Max(0f, change - 3f) * 0.011f * motor * Fragile);
+            if (nose) FrontHurt = Mathf.Min(1f, FrontHurt + Mathf.Max(0f, change - 2f) * 0.035f);
+            if (tail) RearHurt = Mathf.Min(1f, RearHurt + Mathf.Max(0f, change - 2f) * 0.035f);
             float depth = Crumple.DepthOf(change) * 0.6f;
             if (Mathf.Abs(way.z) > 0.6f)
             {
@@ -369,7 +403,7 @@ namespace RallyCar
             RoadDistance = distance;
             RoadLateral = lateral;
 
-            ReadWheels(velocity, forward, right);
+            ReadWheels(dt);
             Pedals();
             Steer(dt);
             Drive(dt, forward);
@@ -377,9 +411,10 @@ namespace RallyCar
         }
 
         /// <summary>Contato, escorregamento e superfície de cada roda.</summary>
-        void ReadWheels(Vector3 velocity, Vector3 forward, Vector3 right)
+        void ReadWheels(float dt)
         {
             GroundedWheels = 0;
+            float rest = 4f / (Body.mass * 9.81f);
             for (int i = 0; i < 4; i++)
             {
                 WheelCollider w = Wheels[i];
@@ -400,39 +435,112 @@ namespace RallyCar
                     Vector3 v = Body.GetPointVelocity(hit.point);
                     float slipLong = w.rpm * RpmToRad * w.radius - Vector3.Dot(v, wheelForward), slipSide = Vector3.Dot(v, wheelRight);
                     s.Slide = Mathf.Sqrt(slipLong * slipLong + slipSide * slipSide);
+                    float run = Mathf.Max(3f, Mathf.Abs(Vector3.Dot(v, wheelForward))), a = slipLong / (run * peakAlong[i]), b = slipSide / (run * peakSide[i]);
+                    s.Skid = Mathf.Clamp01((Mathf.Sqrt(a * a + b * b) - 1f) * 0.6f) * Mathf.Clamp01(s.Slide * 0.6f);
+                    // O peso de verdade: o da mola mais o que a barra estabilizadora e o batente põem ou tiram.
+                    float spring = sprung[i] = Mathf.Max(1f, hit.force), whole = Mathf.Max(0f, spring + extra[i]), soft = 1f - Mathf.Exp(-dt * 25f);
+                    s.Load = Mathf.Lerp(s.Load, Mathf.Min(3f, whole * rest), soft);
+                    pressed[i] = Mathf.Lerp(pressed[i], Mathf.Clamp(whole / spring, 0.4f, 1.6f), soft);
                     travel[i] = Mathf.Clamp01((-transform.InverseTransformPoint(hit.point).y + w.transform.localPosition.y - w.radius) / w.suspensionDistance);
+                    States[i] = s;
                     SetGrip(i, s.Surface);
                 }
                 else
                 {
-                    s.Slide = 0f;
+                    s.Slide = s.Skid = s.Load = 0f;
                     travel[i] = 1f;
+                    sprung[i] = 0f;
                 }
                 States[i] = s;
+                Rub(i, dt);
             }
         }
 
+        /// <summary>
+        /// Aderência de cada roda. O pneu carregado agarra mais, mas não na mesma proporção: por isso jogar o peso para um lado
+        /// ou para uma ponta custa aderência no total. Temperatura, borracha gasta e suspensão torta entram de leve.
+        /// </summary>
         void SetGrip(int i, Surface surface)
         {
             bool rear = i >= 2;
             // O freio de mão solta a lateral das rodas de trás: é o que inicia o drift.
             int hand = rear ? Mathf.RoundToInt(Input.Handbrake * 4f) : 0;
-            int key = (int)surface * 8 + hand + (int)Tyres[i] * 1000 + Mathf.RoundToInt(TrackLayout.Rain * 8f) * 10000;
+            float load = States[i].Load, hard = Hardness(surface);
+            // pressed: a mola não conta ao PhysX o que a barra e o batente fazem; sense: pneu carregado rende menos.
+            float sense = Mathf.Clamp(1f - 0.06f * (load - 1f), 0.86f, 1.06f) * pressed[i];
+            float rubber = 1f - hard * (0.035f * Mathf.Clamp01((Warm - heat[i]) * 3f) + 0.09f * Mathf.Clamp01((heat[i] - 0.85f) * 2f) + 0.05f * bald[i]);
+            int fine = Mathf.RoundToInt(sense * rubber * (1f - 0.014f * bend[i]) * 40f);
+            int key = (int)surface * 8 + hand + (int)Tyres[i] * 1000 + Mathf.RoundToInt(TrackLayout.Rain * 8f) * 10000 + fine * 100000;
             if (grip[i] == key) return;
+            bool fresh = grip[i] < 0 || grip[i] % 100000 != key % 100000;
             grip[i] = key;
-            float g = TrackLayout.Grip(surface);
-            // Pneus de terra perdem menos no piso ruim.
-            if (TrackLayout.Soft(surface) || surface == Surface.Grass) g = Mathf.Lerp(g, 0.95f, Spec.OffRoad * 0.6f);
-            g *= Spec.Grip * (Tyres[i] == Tyre.Fine ? 1f : Tyres[i] == Tyre.Burst ? 0.62f : 0.42f);
-            WheelFrictionCurve f = Wheels[i].forwardFriction, s = Wheels[i].sidewaysFriction;
-            // Cada carro avisa do seu jeito: uns agarram cedo e soltam de vez, outros escorregam macio.
-            s.extremumSlip = way.Bite;
-            s.asymptoteSlip = way.Bite * 2.9f;
-            s.asymptoteValue = way.Slide * s.extremumValue;
-            f.stiffness = g * 1.05f;
-            s.stiffness = g * (rear ? 1.0f - 0.10f * hand : 0.98f);
-            Wheels[i].forwardFriction = f;
-            Wheels[i].sidewaysFriction = s;
+            if (fresh)
+            {
+                float g = TrackLayout.Grip(surface);
+                // Pneus de terra perdem menos no piso ruim.
+                if (TrackLayout.Soft(surface) || surface == Surface.Grass) g = Mathf.Lerp(g, 0.95f, Spec.OffRoad * 0.6f);
+                hold[i] = g * 1.04f * Spec.Grip * (Tyres[i] == Tyre.Fine ? 1f : Tyres[i] == Tyre.Burst ? 0.62f : 0.42f);
+                if (!curved) { along = Wheels[i].forwardFriction; across = Wheels[i].sidewaysFriction; curved = true; }
+                float loose = Loose(surface);
+                // Cada carro avisa do seu jeito: uns agarram cedo e soltam de vez, outros escorregam macio. Piso solto agarra mais
+                // tarde e perde menos quando escapa, porque a roda cava; no asfalto e no gelo a borracha larga mais seco.
+                across.extremumSlip = peakSide[i] = way.Bite * (1f + 0.22f * loose);
+                across.asymptoteSlip = peakSide[i] * 2.9f;
+                across.asymptoteValue = Mathf.Min(0.96f, way.Slide + 0.05f * loose) * across.extremumValue;
+                along.extremumSlip = peakAlong[i] = 0.30f + 0.10f * loose;
+                along.asymptoteSlip = peakAlong[i] * 2.9f;
+                along.asymptoteValue = (0.77f + 0.08f * loose) * along.extremumValue;
+                sides[i] = across;
+                lines[i] = along;
+            }
+            float now = hold[i] * fine / 40f;
+            lines[i].stiffness = now * 1.05f;
+            sides[i].stiffness = now * (rear ? 1.03f - 0.10f * hand : 0.98f);
+            Wheels[i].forwardFriction = lines[i];
+            Wheels[i].sidewaysFriction = sides[i];
+        }
+
+        WheelFrictionCurve along, across;
+        bool curved;
+        readonly WheelFrictionCurve[] lines = new WheelFrictionCurve[4], sides = new WheelFrictionCurve[4];
+        readonly float[] hold = new float[4], pressed = { 1f, 1f, 1f, 1f }, extra = new float[4], sprung = new float[4];
+        readonly float[] peakSide = { 0.24f, 0.24f, 0.24f, 0.24f }, peakAlong = { 0.35f, 0.35f, 0.35f, 0.35f };
+
+        /// <summary>Quanto o piso esquenta e gasta a borracha: asfalto muito, neve e gelo nada.</summary>
+        static float Hardness(Surface s)
+        {
+            switch (s)
+            {
+                case Surface.Asphalt: return 1f - 0.6f * TrackLayout.Rain;
+                case Surface.Gravel: return 0.45f;
+                case Surface.Dirt: return 0.30f;
+                case Surface.Sand: return 0.15f;
+                default: return 0f;
+            }
+        }
+
+        /// <summary>Piso solto, em que a roda cava: 0 = duro, 1 = fofo.</summary>
+        static float Loose(Surface s)
+        {
+            switch (s)
+            {
+                case Surface.Asphalt: return 0f;
+                case Surface.Ice: return -0.3f;
+                case Surface.PackedSnow: return 0.45f;
+                case Surface.Gravel: return 0.5f;
+                case Surface.Dirt: return 0.6f;
+                case Surface.Grass: return 0.7f;
+                default: return 1f;
+            }
+        }
+
+        /// <summary>Borracha escorregando esquenta e gasta; rodando solta, volta à temperatura de trabalho.</summary>
+        void Rub(int i, float dt)
+        {
+            WheelState s = States[i];
+            float work = s.Grounded ? Hardness(s.Surface) * s.Load * Mathf.Max(0f, s.Slide - 0.6f) : 0f;
+            heat[i] = Mathf.Clamp(heat[i] + (work * 0.007f - (heat[i] - Warm + 0.10f) * (0.035f + Mathf.Abs(ForwardSpeed) * 0.0022f)) * dt, 0f, 1.4f);
+            bald[i] = Mathf.Min(1f, bald[i] + work * 0.00045f * dt);
         }
 
         /// <summary>No automático, frear parado engata a ré e os pedais trocam de função.</summary>
@@ -458,50 +566,67 @@ namespace RallyCar
             if (ForwardSpeed > 4f) target += Mathf.Clamp(SlipAngle, -38f, 38f) * CounterSteer * (1f - 0.55f * Mathf.Abs(Input.Steer) * (Input.Steer * SlipAngle < 0f ? 1f : 0f));
             target = Mathf.Clamp(target, -40f, 40f);
             steer = Mathf.MoveTowards(steer, target, dt * 210f);
-            Wheels[0].steerAngle = steer + crooked;
-            Wheels[1].steerAngle = steer + crooked;
+            // Geometria de Ackermann, pela metade: a roda de dentro da curva faz um raio menor e vira mais.
+            float inner = steer, outer = steer, sharp = Mathf.Abs(steer);
+            if (sharp > 2f)
+            {
+                float turn = 1f / Mathf.Tan(sharp * Mathf.Deg2Rad), part = 0.5f * Spec.HalfTrack / (Spec.FrontAxle - Spec.RearAxle);
+                inner = Mathf.Sign(steer) * Mathf.Atan(1f / (turn - part)) * Mathf.Rad2Deg;
+                outer = Mathf.Sign(steer) * Mathf.Atan(1f / (turn + part)) * Mathf.Rad2Deg;
+            }
+            Wheels[0].steerAngle = (steer < 0f ? inner : outer) + crooked;
+            Wheels[1].steerAngle = (steer < 0f ? outer : inner) + crooked;
         }
 
         void Drive(float dt, Vector3 forward)
         {
-            float average = 0f;
-            int whole = 0;
-            for (int i = 0; i < 4; i++) if (Tyres[i] != Tyre.Lost) { average += Wheels[i].rpm; whole++; }
-            average /= Mathf.Max(1, whole);
-            float throttle = Engaged ? EffectiveThrottle : 0f;
-            float omega = average * RpmToRad;
-            float total = Drivetrain.Step(dt, throttle, omega, ForwardSpeed, Spec.WheelRadius) * Power;
+            float front = Axle(0), rear = Axle(2);
+            // O motor gira com as rodas que ele empurra: o diferencial central faz a média entre os eixos.
+            float throttle = Engaged ? EffectiveThrottle : 0f, omega = Mathf.Lerp(rear, front, Spec.Front) * RpmToRad;
+            float total = Drivetrain.Step(dt, throttle, omega, ForwardSpeed, Spec.WheelRadius, EffectiveBrake) * Power;
             // Motor batido: primeiro fraco, depois engasgando.
             total *= Health > 0.5f ? 0.85f + 0.15f * Health : Mathf.Lerp(0.6f, 0.925f, Health * 2f);
+            // Radiador furado: ferve aos poucos com o pé embaixo e tira até um quarto da força. Escape amassado sufoca um pouco.
+            Overheat = Mathf.Clamp01(Overheat + (FrontHurt > 0.25f && !Spec.RearEngine ? throttle * FrontHurt * 0.09f : 0f) * dt - (1.15f - throttle) * 0.03f * dt);
+            if (total > 0f) total *= (1f - 0.25f * Mathf.Clamp01((Overheat - 0.55f) * 2.5f)) * (1f - 0.05f * RearHurt);
             if (Wrecked || Health < 0.15f && Noise.Hash((int)(Time.time * 8f), 3) > 0.72f) total = 0f;
             float limp = Limp, going = Mathf.Abs(ForwardSpeed);
             stalled -= dt;
             if (stalled > 0f || limp <= 0f) total = 0f;
             else if (limp < 100f) total *= Mathf.Clamp01((limp - going) / (limp * 0.35f));
             if (!Engaged) { total = 0f; RevInNeutral(dt); }
+            // Controle de estabilidade: quem solta o volante (ou vira contra) no meio da derrapagem quer sair dela, e o motor alivia.
+            if (total > 0f && ForwardSpeed > 6f) total *= 1f - 0.9f * Mathf.InverseLerp(10f, 24f, Mathf.Abs(SlipAngle)) * Leaving;
 
             float hand = Mathf.Clamp01(Input.Handbrake);
+            // Diferencial central: passa torque do eixo que dispara para o que está agarrado.
+            float toFront = Spec.Front;
+            if (Spec.Center > 0f) toFront = Mathf.Clamp01(toFront + Mathf.Clamp((rear - front) * 0.0025f, -1f, 1f) * Spec.Center);
+            AbsActive = TractionActive = false;
             for (int i = 0; i < 4; i++)
             {
                 WheelCollider w = Wheels[i];
                 if (Tyres[i] == Tyre.Lost) { w.motorTorque = 0f; w.brakeTorque = limp <= 0f ? Spec.Mass * 0.9f : 0f; Scrape(w, 1f); continue; }
-                bool rear = i >= 2;
+                bool back = i >= 2;
                 float rolling = w.rpm * RpmToRad * w.radius;
                 float slip = (rolling - ForwardSpeed) / Mathf.Max(Mathf.Abs(ForwardSpeed), 4f);
 
-                // Diferenciais autoblocantes: mais torque para a roda que está girando menos.
-                float share = (rear ? 1f - Spec.Front : Spec.Front) * 0.5f;
-                if (share > 0f) share += Mathf.Clamp((average - w.rpm) * 0.0012f, -0.12f, 0.12f);
-                if (rear) share *= 1f - Mathf.Clamp01(hand * 3f); // o freio de mão desacopla o eixo traseiro
+                // Diferencial do eixo: aberto divide meio a meio; o autoblocante manda mais para a roda que gira menos.
+                float share = (back ? 1f - toFront : toFront) * 0.5f;
+                share *= 1f + Mathf.Clamp(((back ? rear : front) - w.rpm) * 0.006f, -1f, 1f) * Spec.Lock;
+                if (back) share *= 1f - Mathf.Clamp01(hand * 3f); // o freio de mão desacopla o eixo traseiro
                 float torque = total * share;
                 float excess = Mathf.Abs(slip) - 0.28f;
-                if (excess > 0f && slip * torque > 0f) torque *= 1f - TractionControl * Mathf.Clamp01(excess * 2.2f);
+                if (excess > 0f && slip * torque > 0f) { torque *= 1f - TractionControl * Mathf.Clamp01(excess * 2.2f); if (excess > 0.1f) TractionActive = true; }
                 w.motorTorque = torque;
 
-                // Freio com ABS simples.
-                float brake = EffectiveBrake * (rear ? rearBrake : frontBrake);
-                if (slip * Mathf.Sign(ForwardSpeed) < -0.30f && Mathf.Abs(ForwardSpeed) > 3f) brake *= 0.25f;
-                if (rear) brake += hand * handbrake;
+                // Freio: a força de trás acompanha o peso que sobrou lá, e o ABS alivia cada roda no ponto em que ela ia travar.
+                float brake = EffectiveBrake * (back ? rearBrake * Mathf.Clamp(0.5f + 0.6f * States[i].Load, 0.6f, 1.1f) : frontBrake);
+                float locking = -slip * Mathf.Sign(ForwardSpeed), limit = peakAlong[i] * 0.95f;
+                bool saving = brake > 0f && locking > limit && Mathf.Abs(ForwardSpeed) > 3f;
+                abs[i] = saving ? Mathf.Max(0.2f, abs[i] - dt * 16f * Mathf.Min(2f, locking / limit)) : Mathf.Min(1f, abs[i] + dt * 12f);
+                if (abs[i] < 0.9f) { brake *= abs[i]; if (EffectiveBrake > 0.2f) AbsActive = true; }
+                if (back) brake += hand * handbrake;
                 if (!Engaged) brake = 4500f;
                 // Parado e sem comando: segura o carro em ladeira.
                 else if (throttle < 0.02f && EffectiveBrake < 0.02f && Mathf.Abs(ForwardSpeed) < 0.5f) brake += 400f;
@@ -510,6 +635,17 @@ namespace RallyCar
                 if (limp <= 0f) brake += Spec.Mass * 1.2f;
                 w.brakeTorque = brake;
             }
+        }
+
+        readonly float[] abs = { 1f, 1f, 1f, 1f };
+
+        /// <summary>Giro médio das rodas inteiras de um eixo; se ele perdeu as duas, vale o do outro.</summary>
+        float Axle(int i)
+        {
+            bool a = Tyres[i] != Tyre.Lost, b = Tyres[i + 1] != Tyre.Lost;
+            if (a && b) return (Wheels[i].rpm + Wheels[i + 1].rpm) * 0.5f;
+            if (a || b) return Wheels[a ? i : i + 1].rpm;
+            return Tyres[i ^ 2] != Tyre.Lost ? Wheels[i ^ 2].rpm : Wheels[(i ^ 2) + 1].rpm;
         }
 
         /// <summary>
@@ -532,18 +668,26 @@ namespace RallyCar
         /// <summary>RPM mostrado no painel e usado no som.</summary>
         public float DisplayRpm { get { return Wrecked ? 0f : Engaged ? Drivetrain.Rpm : Drivetrain.IdleRpm + IdleRevs * (Drivetrain.RedlineRpm - Drivetrain.IdleRpm) * 0.84f; } }
 
+        /// <summary>De 0 a 1: o piloto soltou o volante ou virou contra, querendo sair da derrapagem. Virando para dentro, é drift de propósito.</summary>
+        float Leaving { get { return Mathf.Clamp01(1f + Input.Steer * Mathf.Sign(SlipAngle) * 4f); } }
+
         void Stabilize(float dt, Vector3 up, Vector3 velocity)
         {
             // Batente de borracha no fim do curso: o pouso de um salto comprime tudo e volta, em vez de bater seco.
             for (int i = 0; i < 4; i++)
             {
                 float deep = 0.28f - travel[i];
-                if (deep > 0f && States[i].Grounded) Body.AddForceAtPosition(up * (Spec.Spring * 2.2f * deep * Spec.Travel), Wheels[i].transform.position);
+                extra[i] = 0f;
+                if (deep > 0f && States[i].Grounded) { extra[i] = Spec.Spring * 2.2f * deep * Spec.Travel; Body.AddForceAtPosition(up * extra[i], Wheels[i].transform.position); }
             }
             // Barras estabilizadoras: transferem carga entre as rodas do mesmo eixo.
             for (int axle = 0; axle < 4; axle += 2)
             {
-                float force = (travel[axle] - travel[axle + 1]) * Spec.AntiRoll * 0.74f;
+                float force = (travel[axle] - travel[axle + 1]) * Spec.AntiRoll * (axle == 0 ? 0.90f : 0.56f);
+                // A barra só tira de uma roda o que põe na outra, e nunca mais do que ela tem.
+                float moved = Mathf.Clamp(force, -0.6f * Mathf.Min(sprung[axle], sprung[axle + 1]), 0.6f * Mathf.Min(sprung[axle], sprung[axle + 1]));
+                extra[axle] -= moved;
+                extra[axle + 1] += moved;
                 if (States[axle].Grounded) Body.AddForceAtPosition(up * -force, Wheels[axle].transform.position);
                 if (States[axle + 1].Grounded) Body.AddForceAtPosition(up * force, Wheels[axle + 1].transform.position);
             }
@@ -560,7 +704,13 @@ namespace RallyCar
             Cripple(velocity);
             Vector3 drag = velocity * (-Spec.Drag * (1f - 0.55f * Draft) * speed) + velocity * (-Body.mass * soft * (1f - 0.6f * Spec.OffRoad));
             Body.AddForce(drag);
-            if (GroundedWheels > 0) Body.AddForce(up * (-Spec.Downforce * speed * speed));
+            if (GroundedWheels > 0)
+            {
+                // Pressão do ar em cada eixo: a asa carrega a traseira, e no vácuo a frente perde um pouco da dela.
+                float press = Spec.Downforce * speed * speed, rearPart = Spec.Wing > 0 || Spec.Fin ? 0.58f : 0.52f;
+                Body.AddForceAtPosition(up * (-press * (1f - rearPart) * (1f - 0.3f * Draft)), Body.position + Body.rotation * new Vector3(0f, Spec.MassHeight, Spec.FrontAxle));
+                Body.AddForceAtPosition(up * (-press * rearPart * (WingLost ? 0.55f : 1f)), Body.position + Body.rotation * new Vector3(0f, Spec.MassHeight, Spec.RearAxle));
+            }
 
             Vector3 spinRate = Body.angularVelocity;
             if (GroundedWheels == 0)
@@ -576,6 +726,7 @@ namespace RallyCar
                 float open = Mathf.InverseLerp(16f, 46f, Mathf.Abs(SlipAngle)) * (1f - 0.25f * Mathf.Clamp01(Input.Handbrake));
                 bool opening = yaw * SlipAngle < 0f;
                 Body.AddTorque(up * (-yaw * Body.mass * (0.12f + (opening ? 5.5f * open : 0.2f * open))));
+                if (ForwardSpeed > 6f) Body.AddTorque(up * (SlipAngle * Mathf.Deg2Rad * Body.mass * 3f * Leaving * Mathf.InverseLerp(8f, 20f, Mathf.Abs(SlipAngle))));
                 // Barranco alto pega as rodas de lado: acima de 14 graus além do terreno, um torque segura a capotagem.
                 Vector3 normal = Vector3.zero;
                 for (int i = 0; i < 4; i++) if (States[i].Grounded) normal += States[i].Normal;

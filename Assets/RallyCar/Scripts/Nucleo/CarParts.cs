@@ -128,6 +128,7 @@ namespace RallyCar
             // Troca de motor: muda o número de cilindros, o ronco e um pouco do peso.
             if (e == 3) { s.Cylinders = k.Cyl1; s.Depth = Mathf.Max(stock.Depth, 1.05f); s.Rough = k.Cyl1 == 8 ? 0.8f : 0.22f; s.Mass += 25f; }
             else if (e == 4) { s.Cylinders = k.Cyl2; s.Depth = Mathf.Max(stock.Depth, k.Cyl2 == 8 ? 1.45f : 1.2f); s.Rough = k.Cyl2 == 8 ? 0.95f : 0.35f; s.Mass += 60f; }
+            if (e >= 3) s.Diesel = (e == 3 ? k.Swap1 : k.Swap2).Contains("DIESEL");
             s.Turbo = t == 0 ? stock.Turbo : Mathf.Max(stock.Turbo, 0.6f) + 0.35f * t;
             s.Spool = t == 2 ? 0.95f : t == 3 ? 2.6f : 1.6f;
             s.Loud = x == 0 ? 0f : 0.25f + 0.25f * x;

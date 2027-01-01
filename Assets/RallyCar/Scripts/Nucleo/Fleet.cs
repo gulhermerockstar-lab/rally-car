@@ -45,6 +45,8 @@ namespace RallyCar
                 Key = key, Brand = "", Name = key.ToUpperInvariant(), Kind = kind, Summary = summary, Price = price, Look = look, Face = front,
                 Street = true, Clean = true, Lamps = 0, Wing = 0, Boxy = tall, Low = form == Form.Wedge, Bed = form == Form.Truck, Doors4 = form != Form.Coupe && form != Form.Wedge && form != Form.Old,
                 Mass = mass, Redline = redline, Torque = 1.3f * horses / (redline * 0.04443f), FinalDrive = redline * 0.37699f * r / (0.9f * top),
+                // Resistência do ar pelo feitio: caixote segura mais que cunha.
+                Drag = form == Form.Jeep ? 0.66f : form == Form.Truck ? 0.62f : form == Form.Suv ? 0.50f : form == Form.Coupe ? 0.39f : form == Form.Wedge ? 0.37f : 0.42f,
                 Spring = 29f * mass, Damper = 3.3f * mass, AntiRoll = (tall ? 9.2f : 8.6f) * mass, MassHeight = tall ? 0.42f : form == Form.Wedge ? 0.29f : 0.34f,
                 Travel = form == Form.Truck || form == Form.Jeep ? 0.30f : tall ? 0.27f : 0.23f,
                 WheelRadius = r, TyreWidth = tyre, HalfTrack = half - tyre * 0.5f - 0.005f, FrontAxle = size[3] * 0.5f + 0.03f, RearAxle = -size[3] * 0.5f + 0.03f, Arch = r + (tall ? 0.088f : 0.078f), Lift = lift
@@ -76,16 +78,16 @@ namespace RallyCar
         {
             With(Make("sedanovo", Form.Sedan, "SEDÃ", "O carro do tio: nunca quebra", 1300, 215, 1340f, 212f, 6800f, F(4.63f, 0.89f, 1.445f, 2.70f), F(0.93f, 0.985f, 0.82f, 0.13f), F(0.965f, 1.075f, 0.335f), F(1.16f, -1.72f, 0.28f, -0.92f, 0.575f), L(4, 0, 3, 0, 2, 1),
                 new Front { Low = 0.72f, High = 0.90f, WideLow = 0.88f, Style = Front.Fill.Slats, MouthLow = 0.06f, MouthHigh = 0.64f, MouthWideLow = 0.86f, MouthWideHigh = 0.60f, Plate = 0.52f }),
-                s => { s.Slim = 0.105f; s.Front = 0.62f; s.Grip = 1.02f; s.Cylinders = 4; s.Depth = 1.05f; s.Rough = 0.25f; s.Turbo = 0.3f; }),
+                s => { s.Slim = 0.105f; s.Front = 0.80f; s.Grip = 1.02f; s.Cylinders = 4; s.Depth = 1.05f; s.Rough = 0.25f; s.Turbo = 0.3f; }),
             With(Make("hatchveloz", Form.Hatch, "HATCH ESPORTIVO", "Asa gigante e giro lá em cima", 4400, 340, 1390f, 262f, 8000f, F(4.56f, 0.94f, 1.43f, 2.70f), F(0.94f, 0.965f, 0.80f, 0.13f), F(0.955f, 1.08f, 0.345f), F(1.14f, -1.98f, 0.24f, -1.10f, 0.58f), L(5, 0, 0, 0, 1, 2),
                 new Front { Low = 0.72f, High = 0.90f, MouthLow = 0.08f, MouthHigh = 0.62f, MouthWideLow = 0.72f, MouthWideHigh = 0.64f, Plate = 0.50f, RedLip = true }),
-                s => { s.Slim = 0.1f; s.Front = 0.60f; s.Grip = 1.10f; s.Brakes = 1.3f; s.Cylinders = 4; s.Depth = 0.9f; s.Rough = 0.4f; s.Turbo = 1.2f; s.Wing = 2; s.Scoop = true; }),
+                s => { s.Slim = 0.1f; s.Front = 0.72f; s.Grip = 1.10f; s.Brakes = 1.3f; s.Cylinders = 4; s.Depth = 0.9f; s.Rough = 0.4f; s.Turbo = 1.2f; s.Wing = 2; s.Scoop = true; }),
             With(Make("amarelao", Form.Coupe, "MUSCLE", "V8 com duas faixas e zero juízo", 7200, 480, 1690f, 285f, 6700f, F(4.78f, 0.95f, 1.35f, 2.81f), F(0.93f, 0.985f, 0.89f, 0.10f), F(0.985f, 1.045f, 0.355f), F(0.92f, -1.78f, 0.00f, -0.86f, 0.555f), L(6, 1, 0, 5, 1, 2),
                 new Front { Low = 0.73f, High = 0.92f, WideLow = 0.98f, MouthLow = 0.10f, MouthHigh = 0.64f, MouthWideLow = 0.80f, MouthWideHigh = 0.74f, Frame = 3, Plate = 0.53f }),
                 s => { s.Slim = 0.085f; s.Front = 0f; s.Grip = 1.08f; s.Brakes = 1.3f; s.SteerSlow = 37f; s.Cylinders = 8; s.Depth = 1.55f; s.Rough = 0.9f; s.Turbo = 0f; s.Wing = 1; s.Vents = true; }),
             With(Make("vermelhinha", Form.Wedge, "SUPERCARRO", "Motor no meio e boleto no alto", 23500, 720, 1430f, 335f, 8300f, F(4.57f, 0.975f, 1.215f, 2.65f), F(1.02f, 0.83f, 0.61f, 0.17f), F(0.90f, 0.985f, 0.345f), F(1.02f, -1.74f, 0.05f, -0.62f, 0.50f), L(0, 0, 0, 5, 1, 2),
                 new Front { Low = 0.1f, High = 0.1f, MouthLow = 0.14f, MouthHigh = 0.66f, MouthWideLow = 0.84f, MouthWideHigh = 0.94f, Corners = false, Plate = 0.42f }),
-                s => { s.Front = 0.15f; s.Grip = 1.22f; s.Brakes = 1.6f; s.Cylinders = 8; s.Depth = 0.85f; s.Rough = 0.35f; s.Turbo = 0.5f; s.Downforce = 2.6f; s.RoundTail = 1; }),
+                s => { s.RearEngine = true; s.Front = 0.25f; s.Grip = 1.22f; s.Brakes = 1.6f; s.Cylinders = 8; s.Depth = 0.85f; s.Rough = 0.35f; s.Turbo = 0.5f; s.Downforce = 2.6f; s.RoundTail = 1; }),
             With(Make("touroalto", Form.Suv, "SUPER SUV", "Sobe guia a trezentos por hora", 18000, 680, 2050f, 308f, 6900f, F(5.11f, 1.00f, 1.64f, 3.00f), F(0.95f, 1.16f, 1.00f, 0.13f), F(1.13f, 1.20f, 0.385f), F(1.28f, -2.02f, 0.34f, -1.30f, 0.62f), L(10, 0, 2, 0, 1, 2),
                 new Front { Low = 0.66f, High = 0.88f, WideLow = 0.84f, WideHigh = 0.98f, MouthLow = 0.06f, MouthHigh = 0.58f, MouthWideLow = 0.88f, MouthWideHigh = 0.66f, Frame = 3, Plate = 0.50f }),
                 s => { s.Slim = 0.1f; s.Grip = 1.18f; s.Brakes = 1.9f; s.OffRoad = 0.2f; s.Cylinders = 8; s.Depth = 1.2f; s.Rough = 0.5f; s.Turbo = 0.8f; s.Painted = true; s.Wing = 3; }),
@@ -100,7 +102,7 @@ namespace RallyCar
                 s => { s.Front = 0.40f; s.Grip = 1.20f; s.Brakes = 1.6f; s.Cylinders = 6; s.Depth = 1.1f; s.Rough = 0.45f; s.Turbo = 1.3f; s.Wing = 1; s.RoundTail = 2; s.Vents = true; }),
             With(Make("carregatudo", Form.Truck, "PICAPE MÉDIA", "Leva a mudança e a sogra", 3900, 290, 2010f, 205f, 5200f, F(5.25f, 0.965f, 1.84f, 3.10f), F(0.90f, 1.20f, 1.09f, 0.08f), F(1.20f, 1.20f, 0.395f), F(1.28f, -1.00f, 0.56f, -0.74f, 0.66f), L(4, 0, 0, 0, 2, 1),
                 new Front { Style = Front.Fill.Slats, Low = 0.62f, High = 0.92f, WideLow = 0.96f, WideHigh = 1f, MouthLow = 0.14f, MouthHigh = 0.46f, MouthWideLow = 0.70f, MouthWideHigh = 0.76f, Plate = 0.32f }),
-                s => { s.Slim = 0.15f; s.Grip = 0.99f; s.Brakes = 1.4f; s.OffRoad = 0.5f; s.SteerFast = 11f; s.Cylinders = 6; s.Depth = 1.35f; s.Rough = 0.7f; s.Turbo = 0.9f; s.Painted = true; }),
+                s => { s.Diesel = true; s.Slim = 0.15f; s.Grip = 0.99f; s.Brakes = 1.4f; s.OffRoad = 0.5f; s.SteerFast = 11f; s.Cylinders = 6; s.Depth = 1.35f; s.Rough = 0.7f; s.Turbo = 0.9f; s.Painted = true; }),
             With(Make("bichao", Form.Truck, "PICAPE GRANDE", "Ocupa duas vagas e meia", 6800, 430, 2380f, 225f, 6000f, F(5.72f, 1.035f, 1.95f, 3.50f), F(0.96f, 1.32f, 1.22f, 0.07f), F(1.28f, 1.28f, 0.42f), F(1.40f, -1.06f, 0.64f, -0.78f, 0.70f), L(0, 0, 0, 0, 1, 2),
                 new Front { Style = Front.Fill.Block, Low = 0.44f, High = 0.93f, WideLow = 0.98f, WideHigh = 1f, Frame = 3, MouthLow = 0.1f, MouthHigh = 0.30f, MouthWideLow = 0.60f, MouthWideHigh = 0.64f, Plate = 0.20f }),
                 s => { s.Slim = 0.13f; s.Grip = 1.0f; s.Brakes = 1.7f; s.OffRoad = 0.55f; s.SteerFast = 10.5f; s.Cylinders = 8; s.Depth = 1.6f; s.Rough = 0.9f; s.Turbo = 0.2f; }),
@@ -112,13 +114,13 @@ namespace RallyCar
                 s => { s.Grip = 0.98f; s.Brakes = 1.4f; s.OffRoad = 0.75f; s.SteerFast = 11f; s.Cylinders = 6; s.Depth = 1.3f; s.Rough = 0.8f; s.Turbo = 0.2f; s.Round4 = 0.105f; s.Spare = true; s.Bumper = true; }),
             With(Make("familia", Form.Suv, "SUV COMPACTO", "Cabe o time de futsal", 1700, 220, 1390f, 205f, 6500f, F(4.30f, 0.895f, 1.64f, 2.61f), F(0.86f, 1.10f, 0.97f, 0.08f), F(1.07f, 1.15f, 0.355f), F(1.14f, -1.92f, 0.28f, -1.42f, 0.575f), L(10, 0, 1, 0, 0, 1),
                 new Front { Style = Front.Fill.Slats, Low = 0.52f, High = 0.90f, WideLow = 0.72f, WideHigh = 0.94f, Frame = 1, MouthLow = 0.08f, MouthHigh = 0.38f, MouthWideLow = 0.68f, MouthWideHigh = 0.60f, Plate = 0.45f }),
-                s => { s.Slim = 0.125f; s.Front = 0.58f; s.Grip = 1.0f; s.Brakes = 1.15f; s.OffRoad = 0.3f; s.Cylinders = 4; s.Depth = 1.0f; s.Rough = 0.3f; s.Turbo = 0.6f; s.Rails = true; }),
+                s => { s.Slim = 0.125f; s.Front = 0.78f; s.Grip = 1.0f; s.Brakes = 1.15f; s.OffRoad = 0.3f; s.Cylinders = 4; s.Depth = 1.0f; s.Rough = 0.3f; s.Turbo = 0.6f; s.Rails = true; }),
             With(Make("madame", Form.Suv, "SUV DE LUXO", "Estaciona sozinho e reclama da vaga", 8200, 420, 1990f, 255f, 6600f, F(4.80f, 0.965f, 1.67f, 2.87f), F(0.89f, 1.17f, 1.03f, 0.10f), F(1.13f, 1.20f, 0.39f), F(1.26f, -2.06f, 0.34f, -1.48f, 0.61f), L(10, 0, 2, 0, 2, 2),
                 new Front { Low = 0.64f, High = 0.88f, WideLow = 0.96f, WideHigh = 1f, MouthLow = 0.10f, MouthHigh = 0.46f, MouthWideLow = 0.84f, MouthWideHigh = 0.72f, Plate = 0.54f }),
                 s => { s.Slim = 0.085f; s.Grip = 1.09f; s.Brakes = 1.6f; s.OffRoad = 0.45f; s.Cylinders = 6; s.Depth = 1.15f; s.Rough = 0.25f; s.Turbo = 0.7f; s.Painted = true; s.BlackRoof = true; }),
             With(Make("vovozinho", Form.Old, "HATCH CLÁSSICO", "Velhinho, leve e sem educação", 700, 190, 920f, 208f, 7200f, F(3.82f, 0.815f, 1.41f, 2.40f), F(0.74f, 0.955f, 0.885f, 0.05f), F(0.935f, 0.965f, 0.30f), F(0.80f, -1.74f, 0.14f, -1.40f, 0.555f), L(4, 0, 0, 0, 4, 1),
                 new Front { Style = Front.Fill.Slats, Low = 0.58f, High = 0.93f, WideLow = 1.55f, WideHigh = 1.55f, Frame = 2, MouthLow = 0.1f, MouthHigh = 0.1f, Corners = false, Plate = 0.36f }),
-                s => { s.Front = 0.62f; s.Grip = 1.0f; s.Brakes = 0.95f; s.Spring = 28000f; s.Cylinders = 4; s.Depth = 0.95f; s.Rough = 0.6f; s.Turbo = 0f; s.Round4 = 0.085f; s.Bumper = true; })
+                s => { s.Front = 0.80f; s.Grip = 1.0f; s.Brakes = 0.95f; s.Spring = 28000f; s.Cylinders = 4; s.Depth = 0.95f; s.Rough = 0.6f; s.Turbo = 0f; s.Round4 = 0.085f; s.Bumper = true; })
         };
     }
 }

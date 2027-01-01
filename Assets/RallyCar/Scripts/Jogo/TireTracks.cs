@@ -143,7 +143,7 @@ namespace RallyCar
 
             Vector3 left = lastLeft[i], right = lastRight[i];
             Edge(i, point, move, s.Normal);
-            float alpha = Depth(s.Surface, s.Slide);
+            float alpha = Depth(s);
             Part part = parts[next[i] / PerPart];
             int v = (i * PerPart + next[i] % PerPart) * 4;
             Vector3 across = (lastRight[i] - lastLeft[i]).normalized;
@@ -179,10 +179,11 @@ namespace RallyCar
             p.Dirty = true;
         }
 
-        /// <summary>Marca funda na neve solta e na lama, um risco no gelo; no asfalto só quando o pneu escorrega.</summary>
-        static float Depth(Surface s, float slide)
+        /// <summary>Marca funda na neve solta e na lama, um risco no gelo; no asfalto só quando o pneu passa do limite, e mais escura quanto mais peso ele leva.</summary>
+        static float Depth(CarController.WheelState w)
         {
-            switch (s)
+            float slide = w.Slide;
+            switch (w.Surface)
             {
                 case Surface.Ice: return 0.22f + Mathf.Clamp01(slide / 8f) * 0.3f;
                 case Surface.DeepSnow: case Surface.Mud: case Surface.Sand: return 1f;
@@ -190,7 +191,7 @@ namespace RallyCar
                 case Surface.Dirt: return 0.42f + Mathf.Clamp01(slide / 6f) * 0.45f;
                 case Surface.Grass: return 0.30f + Mathf.Clamp01(slide / 6f) * 0.4f;
                 case Surface.Gravel: return 0.18f + Mathf.Clamp01(slide / 6f) * 0.5f;
-                default: return Mathf.Clamp01((slide - 3f) / 5f) * 0.75f;
+                default: return w.Skid * Mathf.Clamp01((slide - 1.2f) / 3f) * Mathf.Clamp(0.35f + 0.35f * w.Load, 0.3f, 0.85f);
             }
         }
 
