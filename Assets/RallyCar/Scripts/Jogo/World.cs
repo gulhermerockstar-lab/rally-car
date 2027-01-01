@@ -116,6 +116,8 @@ namespace RallyCar
         {
             bool low = tier == QualityTier.Low, high = tier == QualityTier.High;
             int detail = low ? 1 : 2;
+            level = tier;
+            if (Traffic != null) Traffic.SetQuality(tier);
             treeNear = low ? 32f : high ? 60f : 45f;
             treeFar = low ? 75f : high ? 150f : 110f;
             treeShadow = low ? 0f : high ? 105f : 75f;
@@ -207,6 +209,13 @@ namespace RallyCar
                 if (Wreck == null) Wreck = new GameObject("Destrocos").AddComponent<Wreckage>();
                 Wreck.Setup(this, weak, root, City, Ground);
                 foreach (int k in Wreck.Prepare()) if (k % 6 == 0) yield return Report(progress, 0.63f);
+                if (TrafficNet.Fits(map))
+                {
+                    Traffic = new GameObject("Transito").AddComponent<Traffic>();
+                    Traffic.transform.SetParent(root, false);
+                    Traffic.Setup(this);
+                    Traffic.SetQuality(level);
+                }
             }
             else Wreckage.Blank();
             yield return Report(progress, 0.65f);
@@ -225,6 +234,9 @@ namespace RallyCar
         readonly List<Breakable> weak = new List<Breakable>();
         /// <summary>Quem cuida do que quebra; nulo fora do jogo.</summary>
         public Wreckage Wreck { get; private set; }
+        /// <summary>Carros de rua do passeio livre; nulo nos mapas sem cidade nem asfalto e fora do jogo.</summary>
+        public Traffic Traffic { get; private set; }
+        QualityTier level = QualityTier.Medium;
         readonly List<RallyCar.Props.Solid> solids = new List<RallyCar.Props.Solid>();
 
         /// <summary>Caixas dos objetos em que o carro bate.</summary>
@@ -826,6 +838,7 @@ namespace RallyCar
             weak.Clear();
             felled.Clear();
             if (Wreck != null) Wreck.Clear();
+            Traffic = null; // o objeto vai embora junto com o cenário
             LakeRenderer = null;
             next = 0;
             if (root != null) { root.gameObject.SetActive(false); Kill(root.gameObject); }

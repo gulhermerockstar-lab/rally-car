@@ -420,11 +420,12 @@ namespace RallyCar
             IEnumerator pick = PickRivals(people, rivals, middle, Versus ? 0.35f : Profile.Parts(Shown).Stage, Versus ? Net.Level : (int)Profile.Level);
             while (pick.MoveNext()) yield return null;
             PickGrid();
+            if (Free && !Versus && World.Traffic != null) foreach (int made in World.Traffic.Prepare()) yield return null;
             // Só depois de vestidos: um carro ligado sem ficha não tem física.
             for (int i = 0; i < Cars.Length; i++)
             {
                 Cars[i].gameObject.SetActive(i < Racers && (!Versus || Net.Present(i)));
-                drivers[i] = i < Racers && IsBot(i) ? new AiDriver(World.Track, natures[i]) : null;
+                drivers[i] = i < Racers && IsBot(i) ? new AiDriver(World.Track, Free && World.Traffic != null ? Traffic.OnRight(natures[i]) : natures[i]) : null;
             }
             drivers[0] = null;
             Waiting = Versus;
@@ -674,6 +675,7 @@ namespace RallyCar
             if (Cars == null || phase == RaceState.Loading || phase == RaceState.Menu || phase == RaceState.Paused) return;
             respawnCooldown -= dt;
             if (World.Wreck != null) World.Wreck.Step(Cars, Free, dt);
+            if (World.Traffic != null) World.Traffic.Step(Cars, Free && !Versus && phase == RaceState.Racing, dt);
 
             if (phase == RaceState.Countdown)
             {
@@ -885,6 +887,7 @@ namespace RallyCar
                 float d = Mathf.Repeat(Cars[k].RoadDistance - c.RoadDistance, length);
                 if (d > 0.5f && d < gap && Mathf.Abs(Cars[k].RoadLateral) < 9f) { gap = d; side = Cars[k].RoadLateral; }
             }
+            if (World.Traffic != null) World.Traffic.Ahead(c, ref gap, ref side);
             // Ritmo levemente ajustado pela distância ao jogador, para a disputa não acabar cedo.
             float lead = i == 0 || Versus ? 0f : Progress[i].Total - Progress[0].Total;
             float pace = Map.Explore ? 0.55f : Free ? 1f : Mathf.Clamp(1f - lead * LevelBand[(int)Profile.Level], 0.90f, 1.05f);
