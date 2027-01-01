@@ -102,6 +102,8 @@ namespace RallyCar
         public float RearHurt { get; private set; }
         /// <summary>Radiador furado: o motor esquenta com o pé embaixo e esfria andando solto. Perto de 1, perde força e solta vapor.</summary>
         public float Overheat { get; private set; }
+        /// <summary>A asa caiu numa batida: a traseira perde parte da pressão do ar.</summary>
+        public bool WingLost;
         /// <summary>Suspensão torta de uma roda, de 0 a 1.</summary>
         public float Bent(int i) { return bend[i] / 11f; }
         /// <summary>ABS ou controle de tração trabalhando agora, para o painel.</summary>
@@ -275,6 +277,7 @@ namespace RallyCar
         {
             Health = 1f;
             FrontHurt = RearHurt = Overheat = 0f;
+            WingLost = false;
             for (int i = 0; i < 4; i++) { heat[i] = Warm; bald[i] = 0f; abs[i] = 1f; }
             Grace = 3f;
             Wrecked = false;
@@ -584,7 +587,7 @@ namespace RallyCar
             // Motor batido: primeiro fraco, depois engasgando.
             total *= Health > 0.5f ? 0.85f + 0.15f * Health : Mathf.Lerp(0.6f, 0.925f, Health * 2f);
             // Radiador furado: ferve aos poucos com o pé embaixo e tira até um quarto da força. Escape amassado sufoca um pouco.
-            Overheat = Mathf.Clamp01(Overheat + (FrontHurt > 0.25f && !Spec.RearEngine ? throttle * FrontHurt * 0.05f : 0f) * dt - (1.15f - throttle) * 0.03f * dt);
+            Overheat = Mathf.Clamp01(Overheat + (FrontHurt > 0.25f && !Spec.RearEngine ? throttle * FrontHurt * 0.09f : 0f) * dt - (1.15f - throttle) * 0.03f * dt);
             if (total > 0f) total *= (1f - 0.25f * Mathf.Clamp01((Overheat - 0.55f) * 2.5f)) * (1f - 0.05f * RearHurt);
             if (Wrecked || Health < 0.15f && Noise.Hash((int)(Time.time * 8f), 3) > 0.72f) total = 0f;
             float limp = Limp, going = Mathf.Abs(ForwardSpeed);
@@ -706,7 +709,7 @@ namespace RallyCar
                 // Pressão do ar em cada eixo: a asa carrega a traseira, e no vácuo a frente perde um pouco da dela.
                 float press = Spec.Downforce * speed * speed, rearPart = Spec.Wing > 0 || Spec.Fin ? 0.58f : 0.52f;
                 Body.AddForceAtPosition(up * (-press * (1f - rearPart) * (1f - 0.3f * Draft)), Body.position + Body.rotation * new Vector3(0f, Spec.MassHeight, Spec.FrontAxle));
-                Body.AddForceAtPosition(up * (-press * rearPart), Body.position + Body.rotation * new Vector3(0f, Spec.MassHeight, Spec.RearAxle));
+                Body.AddForceAtPosition(up * (-press * rearPart * (WingLost ? 0.55f : 1f)), Body.position + Body.rotation * new Vector3(0f, Spec.MassHeight, Spec.RearAxle));
             }
 
             Vector3 spinRate = Body.angularVelocity;

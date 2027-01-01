@@ -92,6 +92,7 @@ namespace RallyCar
             CarModels.Set next = CarModels.Take(spec, look);
             CarModels.Release(model);
             model = next;
+            parts = LooseParts.Of(model.Body, model.BodyFar, spec);
             Body.sharedMesh = model.Body;
             BodyFar.sharedMesh = model.BodyFar;
             for (int i = 0; i < 4; i++)
@@ -289,6 +290,8 @@ namespace RallyCar
             public Crumple Shape;
             public Mesh Mesh;
             public readonly List<Vector4> Rest = new List<Vector4>();
+            /// <summary>Peças já escondidas nesta malha, um bit cada.</summary>
+            public int Hidden;
         }
         struct Hit { public Vector3 At, Into; public float Depth; }
 
@@ -298,11 +301,60 @@ namespace RallyCar
         float smoke;
         static int busy = -1;
 
+        // Peças que já caíram (um bit cada), quanto cada uma está bamba e as que estão rolando pelo chão.
+        LooseParts parts;
+        int shed;
+        readonly float[] shaken = new float[Panels.Count];
+        readonly List<GameObject> flying = new List<GameObject>();
+
+        /// <summary>Uma pancada perto da peça a afrouxa; forte o bastante, ou depois de várias, ela se solta e sai rolando.</summary>
+        void Shake(Vector3 at, Vector3 into, float change)
+        {
+            if (parts == null) return;
+            for (int k = 0; k < Panels.Count; k++)
+            {
+                if ((shed & 1 << k) != 0 || parts.Meshes[k] == null) continue;
+                bool struck;
+                if (k == Panels.MirrorLeft || k == Panels.MirrorRight) struck = (at - parts.Centers[k]).sqrMagnitude < 0.8f || Mathf.Abs(into.x) > 0.5f && at.x * parts.Centers[k].x > 0f && Mathf.Abs(at.z - parts.Centers[k].z) < 1.5f;
+                else if (k == Panels.Splitter) struck = into.z < -0.5f;
+                else if (k == Panels.Diffuser) struck = into.z > 0.5f;
+                else struck = into.z > 0.5f || into.y < -0.6f;
+                if (!struck) continue;
+                shaken[k] += change;
+                float strength = Panels.Strength(k);
+                if (change >= strength || shaken[k] > strength * 3f) Shed(k, change);
+            }
+        }
+
+        void Shed(int k, float change)
+        {
+            shed |= 1 << k;
+            pending = 2;
+            if (k == Panels.Wing) car.WingLost = true;
+            bool close = player || world.Eye == null || (world.Eye.transform.position - transform.position).sqrMagnitude < EffectRange * EffectRange;
+            if (!close) return;
+            GameObject o = new GameObject("Peça solta") { layer = Wreckage.LightLayer };
+            o.transform.SetPositionAndRotation(transform.TransformPoint(parts.Centers[k]), transform.rotation);
+            o.AddComponent<MeshFilter>().sharedMesh = parts.Meshes[k];
+            o.AddComponent<MeshRenderer>().sharedMaterial = paint;
+            o.AddComponent<BoxCollider>().size = Vector3.Max(parts.Meshes[k].bounds.size * 0.9f, Vector3.one * 0.05f);
+            Rigidbody body = o.AddComponent<Rigidbody>();
+            body.mass = k < 2 ? 1.5f : 6f;
+            body.interpolation = RigidbodyInterpolation.Interpolate;
+            Vector3 away = transform.TransformDirection(new Vector3(parts.Centers[k].x, 0f, parts.Centers[k].z * 0.5f).normalized);
+            body.linearVelocity = car.Body.linearVelocity * 0.75f + away * Random.Range(1f, 2.5f) + Vector3.up * Random.Range(1.2f, 2f + Mathf.Min(change, 12f) * 0.15f);
+            body.angularVelocity = Random.insideUnitSphere * 7f;
+            flying.Add(o);
+            Destroy(o, 14f);
+        }
+
         void OnCrash(Vector3 point, Vector3 into, float change)
         {
             Hit h = new Hit { At = transform.InverseTransformPoint(point), Into = transform.InverseTransformDirection(into), Depth = Crumple.DepthOf(change) };
             if (change > 3f && world.Wreck != null) world.Wreck.Shards(point, car.Body.linearVelocity, Mathf.RoundToInt(Mathf.Clamp(change * 0.9f, 2f, 12f) * amount), -1);
-            if (h.Depth < 0.006f || model == null) return;
+            if (model == null) return;
+            Shake(h.At, h.Into, change);
+            if (h.Depth < 0.006f) return;
             // Pancadas seguidas no mesmo instante: ficam as maiores.
             if (hits.Count >= 4) { int least = 0; for (int i = 1; i < hits.Count; i++) if (hits[i].Depth < hits[least].Depth) least = i; if (hits[least].Depth >= h.Depth) return; hits.RemoveAt(least); }
             hits.Add(h);
@@ -315,12 +367,12 @@ namespace RallyCar
             if (pending == 0 || busy == Time.frameCount) return;
             busy = Time.frameCount;
             bool fine = pending == 2;
-            if (fine) dentNear = Press(dentNear, model.Body, Body); else dentFar = Press(dentFar, model.BodyFar, BodyFar);
+            if (fine) dentNear = Press(dentNear, model.Body, Body, parts.Near); else dentFar = Press(dentFar, model.BodyFar, BodyFar, parts.Far);
             pending--;
             if (pending == 0) hits.Clear();
         }
 
-        Dented Press(Dented d, Mesh original, MeshFilter filter)
+        Dented Press(Dented d, Mesh original, MeshFilter filter, sbyte[] map)
         {
             if (d == null)
             {
@@ -330,6 +382,8 @@ namespace RallyCar
             }
             bool moved = false;
             foreach (Hit h in hits) moved |= d.Shape.Hit(h.At, h.Into, h.Depth);
+            for (int k = 0; k < Panels.Count; k++) if ((shed & ~d.Hidden & 1 << k) != 0) { d.Shape.Hide(map, k); moved = true; }
+            d.Hidden = shed;
             if (!moved) return d;
             // O shader desenha janelas, vãos e adesivos pela posição de fábrica (xyz); w = 2 + estrago.
             for (int i = 0; i < d.Rest.Count; i++) { Vector4 v = d.Rest[i]; v.w = 2f + d.Shape.Wear[i]; d.Rest[i] = v; }
@@ -344,7 +398,10 @@ namespace RallyCar
         void Mend()
         {
             hits.Clear();
-            pending = 0;
+            pending = shed = 0;
+            for (int i = 0; i < shaken.Length; i++) shaken[i] = 0f;
+            foreach (GameObject o in flying) if (o != null) Destroy(o);
+            flying.Clear();
             if (car != null) car.Mend();
             for (int i = 0; i < 4; i++)
             {
@@ -439,7 +496,8 @@ namespace RallyCar
             Flash.transform.position = at + Vector3.up * 1.2f;
             Flash.intensity = 900f;
             Flash.gameObject.SetActive(true);
-            // A lataria estufa e rasga em vários pontos.
+            // A lataria estufa e rasga em vários pontos, e o que estava preso voa.
+            for (int k = 0; k < Panels.Count; k++) if ((shed & 1 << k) == 0 && parts.Meshes[k] != null) Shed(k, 12f);
             hits.Clear();
             CarSpec s = car.Spec;
             float front = s.Keys[s.Keys.Length - 1][0], rear = s.Keys[0][0];
@@ -482,6 +540,17 @@ namespace RallyCar
             Puff(transform.TransformPoint(hood), car.Body.linearVelocity * 0.55f + Vector3.up * Random.Range(1.2f, 2.4f), Random.Range(0.5f, 1.1f), Color.Lerp(new Color(0.75f, 0.75f, 0.76f, 1f), new Color(0.05f, 0.05f, 0.05f, 1f), dark), 0.4f, 1.7f);
         }
 
+        /// <summary>Radiador furado: vapor branco saindo pela frente do capô.</summary>
+        void Steam(float dt)
+        {
+            smoke += dt * Mathf.Lerp(3f, 13f, Mathf.InverseLerp(0.5f, 1f, car.Overheat)) * amount;
+            if (smoke < 1f) return;
+            smoke = Mathf.Min(smoke - 1f, 1f);
+            CarSpec s = car.Spec;
+            Vector3 hood = new Vector3(Random.Range(-0.35f, 0.35f), s.Keys[s.Keys.Length - 3][2] + s.Lift, s.Keys[s.Keys.Length - 3][0]);
+            Puff(transform.TransformPoint(hood), car.Body.linearVelocity * 0.6f + Vector3.up * Random.Range(1f, 2f), Random.Range(0.35f, 0.8f), new Color(0.86f, 0.88f, 0.9f, 1f), 0.3f, 1.3f);
+        }
+
         void Puff(Vector3 position, Vector3 velocity, float size, Color color, float alpha, float life)
         {
             color.a = alpha;
@@ -509,6 +578,7 @@ namespace RallyCar
 
             Bend();
             if (close && car.Health < 0.55f) Fume(dt);
+            else if (close && car.Overheat > 0.5f) Steam(dt);
             Blaze(dt, close);
             Drivetrain engine = car.Drivetrain;
             float pop = backfire.Step(dt, car.Spec, car.Engaged ? car.EffectiveThrottle : car.Input.Throttle, car.DisplayRpm / engine.RedlineRpm, engine.OnLimiter, engine.ShiftCount);
@@ -550,7 +620,12 @@ namespace RallyCar
                 soft = 1.25f * Weather.Wet; life = 1.1f; dense = earth ? 0.8f : 0.42f;
                 color = earth ? Color.Lerp(mud, new Color(0.7f, 0.72f, 0.75f, 1f), 0.45f) : new Color(0.74f, 0.77f, 0.81f, 1f);
             }
-            float rate = (Mathf.Clamp01((speed - 5f) / 30f) * 20f * soft + Mathf.Clamp01((s.Slide - (s.Surface == Surface.Asphalt ? 3.5f : 1f)) / 10f) * 55f * Mathf.Max(soft, 0.5f)) * amount;
+            // No asfalto seco a fumaça sai do atrito de verdade: quanto o pneu passou do limite, o peso sobre ele e a velocidade do arrasto.
+            // Pneu quente fumega mais e mais branco.
+            bool rubber = soft == 0f;
+            float heat = car.TyreHeat(i), rub = rubber ? s.Skid * Mathf.Min(1.5f, s.Load) * Mathf.Clamp01((s.Slide - 1.5f) / 9f) * (0.55f + 0.6f * heat) : Mathf.Clamp01((s.Slide - 1f) / 10f) * Mathf.Lerp(0.6f, 1.2f, Mathf.Clamp01(s.Load * 0.6f));
+            if (rubber) { dense = Mathf.Lerp(0.35f, 0.75f, rub); life = Mathf.Lerp(1.1f, 2f, rub); }
+            float rate = (Mathf.Clamp01((speed - 5f) / 30f) * 20f * soft + rub * 55f * Mathf.Max(soft, 0.5f)) * amount;
             debt[i] = Mathf.Min(debt[i] + rate * dt, 6f);
             if (debt[i] < 1f) return;
             Vector3 back = car.Body.GetPointVelocity(s.Point);
