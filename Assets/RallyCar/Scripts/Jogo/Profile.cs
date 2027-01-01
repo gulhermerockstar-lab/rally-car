@@ -233,14 +233,55 @@ namespace RallyCar
             return keys;
         }
 
-        /// <summary>Progresso em linhas chave=valor; recordes em milésimos.</summary>
+        /// <summary>O banco recusa um progresso maior que 4000 letras.</summary>
+        public const int MostText = 3950;
+        const string RecordKey = "rally.melhor", PackedKey = "rally.recordes";
+
+        /// <summary>
+        /// Progresso em linhas chave=valor; recordes em milésimos. Quem tem quase tudo passaria do limite do banco e deixaria
+        /// de ser salvo: aí saem os visuais e as peças iguais aos de fábrica e os recordes vão todos em uma linha só.
+        /// </summary>
         public static string Export()
+        {
+            string all = Export(false);
+            return all.Length <= MostText ? all : Export(true);
+        }
+
+        static string Export(bool tight)
         {
             System.Text.StringBuilder s = new System.Text.StringBuilder();
             s.Append(CoinsKey).Append('=').Append(PlayerPrefs.GetInt(CoinsKey, StartCoins));
-            foreach (string k in Texts()) { string v = PlayerPrefs.GetString(k, ""); if (v.Length > 0) s.Append('\n').Append(k).Append('=').Append(v); }
-            foreach (string k in Numbers()) { float v = PlayerPrefs.GetFloat(k, 0f); if (v > 0f) s.Append('\n').Append(k).Append('=').Append(Mathf.RoundToInt(v * 1000f)); }
+            foreach (string k in Texts())
+            {
+                string v = PlayerPrefs.GetString(k, "");
+                if (v.Length > 0 && !(tight && Factory(k, v))) s.Append('\n').Append(k).Append('=').Append(v);
+            }
+            bool first = true;
+            foreach (string k in Numbers())
+            {
+                float v = PlayerPrefs.GetFloat(k, 0f);
+                if (v <= 0f) continue;
+                if (tight)
+                {
+                    if (first) s.Append('\n').Append(PackedKey).Append('='); else s.Append(',');
+                    s.Append(k, RecordKey.Length, k.Length - RecordKey.Length).Append(':');
+                }
+                else s.Append('\n').Append(k).Append('=');
+                s.Append(Mathf.RoundToInt(v * 1000f));
+                first = false;
+            }
             return s.ToString();
+        }
+
+        /// <summary>O valor é o mesmo que o jogo usaria sem ele.</summary>
+        static bool Factory(string key, string value)
+        {
+            foreach (CarSpec c in CarSpec.All)
+            {
+                if (key == LookKey + c.Key) return value == CarLook.For(c).Save();
+                if (key == PartsKey + c.Key) return value == new CarParts().Save();
+            }
+            return false;
         }
 
         /// <summary>Troca o progresso do aparelho pelo recebido. Só aceita chaves conhecidas.</summary>
@@ -255,7 +296,13 @@ namespace RallyCar
                 int cut = line.IndexOf('='), n;
                 if (cut < 1) continue;
                 string key = line.Substring(0, cut), value = line.Substring(cut + 1);
-                if (key == CoinsKey) { if (int.TryParse(value, out n)) PlayerPrefs.SetInt(key, Mathf.Clamp(n, 0, 99999999)); }
+                if (key == PackedKey)
+                    foreach (string record in value.Split(','))
+                    {
+                        int colon = record.IndexOf(':');
+                        if (colon > 0 && numbers.Contains(RecordKey + record.Substring(0, colon)) && int.TryParse(record.Substring(colon + 1), out n) && n > 0) PlayerPrefs.SetFloat(RecordKey + record.Substring(0, colon), n * 0.001f);
+                    }
+                else if (key == CoinsKey) { if (int.TryParse(value, out n)) PlayerPrefs.SetInt(key, Mathf.Clamp(n, 0, 99999999)); }
                 else if (texts.Contains(key)) PlayerPrefs.SetString(key, value);
                 else if (numbers.Contains(key) && int.TryParse(value, out n) && n > 0) PlayerPrefs.SetFloat(key, n * 0.001f);
             }

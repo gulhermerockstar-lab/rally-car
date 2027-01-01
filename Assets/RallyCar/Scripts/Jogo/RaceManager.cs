@@ -464,23 +464,14 @@ namespace RallyCar
         }
 
         /// <summary>Corrida ou passeio da sala: carrega o mapa dela, mesmo que o jogador não o tenha comprado.</summary>
-        public void StartOnline()
-        {
-            if (State == RaceState.Loading) { StartCoroutine(StartWhenReady()); return; }
-            LoadMap(Net.Map, true, Net.FreeRoam);
-        }
-
-        IEnumerator StartWhenReady()
-        {
-            while (State == RaceState.Loading) yield return null;
-            if (Versus) LoadMap(Net.Map, true, Net.FreeRoam);
-        }
+        public void StartOnline() { LoadMap(Net.Map, true, Net.FreeRoam); }
 
         /// <summary>Todos os aparelhos carregaram.</summary>
         public void Release() { Waiting = false; }
 
         public void RemoteLeft(int i, string who, bool finished)
         {
+            if (i >= Cars.Length) return;
             Cars[i].gameObject.SetActive(false);
             if (!finished) Say(who + " SAIU");
             if (ResultsChanged != null) ResultsChanged();
