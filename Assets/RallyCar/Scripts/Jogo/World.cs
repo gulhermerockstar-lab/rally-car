@@ -41,6 +41,8 @@ namespace RallyCar
         // Ajustados pela qualidade.
         int treeDetail = 1;
         float treeNear = 45f, treeFar = 110f, treeShadow = 70f, view = 1f;
+        /// <summary>Distância de visão pedida nas opções; vale a partir do próximo SetQuality.</summary>
+        public float Sight = 1f;
 
         /// <summary>Uma malha do cenário, com a versão de perto e a de longe.</summary>
         class Piece
@@ -117,9 +119,9 @@ namespace RallyCar
             bool low = tier == QualityTier.Low, high = tier == QualityTier.High;
             int detail = low ? 1 : 2;
             treeNear = low ? 32f : high ? 60f : 45f;
-            treeFar = low ? 75f : high ? 150f : 110f;
+            treeFar = (low ? 75f : high ? 150f : 110f) * Sight;
             treeShadow = low ? 0f : high ? 105f : 75f;
-            view = low ? 0.7f : 1f;
+            view = (low ? 0.7f : 1f) * Sight;
             Wreckage.Most = low ? 36 : high ? 90 : 60;
             Shader.SetGlobalFloat(SombraMista, low ? 0f : 1f);
             if (detail == treeDetail || Map == null) { treeDetail = detail; return; }

@@ -91,7 +91,7 @@ namespace RallyCar
             MeshBuilder m = new MeshBuilder { Uv = Vector2.one * -1f };
             Color bark = new Color(0.16f, 0.11f, 0.07f, 1f);
             m.Cylinder(Vector3.down * 0.5f, Vector3.up * 0.42f, 0.30f, 0.25f, 9, bark, new Color(0.62f, 0.45f, 0.26f, 1f));
-            stump = Keep(m.ToMesh("Toco"));
+            stump = Keep(m.ToSealed("Toco"));
         }
 
         /// <summary>Racha um modelo de cada tipo durante o carregamento, para nenhuma batida travar o jogo.</summary>
@@ -113,7 +113,7 @@ namespace RallyCar
             MeshBuilder m = new MeshBuilder { Uv = Vector2.one * -1f };
             m.Hexahedron(new Vector3(-0.5f, -0.2f, -0.4f), new Vector3(0.4f, -0.25f, -0.5f), new Vector3(0.5f, -0.2f, 0.3f), new Vector3(-0.3f, -0.2f, 0.5f),
                          new Vector3(-0.4f, 0.2f, -0.3f), new Vector3(0.3f, 0.15f, -0.4f), new Vector3(0.4f, 0.2f, 0.2f), new Vector3(-0.2f, 0.2f, 0.4f), c);
-            return new Part { Mesh = Keep(m.ToMesh("Caco")), Size = new Vector3(0.9f, 0.4f, 0.9f) };
+            return new Part { Mesh = Keep(m.ToSealed("Caco")), Size = new Vector3(0.9f, 0.4f, 0.9f) };
         }
 
         static long KeyOf(int x, int z) { return ((long)x << 32) ^ (uint)z; }
@@ -340,13 +340,13 @@ namespace RallyCar
             {
                 float top = 0f;
                 foreach (Vector3 v in shape.Vertices) top = Mathf.Max(top, v.y);
-                found = new[] { new Part { Mesh = Keep(shape.ToMesh("Tombo")), Size = new Vector3(0f, top, 0f) } };
+                found = new[] { new Part { Mesh = Keep(shape.ToSealed("Tombo")), Size = new Vector3(0f, top, 0f) } };
             }
             else
             {
                 Fracture.Chunk[] chunks = b.How == Breakable.Way.Shatter ? Fracture.Split(shape, b.Pieces) : new[] { Fracture.Centered(shape.Copy()) };
                 found = new Part[chunks.Length];
-                for (int i = 0; i < found.Length; i++) found[i] = new Part { Mesh = Keep(chunks[i].Mesh.ToMesh("Pedaco")), Center = chunks[i].Center, Size = chunks[i].Size };
+                for (int i = 0; i < found.Length; i++) found[i] = new Part { Mesh = Keep(chunks[i].Mesh.ToSealed("Pedaco")), Center = chunks[i].Center, Size = chunks[i].Size };
             }
             parts[key] = found;
             return found;

@@ -72,6 +72,7 @@ namespace RallyCar
         readonly string[] names = new string[MaxCars];
         readonly AiDriver[] drivers = new AiDriver[MaxCars];
         readonly CarEffects[] effects = new CarEffects[MaxCars];
+        readonly CarDistance[] distances = new CarDistance[MaxCars];
         readonly CarAudio[] audios = new CarAudio[MaxCars];
         CarAudio.Bank bank;
         AudioSource voice;
@@ -126,6 +127,8 @@ namespace RallyCar
                 foreach (Transform t in car.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = i == 0 ? PlayerLayer : RivalLayer;
                 effects[i] = car.GetComponent<CarEffects>();
                 effects[i].Setup(World, i == 0);
+                distances[i] = car.gameObject.AddComponent<CarDistance>();
+                distances[i].Setup();
                 audios[i] = car.GetComponent<CarAudio>();
                 audios[i].Setup(bank, i == 0);
                 int me = i;
@@ -154,6 +157,7 @@ namespace RallyCar
             spec = CarBuild.Apply(spec, look);
             Cars[i].Configure(spec, look.Raise);
             effects[i].Dress(spec, look);
+            distances[i].Dress();
             audios[i].Tune(spec);
         }
 
