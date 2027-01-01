@@ -7,9 +7,13 @@ using UnityEngine.UI;
 namespace RallyCar
 {
     /// <summary>Linha de ajuste nos menus: esquerda e direita mudam o valor, sem precisar mirar nas setas.</summary>
-    public class StepRow : Selectable
+    public class StepRow : Selectable, IPointerClickHandler
     {
         public System.Action<int> Step;
+        /// <summary>Tocar na linha, fora das setas, também passa para o próximo valor.</summary>
+        public bool Tap;
+
+        public void OnPointerClick(PointerEventData e) { if (Tap && IsInteractable()) Step(1); }
     }
 
     /// <summary>
@@ -155,8 +159,8 @@ namespace RallyCar
             if (s == null) return;
             frame.SetParent(s.transform, false);
             frame.SetAsLastSibling();
-            frame.offsetMin = new Vector2(-7f, -7f);
-            frame.offsetMax = new Vector2(7f, 7f);
+            frame.offsetMin = Vector2.one * -(6f + UiKit.HaloSpace);
+            frame.offsetMax = Vector2.one * (6f + UiKit.HaloSpace);
         }
 
         void Shoulder(int way)
