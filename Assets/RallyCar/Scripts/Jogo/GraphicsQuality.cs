@@ -53,7 +53,9 @@ namespace RallyCar
         bool single, even;
         QualityTier firstTier;
         int steady;
-        bool racing, rescued;
+        bool racing;
+        int rescues, minute;
+        double minuteFps;
         UniversalRenderPipelineAsset asset;
         ScriptableRendererFeature occlusion;
         readonly float[] recent = new float[240], sorted = new float[240];
@@ -61,6 +63,12 @@ namespace RallyCar
 
         static int mobile = -1;
         public static bool IsMobile { get { if (mobile < 0) mobile = Application.isMobilePlatform || WebBridge.IsTouch ? 1 : 0; return mobile == 1; } }
+
+        static int tight = -1;
+        /// <summary>Celular com 3 GB ou menos: o navegador fecha a aba, e o Android fecha o jogo, antes de faltar velocidade.</summary>
+        public static bool IsTight { get { if (tight < 0) { float gb = IsMobile ? WebBridge.Memory : 0f; tight = gb > 0f && gb < 3.3f ? 1 : 0; } return tight == 1; } }
+
+        static bool Any(string gpu, params string[] names) { foreach (string n in names) if (gpu.Contains(n)) return true; return false; }
 
         /// <summary>Palpite inicial. No navegador só dá para conhecer o tipo de aparelho, a placa e os núcleos.</summary>
         public static QualityTier Detect()
@@ -70,7 +78,9 @@ namespace RallyCar
             if (gpu.Contains("swiftshader") || gpu.Contains("llvmpipe") || gpu.Contains("software") || size < 4096) return QualityTier.Low;
             if (IsMobile)
             {
-                bool strong = gpu.Contains("apple") || gpu.Contains("adreno (tm) 7") || gpu.Contains("adreno (tm) 8") || gpu.Contains("immortalis");
+                bool strong = Any(gpu, "apple", "adreno (tm) 7", "adreno (tm) 8", "immortalis", "xclipse", "mali-g710", "mali-g715", "mali-g720", "mali-g78");
+                // Adreno 702 e 710 são de aparelho de entrada, apesar do número.
+                if (Any(gpu, "adreno (tm) 702", "adreno (tm) 710") || IsTight) strong = false;
                 return strong ? QualityTier.Medium : QualityTier.Low;
             }
             if (gpu.Contains("nvidia") || gpu.Contains("geforce") || gpu.Contains("radeon rx") || gpu.Contains("apple m") || (gpu.Contains("apple") && cores >= 8)) return QualityTier.High;
@@ -194,7 +204,9 @@ namespace RallyCar
         {
             Settle();
             racing = true;
-            rescued = false;
+            rescues = 0;
+            minute = 0;
+            minuteFps = 0.0;
             seconds = heavy = steady = 0;
             total = 0f;
             if (failures < 2) lifts = 0;
@@ -205,7 +217,8 @@ namespace RallyCar
         {
             if (!racing) return;
             racing = false;
-            if (!IsMobile || seconds < 12) return;
+            if (!IsMobile) { Return(); return; }
+            if (seconds < 12) return;
             float mean = total / seconds, goal = Halved ? 27f : 50f;
             // Aparelho preso neste ritmo: só volta a mexer se ele mudar.
             if (cap > 0f && mean > cap * 0.85f && mean < cap * 1.2f) return;
@@ -237,6 +250,19 @@ namespace RallyCar
             Learn(mean < goal * 0.7f ? 2 : 1);
             PlayerPrefs.Save();
         }
+
+        /// <summary>
+        /// Computador: um aperto passageiro (outro programa, sombras sendo preparadas) pode ter baixado o nível. Se a corrida
+        /// inteira correu lisa, com todos os efeitos do nível de baixo, o de cima volta entre uma corrida e outra, uma vez só.
+        /// </summary>
+        void Return()
+        {
+            if (!Automatic || returned || cap > 0f || Tier >= Detect() || Relief > 0 || scale < baseScale - 0.01f || minute < 30 || minuteFps / minute < (Halved ? 29.0 : 58.0)) return;
+            returned = true;
+            lifts = 0;
+            Apply(Tier + 1);
+        }
+        bool returned;
 
         /// <summary>Depois de algumas corridas com folga devolve um degrau: um dia quente não pode deixar o jogo feio para sempre.</summary>
         void Recover()
@@ -309,6 +335,7 @@ namespace RallyCar
             Restore();
             Tier = tier;
             QualitySettings.SetQualityLevel((int)tier, true);
+            QualitySettings.globalTextureMipmapLimit = IsTight ? 1 : 0; // metade das texturas: é o que mais devolve memória
             Pace(); // o nível traz o ritmo dele
             asset = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
             original = asset != null ? asset.renderScale : 1f;
@@ -376,7 +403,8 @@ namespace RallyCar
             dust = particles;
             // Só os carros têm níveis de detalhe da Unity. O de perto tem 38 mil triângulos e vai até 24 m; no aparelho fraco, até 14 m.
             QualitySettings.lodBias = low ? 0.6f : (high ? 1f : 0.8f) * (picked >= 2 ? 0.8f : 1f);
-            float sight = SightScale * (picked >= MaxRelief ? 0.85f : 1f);
+            // Mapa grande pesa no processador e na memória da placa tanto quanto os efeitos: a visão encurta junto.
+            float sight = SightScale * (picked >= MaxRelief ? 0.82f : picked == 2 ? 0.92f : 1f) * (IsTight ? 0.85f : 1f);
             if (Scenery != null && Scenery.Sight != sight) { Scenery.Sight = sight; Scenery.SetQuality(Tier); }
             for (int i = 0; i < cars.Length; i++) Dress(cars[i]);
             if (Main != null)
@@ -408,6 +436,8 @@ namespace RallyCar
         void Update()
         {
             float dt = Time.unscaledDeltaTime;
+            // Aba que ficou parada ou um mapa montado neste quadro: não é medida de velocidade.
+            if (dt > 0.6f) { window = 0f; frames = 0; slow = 0; settle = Mathf.Max(settle, 1f); return; }
             recent[head] = dt * 1000f;
             head = (head + 1) % recent.Length;
             filled = Mathf.Min(filled + 1, recent.Length);
@@ -434,17 +464,18 @@ namespace RallyCar
                 total += Fps;
                 if (even) steady++;
                 if (Fps < (Halved ? 25f : 45f)) heavy++;
-                // Só mexe no meio da corrida se estiver mesmo sem condição de jogar, e uma vez só.
-                slow = Fps < 22f ? slow + 1 : 0;
-                if (slow < 4 || rescued) return;
-                rescued = true;
+                // Só mexe no meio da corrida se estiver mesmo sem condição de jogar: mudar a imagem também trava um instante.
+                slow = Fps < 24f ? slow + 1 : 0;
+                if (slow < 4 || rescues >= 3) return;
+                rescues++;
                 slow = 0;
                 Learn(2);
                 seconds = heavy = steady = 0;
                 total = 0f;
-                settle = 2f;
+                settle = 6f;
                 return;
             }
+            if (racing) { minute++; minuteFps += Fps; }
 
             // Telas de 60 Hz marcam 59 a 60.
             float goal = Halved ? 30f : 60f, floor = goal * 0.88f;
