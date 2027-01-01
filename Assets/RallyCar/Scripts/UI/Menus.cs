@@ -309,7 +309,7 @@ namespace RallyCar
             bool mine = Profile.OwnsCar(shownCar);
             carBrand.text = s.Brand;
             carName.text = s.Name;
-            carName.fontSize = Mathf.Min(88, 1230 / Mathf.Max(1, s.Name.Length));
+            carName.fontSize = Mathf.Min(88, 1080 / Mathf.Max(1, s.Name.Length));
             carKind.text = s.Kind + "  •  " + s.Horsepower + " cv\n" + s.Summary;
             float[] notes = { s.SpeedScore, s.PowerScore, s.GripScore, s.OffRoadScore };
             for (int i = 0; i < bars.Length; i++) bars[i].anchorMax = new Vector2(0.08f + 0.92f * notes[i], 1f);

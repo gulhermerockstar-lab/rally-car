@@ -1,6 +1,6 @@
 # Rally Car
 
-Rally em 3D para um jogador ou até 4 pela internet, feito na **Unity 6 com URP**, para jogar no navegador do celular (deitado) e do computador. São 13 carros, 5 motos, 9 mapas (um deles é um mundo aberto) e corridas de até 8 carros (ou passeio sem corrida), com câmbio automático ou manual, acelerador regulável e freio de mão para drift. Moedas, carros e recordes ficam salvos no próprio aparelho ou, com o modo online ligado, na conta do jogador.
+Rally em 3D para um jogador ou até 4 pela internet, feito na **Unity 6 com URP**, para jogar no navegador do celular (deitado) e do computador. São 33 carros, 5 motos, 9 mapas (um deles é um mundo aberto) e corridas de até 8 carros (ou passeio sem corrida), com câmbio automático ou manual, acelerador regulável e freio de mão para drift. Moedas, carros e recordes ficam salvos no próprio aparelho ou, com o modo online ligado, na conta do jogador.
 
 Tudo é gerado por código: pistas, cidade, vegetação, carros, motos, texturas, céu e sons. O único arquivo externo é a fonte Saira Condensed (licença livre OFL, em `Assets/RallyCar/Fontes`).
 
@@ -81,18 +81,48 @@ No automático, segurar o freio com o carro parado engata a ré.
 
 ## Carros, mapas e moedas
 
-Todos os carros e marcas são inventados. Você começa com o Kiska R, o Vale Branco e 500 moedas; o resto é comprado na garagem e na tela de mapas com moedas ganhas nas corridas. Não existe compra com dinheiro real.
+Os nomes são zoados e sorteados ("Vespa Pernilonga", "Jegue Turbinado"): cada aparelho recebe os seus, e o botão **SORTEAR NOMES** da garagem troca todos. Marcas e emblemas não existem. Você começa com o compacto, o Vale Branco e 500 moedas; o resto é comprado na garagem e na tela de mapas com moedas ganhas nas corridas. Não existe compra com dinheiro real.
 
-| Carro | Tipo | Preço |
+| Veículo (chave) | Tipo | Preço |
 |---|---|---|
-| Norvi Kiska R | Compacto | inicial |
-| Tovaro Boreal 4 | Sedã | 1200 |
-| Vestra Zenda GT | Cupê | 2500 |
-| Grauna Serrana | Picape | 3200 |
-| Altiro Pampa X | SUV | 4200 |
-| Calango Duna 2 | Buggy | 5200 |
-| Solare 1968 Corsário | Clássico | 6500 |
-| Kairós K1 Proto | Protótipo | 12000 |
+| `compacto` | Compacto | inicial |
+| `vovozinho` | Hatch clássico | 700 |
+| `esquentadinho` | Suv compacto | 1100 |
+| `seda` | Sedã | 1200 |
+| `sedanovo` | Sedã | 1300 |
+| `familia` | Suv compacto | 1700 |
+| `cupe` | Cupê | 2500 |
+| `picape` | Picape | 3200 |
+| `parrudo` | Picape média | 3500 |
+| `muscle` | Muscle | 3800 |
+| `carregatudo` | Picape média | 3900 |
+| `suv` | Suv | 4200 |
+| `hatchveloz` | Hatch esportivo | 4400 |
+| `sueco` | Suv | 4700 |
+| `cabrito` | Jipe | 5000 |
+| `buggy` | Buggy | 5200 |
+| `classico` | Clássico | 6500 |
+| `bichao` | Picape grande | 6800 |
+| `quadradao` | Jipe de luxo | 7000 |
+| `amarelao` | Muscle | 7200 |
+| `cavalobravo` | Muscle | 7600 |
+| `turbinado` | Rally mundial | 7800 |
+| `madame` | Suv de luxo | 8200 |
+| `gt` | Grã-turismo | 9500 |
+| `dentuco` | Cupê esportivo | 11000 |
+| `prototipo` | Protótipo | 12000 |
+| `executivo` | Sedã esportivo | 12500 |
+| `monstrojapa` | Esportivo 4x4 | 14000 |
+| `patraofino` | Grã-turismo | 15000 |
+| `supercarro` | Supercarro | 17000 |
+| `touroalto` | Super suv | 18000 |
+| `vermelhinha` | Supercarro | 23500 |
+| `hipercarro` | Hipercarro | 30000 |
+| `motorali` | Moto de rally | 900 |
+| `motard` | Supermotard | 2800 |
+| `bigtrail` | Big trail | 6000 |
+| `superbike` | Superesportiva | 13000 |
+| `motogp` | Protótipo de pista | 28000 |
 
 | Mapa | O que tem | Preço |
 |---|---|---|
@@ -105,6 +135,8 @@ Todos os carros e marcas são inventados. Você começa com o Kiska R, o Vale Br
 | Cânion Rubro | Paredões, arcos de pedra e cactos | 5000 |
 | Cidade Neon | Noite, asfalto molhado, prédios e letreiros | 7000 |
 
+- **Tudo quebra:** cercas, muretas, postes, placas, balizas, árvores, barracas, quiosques, celeiros, moinhos, caixas-d'água, toras, fardos e pneus cedem quando a batida é mais forte que eles, e a peça leva parte do movimento do carro. Vans, carros parados, rolos e contêineres são empurrados. Fica de pé o que é firme: pedras, prédios, casas, pontes, farol e arquibancadas com gente. O mapa volta inteiro a cada largada; no passeio, um minuto depois, longe de todo mundo (`Breakage.cs`, `Wreckage.cs`).
+- **Lataria que amassa:** cada batida deforma a malha do carro no ponto certo, arranha a tinta, trinca vidros e apaga faróis. Batida forte entorta a roda, puxa a direção, tira até 15% da força e faz o motor soltar fumaça. Largar de novo ou voltar à pista conserta (`Crumple`, em `Breakage.cs`).
 - **Garagem:** troque de carro com as setas ou deslizando o dedo. Pintura, rodas, aerofólio, adesivos, número, faróis e suspensão são grátis.
 - **Motos:** da de rally à de Grande Prêmio. Direcional para baixo com o acelerador aberto levanta a frente; no grau o câmbio segura a marcha e o motor corta giro, e o tempo empinado vira pontos e moedas. De moto os adversários também vêm de moto. Fichas em `Scripts/Nucleo/Garage.cs`, desenho em `BikeMeshes.cs`, empinada e inclinação em `CarController.cs`.
 - **Mundo aberto (Grande Rota):** liga todos os lugares do jogo por rodovia, com dia e noite e faróis, sem corrida; dá para andar sozinho ou com amigos pela internet. Regiões e estradas em `Scripts/Nucleo/Biomes.cs`.
@@ -174,6 +206,9 @@ A qualidade é escolhida pelo tipo de aparelho e pode ser trocada no menu. No mo
 | O quê | Arquivo em `Assets/RallyCar` |
 |---|---|
 | Ficha e física de cada carro, preços | `Scripts/Nucleo/CarSpec.cs` |
+| Carros de rua, SUVs e picapes | `Scripts/Nucleo/Fleet.cs` |
+| Nomes sorteados | `Scripts/Nucleo/Nicknames.cs` |
+| O que quebra, com que força e em quantos pedaços | `Scripts/Nucleo/Breakage.cs` |
 | Mapas, superfícies, clima e preços | `Scripts/Nucleo/MapInfo.cs` |
 | Enfeites dos mapas (público, placas, casas, letreiros) | `Scripts/Nucleo/Props.cs` |
 | Prêmios em moedas | `Scripts/Jogo/Profile.cs`, função `Reward` |
