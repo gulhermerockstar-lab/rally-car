@@ -278,8 +278,8 @@ Shader "RallyCar/Neve"
                 if (lago > 0.02)
                 {
                     half deLado = 1.0 - saturate(dot(N, V));
-                    half3 espelho = GlossyEnvironmentReflection(reflect(-V, N), lerp(0.42, 0.05, poca2), 1.0);
-                    cor = lerp(cor, espelho, lago * saturate(0.06 + 0.72 * deLado * deLado * deLado));
+                    half3 espelho = GlossyEnvironmentReflection(reflect(-V, N), lerp(0.42, 0.05, poca2), 1.0) * max(1.0, _CeuTinta.g) * 1.25;
+                    cor = lerp(cor, espelho, lago * saturate(0.06 + 0.92 * deLado * deLado));
                 }
 
                 if (molhado * asfalto > 0.0 && _Noite.x > 0.0)
