@@ -69,6 +69,7 @@ O site precisa ser `https://`. Itch.io e GitHub Pages já são.
 | Subir e descer marcha (manual) | E / Q | RB / LB | + / – |
 | Automático ou manual | T | Direcional para cima | Menu ou pausa |
 | Câmera | C | Y / △ | CÂMERA |
+| Girar a câmera | Arrastar com o mouse; V mostra a frente | Analógico direito; apertado, mostra a frente | Arrastar o dedo fora dos botões |
 | Voltar à pista ou restaurar o carro | R | Select | PISTA ou o botão grande que aparece quando o carro está preso ou perdido |
 | Abrir o mapa (mundo aberto) | M | Direcional para baixo | Toque no mapinha |
 | Traçado ideal | L | – | Tela de mapas ou Opções |
@@ -118,7 +119,7 @@ Os nomes são zoados e sorteados ("Vespa Pernilonga", "Jegue Turbinado"): cada a
 
 - **Tudo quebra:** cercas, muretas, postes, placas, balizas, árvores, barracas, quiosques, celeiros, moinhos, caixas-d'água, toras, fardos e pneus cedem quando a batida é mais forte que eles, e a peça leva parte do movimento do carro. Vans, carros parados, rolos e contêineres são empurrados. Fica de pé o que é firme: pedras, prédios, casas, pontes, farol e arquibancadas com gente. O mapa volta inteiro a cada largada; no passeio, um minuto depois, longe de todo mundo (`Breakage.cs`, `Wreckage.cs`).
 - **Lataria que amassa:** cada batida deforma a malha do carro no ponto certo, arranha a tinta, e trinca vidros (`Crumple`, em `Breakage.cs`).
-- **Estragos na mecânica:** a batida atinge a roda mais perto: primeiro o pneu estoura (o carro puxa para o lado), depois a roda se solta e sai rolando. O motor perde força, falha e solta fumaça, e no limite o carro explode. Aí aparece o botão **RESTAURAR**, que devolve o carro inteiro no último checkpoint. Os rivais também quebram e voltam sozinhos (`CarController.cs`).
+- **Estragos na mecânica:** a batida atinge a roda mais perto: primeiro o pneu estoura (o carro puxa para o lado), depois a roda se solta e sai rolando. Com um pneu furado o carro só se arrasta, a uns 25 km/h; com dois furados, sem uma roda ou depois de explodir, ele para. O motor perde força, falha e solta fumaça, e no limite o carro explode. Aí aparece o botão **RESTAURAR**, que devolve o carro inteiro no último checkpoint. Os rivais também quebram e voltam sozinhos (`CarController.cs`).
 - **Garagem:** troque de carro com as setas ou deslizando o dedo. Pintura, rodas, aerofólio, adesivos, número e suspensão são grátis.
 - **Mundo aberto (Grande Rota):** liga todos os lugares do jogo por rodovia, sem corrida. Toque no mapinha (ou M) para abrir o mapa inteiro, escolha um lugar e toque em **IR PARA LÁ**. Dá para andar sozinho ou com amigos pela internet. Regiões e estradas em `Scripts/Nucleo/Biomes.cs`.
 - **Peças:** motor (até troca por 6 cilindros ou V8), turbo, escapamento, câmbio, pneus, freios, suspensão e peso, pagos com moedas e guardados por carro. Mudam força, peso, trocas de marcha e aderência; motor e escapamento mudam o ronco. Dá para ver e ouvir antes de comprar. Regras e preços em `Scripts/Nucleo/CarParts.cs`.
@@ -129,6 +130,7 @@ Os nomes são zoados e sorteados ("Vespa Pernilonga", "Jegue Turbinado"): cada a
 - **Voltar à pista:** o carro volta andando e atravessa os rivais por dois segundos. Capotado, preso ou dentro da água, volta sozinho.
 - **Passeio livre:** anda por qualquer mapa seu, sem tempo nem posição, com os outros pilotos rodando por lá.
 - **Rivais:** dificuldade fácil, média ou difícil, e a batida com eles pode ser desligada na tela de mapas.
+- **Vácuo:** colado atrás de outro carro o ar segura menos e o carro ganha embalo para ultrapassar. O medidor **VÁCUO** enche ao lado do velocímetro. Vale também para os rivais e nas salas online (`Drafts`, em `RaceManager.cs`).
 - **Hora e clima:** nas opções dá para escolher manhã, dia, entardecer ou noite e céu limpo, nublado, chuva, tempestade, neblina ou neve, também no meio da corrida. Chuva molha a pista e diminui a aderência, menos nas salas online, onde a pista é igual para todos (`Atmosphere.cs`, `Weather.cs`).
 - **Opções:** volume geral e do motor, câmbio, qualidade, tela cheia, medidor de desempenho e o editor dos controles da tela (mover, tamanho, opacidade, salvar e restaurar).
 

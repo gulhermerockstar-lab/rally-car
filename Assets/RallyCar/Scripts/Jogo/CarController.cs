@@ -65,6 +65,23 @@ namespace RallyCar
         /// <summary>Estado do carro, de 1 (inteiro) a 0: batido, o motor perde força e engasga; em 0, explode.</summary>
         public float Health { get; private set; } = 1f;
 
+        /// <summary>Vácuo do carro da frente, de 0 a 1: menos ar segurando e um empurrão para ultrapassar.</summary>
+        public float Draft;
+
+        /// <summary>Até onde o estrago deixa andar, em m/s: um pneu furado só se arrasta; dois, roda perdida ou explosão param o carro.</summary>
+        public float Limp
+        {
+            get
+            {
+                if (Wrecked) return 0f;
+                int flat = 0;
+                for (int i = 0; i < 4; i++) { if (Tyres[i] == Tyre.Lost) return 0f; if (Tyres[i] == Tyre.Burst) flat++; }
+                return flat == 0 ? float.MaxValue : flat == 1 ? 7f : 0f;
+            }
+        }
+        /// <summary>Pancada forte apaga o motor por um instante.</summary>
+        float stalled;
+
         public enum Tyre { Fine, Burst, Lost }
         /// <summary>Estado de cada roda: inteira, pneu estourado ou arrancada.</summary>
         public readonly Tyre[] Tyres = new Tyre[4];
@@ -191,6 +208,7 @@ namespace RallyCar
         {
             Health = 1f;
             Wrecked = false;
+            stalled = Draft = 0f;
             for (int i = 0; i < 4; i++) { worn[i] = 0f; SetTyre(i, Tyre.Fine); }
             crushFront = crushRear = crooked = 0f;
             for (int i = 0; i < 4; i++) bend[i] = 0f;
@@ -209,6 +227,7 @@ namespace RallyCar
         void Hurt(Vector3 point, Vector3 into, float change)
         {
             if (change < 1.5f) return;
+            if (!Puppet && change > 7f) stalled = Mathf.Max(stalled, Mathf.Min(1.4f, change * 0.08f));
             if (!Puppet) Health = Mathf.Max(0.04f, Health - (change - 1.5f) * 0.022f * Fragile);
             Vector3 at = transform.InverseTransformPoint(point), way = transform.InverseTransformDirection(into);
             float depth = Crumple.DepthOf(change) * 0.6f;
@@ -403,6 +422,10 @@ namespace RallyCar
             // Motor batido: primeiro fraco, depois engasgando.
             total *= Health > 0.5f ? 0.85f + 0.15f * Health : Mathf.Lerp(0.35f, 0.925f, Health * 2f);
             if (Wrecked || Health < 0.3f && Noise.Hash((int)(Time.time * 8f), 3) > 0.72f) total = 0f;
+            float limp = Limp, going = Mathf.Abs(ForwardSpeed);
+            stalled -= dt;
+            if (stalled > 0f || limp <= 0f) total = 0f;
+            else if (limp < 100f) total *= Mathf.Clamp01((limp - going) / (limp * 0.35f));
             if (!Engaged) { total = 0f; RevInNeutral(dt); }
 
             float hand = Mathf.Clamp01(Input.Handbrake);
@@ -432,6 +455,7 @@ namespace RallyCar
                 else if (throttle < 0.02f && EffectiveBrake < 0.02f && Mathf.Abs(ForwardSpeed) < 0.5f) brake += 400f;
                 // Pneu murcho rola pesado e puxa o carro para o lado dele.
                 if (Tyres[i] == Tyre.Burst) brake += Spec.Mass * 0.22f;
+                if (limp <= 0f) brake += Spec.Mass * 1.2f;
                 w.brakeTorque = brake;
             }
         }
@@ -460,7 +484,11 @@ namespace RallyCar
             for (int i = 0; i < 4; i++) if (States[i].Grounded) soft += States[i].Surface == Surface.DeepSnow ? 0.085f : States[i].Surface == Surface.Mud ? 0.060f : States[i].Surface == Surface.Sand ? 0.045f : States[i].Surface == Surface.Grass ? 0.018f : 0f;
             // Quem está voltando para a estrada atola menos.
             if (soft > 0f && Mathf.Abs(RoadLateral) > 6.5f && Vector3.Dot(velocity, track.At(RoadDistance).Right) * -Mathf.Sign(RoadLateral) > speed * 0.2f) soft *= 0.35f;
-            Vector3 drag = velocity * (-Spec.Drag * speed) + velocity * (-Body.mass * soft * (1f - 0.6f * Spec.OffRoad));
+            // No vácuo o ar segura menos e o carro ganha o embalo da ultrapassagem.
+            Draft = Mathf.Clamp01(Draft);
+            if (Draft > 0.02f && EffectiveThrottle > 0.3f && GroundedWheels > 1 && Limp > 100f) Body.AddForce(Body.rotation * Vector3.forward * (Body.mass * 1.7f * Draft * Mathf.Clamp01(speed / 30f)));
+            Cripple(velocity);
+            Vector3 drag = velocity * (-Spec.Drag * (1f - 0.55f * Draft) * speed) + velocity * (-Body.mass * soft * (1f - 0.6f * Spec.OffRoad));
             Body.AddForce(drag);
             if (GroundedWheels > 0) Body.AddForce(up * (-Spec.Downforce * speed * speed));
 
@@ -487,6 +515,20 @@ namespace RallyCar
                 float over = Mathf.Max(0f, Mathf.Abs(roll) - 0.24f), rolling = Vector3.Dot(spinRate, along);
                 if (over > 0f) Body.AddTorque(along * (Body.mass * (Mathf.Sign(roll) * over * 26f - rolling * 2.2f)));
             }
+        }
+
+        /// <summary>Estragado, o carro se arrasta até parar, mesmo de rodas para o ar.</summary>
+        void Cripple(Vector3 velocity)
+        {
+            float limp = Limp;
+            if (Puppet || limp > 100f) return;
+            Vector3 flat = new Vector3(velocity.x, 0f, velocity.z);
+            float speed = flat.magnitude;
+            if (speed <= limp + 0.05f) return;
+            float stop = Wrecked ? 11f : limp > 0f ? 3.5f : 6.5f;
+            if (GroundedWheels == 0) stop *= 0.45f;
+            Body.AddForce(flat * (-Body.mass * stop * Mathf.Clamp01((speed - limp) / 1.5f) / speed));
+            if (Wrecked) Body.AddTorque(Body.angularVelocity * (-Body.mass * 0.8f));
         }
 
         void OnCollisionEnter(Collision collision)

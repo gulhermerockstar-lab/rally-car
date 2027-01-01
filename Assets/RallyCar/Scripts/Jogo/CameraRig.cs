@@ -19,6 +19,47 @@ namespace RallyCar
         /// <summary>Mostra a traseira por alguns segundos: é onde o fogo do escapamento aparece.</summary>
         public void ShowTail() { tail = 3.5f; }
 
+        /// <summary>Mostra a frente do carro enquanto estiver ligado.</summary>
+        public bool Front;
+
+        const float Hold = 2.5f;
+        float yaw, pitch, rest;
+
+        /// <summary>Gira a câmera pelo dedo, mouse ou analógico; andando, volta sozinha para trás do carro.</summary>
+        void Turn(float dt)
+        {
+            Vector2 move = TouchPad.Look;
+            TouchPad.Look = Vector2.zero;
+            if (Front)
+            {
+                yaw = Mathf.LerpAngle(yaw, 180f, 1f - Mathf.Exp(-dt * 12f));
+                pitch = Mathf.Lerp(pitch, 0f, 1f - Mathf.Exp(-dt * 12f));
+                rest = Hold - 0.2f;
+                return;
+            }
+            bool held = TouchPad.Looking || move != Vector2.zero;
+            if (held)
+            {
+                rest = 0f;
+                yaw = Mathf.Repeat(yaw + move.x + 180f, 360f) - 180f;
+                pitch = Mathf.Clamp(pitch - move.y * 0.5f, -22f, 50f);
+            }
+            else rest += dt;
+            if (View != CameraView.Chase) yaw = Mathf.Clamp(yaw, -140f, 140f);
+            // Parado ou destruído, a câmera fica onde foi deixada.
+            if (!held && rest > Hold && car.SpeedKmh > 8f && !car.Wrecked)
+            {
+                float k = 1f - Mathf.Exp(-dt * 4f);
+                yaw = Mathf.Lerp(yaw, 0f, k);
+                pitch = Mathf.Lerp(pitch, 0f, k);
+                if (Mathf.Abs(yaw) < 0.1f) yaw = 0f;
+                if (Mathf.Abs(pitch) < 0.1f) pitch = 0f;
+            }
+        }
+
+        /// <summary>Volta a câmera para trás do carro.</summary>
+        void Straight() { yaw = pitch = 0f; rest = Hold; TouchPad.Look = Vector2.zero; }
+
         float tail;
         Camera cam;
         CarController car;
@@ -60,6 +101,7 @@ namespace RallyCar
             heading = new Vector3(f.x, 0f, f.z).normalized;
             distance = 5.6f;
             bump = 0f;
+            Straight();
             world.ReviewAll();
         }
 
@@ -80,6 +122,7 @@ namespace RallyCar
             float time = Time.time * 23f;
             shake = new Vector3(Mathf.PerlinNoise(time, 0f) - 0.5f, Mathf.PerlinNoise(0f, time) - 0.5f, 0f) * (strength * 2f);
 
+            if (!Orbit) Turn(Time.unscaledDeltaTime);
             if (Orbit)
             {
                 if (Spin != 0f) tail = 0f;
@@ -105,11 +148,22 @@ namespace RallyCar
                 Vector3 want = v.magnitude > 4f && car.ForwardSpeed > 0f ? Vector3.Slerp(forward, v.normalized, 0.45f) : forward;
                 heading = Vector3.Slerp(heading, want, 1f - Mathf.Exp(-dt * 6.5f)).normalized;
                 distance = Mathf.Lerp(distance, 5.2f + Mathf.Max(0f, -2.08f - car.Spec.Keys[0][0]) + speed * 0.0075f, 1f - Mathf.Exp(-dt * 3f));
-                Vector3 p = t.position - heading * distance + Vector3.up * (2.5f + (car.Spec.Cabin[7] + car.Spec.Lift - 1.425f) * 0.8f);
+                float high = 2.5f + (car.Spec.Cabin[7] + car.Spec.Lift - 1.425f) * 0.8f, far = distance;
+                Vector3 side = heading;
+                // Câmera girada: passa a olhar para o carro, e não para a estrada na frente dele.
+                float turned = Mathf.Clamp01(Mathf.Abs(yaw) / 45f + Mathf.Abs(pitch) / 25f);
+                if (turned > 0f)
+                {
+                    side = Quaternion.AngleAxis(yaw, Vector3.up) * heading;
+                    float radius = Mathf.Sqrt(far * far + high * high), angle = Mathf.Clamp(Mathf.Atan2(high, far) * Mathf.Rad2Deg + pitch, 3f, 74f) * Mathf.Deg2Rad;
+                    far = Mathf.Cos(angle) * radius;
+                    high = Mathf.Sin(angle) * radius;
+                }
+                Vector3 p = t.position - side * far + Vector3.up * high;
                 p.y = Mathf.Max(p.y, world.Tiles.GroundHeight(p.x, p.z) + 0.8f);
-                Vector3 look = t.position + Vector3.up * 1.0f + heading * 5f - p;
+                Vector3 look = t.position + Vector3.up * (1f - 0.25f * turned) + side * (5f * (1f - turned)) - p;
                 transform.SetPositionAndRotation(p + shake, Quaternion.LookRotation(look));
-                fov = 58f + Mathf.Clamp01(speed / 170f) * 16f;
+                fov = 58f + Mathf.Clamp01(speed / 170f) * 16f + car.Draft * 4f;
             }
             else
             {
@@ -117,7 +171,7 @@ namespace RallyCar
                 Vector3 eye = t.TransformPoint(bonnet ? car.Spec.BonnetEye : car.Spec.DriverEye);
                 // Olha um pouco para dentro da curva, como um piloto.
                 float turn = Mathf.Clamp(car.Wheels[0].steerAngle * 0.22f, -7f, 7f);
-                Quaternion q = t.rotation * Quaternion.Euler(bonnet ? 4f : 3f, turn, 0f);
+                Quaternion q = t.rotation * Quaternion.Euler((bonnet ? 4f : 3f) + pitch * 0.6f, turn + yaw, 0f);
                 transform.SetPositionAndRotation(eye + t.rotation * (shake * 0.5f), q);
                 fov = bonnet ? 68f : 66f;
             }

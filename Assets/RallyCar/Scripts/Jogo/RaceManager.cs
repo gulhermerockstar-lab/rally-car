@@ -100,7 +100,7 @@ namespace RallyCar
             Atmosphere.Clock = Mathf.Clamp(PlayerPrefs.GetInt(ClockKey, 0), 0, ClockNames.Length - 1);
             Fleet(1);
             Cars[0].Impact += PlayerHit;
-            Cars[0].WheelHurt += i => Say(Player.Wrecked ? "" : Player.Tyres[i] == CarController.Tyre.Lost ? "PERDEU UMA RODA" : "PNEU ESTOUROU");
+            Cars[0].WheelHurt += i => Say(Player.Wrecked ? "" : Player.Tyres[i] == CarController.Tyre.Lost ? "PERDEU UMA RODA" : "PNEU FURADO");
             Dress(0, Profile.Car, Profile.Look(Profile.Car), Profile.Parts(Profile.Car));
             guide = gameObject.AddComponent<RacingGuide>();
             guide.Setup(LineMaterial);
@@ -635,7 +635,9 @@ namespace RallyCar
             }
             if (State == RaceState.Loading || State == RaceState.Menu) return;
             if (PlayerInput.Pause) SetPaused(State != RaceState.Paused);
+            CameraRig.Front = PlayerInput.Front && State != RaceState.Paused;
             if (State == RaceState.Paused) return;
+            if (PlayerInput.Look.sqrMagnitude > 0.03f) TouchPad.Look += PlayerInput.Look * (190f * Time.unscaledDeltaTime);
 
             if (PlayerInput.NextCamera && State != RaceState.Finished) {
                 CameraRig.Next();
@@ -703,6 +705,8 @@ namespace RallyCar
             }
             if (Versus) Net.Send(Cars, Progress);
             if (phase == RaceState.Countdown) return;
+            Drafts(dt);
+            Weather.Rush = CameraRig.View == CameraView.Interior ? 0f : Player.Draft;
             for (int i = 0; i < Racers; i++) if (doomed[i] > 0f && (doomed[i] -= dt) <= 0f && Running(i)) SendBack(i);
 
             for (int i = 0; i < Racers; i++)
@@ -821,7 +825,7 @@ namespace RallyCar
             if (Phase == RaceState.Countdown) { c.Input = new DriveInput { Throttle = 0.35f }; return; }
             // Quebrado: sai da frente devagar e volta consertado.
             limp[i] = c.Broken ? limp[i] + dt : 0f;
-            if (c.Broken && doomed[i] <= 0f && i > 0 && limp[i] > (c.Wrecked ? 4f : 7f))
+            if (c.Broken && doomed[i] <= 0f && i > 0 && limp[i] > (c.Limp <= 0f ? 4f : 7f))
             {
                 float back = c.Wrecked ? Progress[i].LastGate : Progress[i].RespawnDistance();
                 if (Clear(i, back)) { Put(i, back); return; }
@@ -840,6 +844,34 @@ namespace RallyCar
             float pace = Map.Explore ? 0.55f : Free ? 1f : Mathf.Clamp(1f - lead * LevelBand[(int)Profile.Level], 0.90f, 1.05f);
             c.Input = drivers[i].Step(dt, c.Body.position, c.Body.rotation * Vector3.forward, c.Body.linearVelocity, c.RoadDistance, c.RoadLateral, gap, side, pace, c.Spec.Grip);
             if ((drivers[i].WantsRespawn || Sunk(i)) && Clear(i, Progress[i].RespawnDistance())) Respawn(i);
+        }
+
+        /// <summary>
+        /// Vácuo: atrás de outro carro rápido, na mesma linha, o ar já vem aberto. Cresce em um segundo e dura um pouco
+        /// depois de sair de trás, que é a hora de ultrapassar. Vale igual para todos.
+        /// </summary>
+        void Drafts(float dt)
+        {
+            for (int i = 0; i < Racers; i++)
+            {
+                CarController c = Cars[i];
+                if (!Running(i) || c.Puppet) { c.Draft = 0f; continue; }
+                float best = 0f, speed = c.ForwardSpeed;
+                if (speed > 14f && c.GroundedWheels > 0)
+                {
+                    Vector3 way = c.Body.rotation * Vector3.forward;
+                    for (int k = 0; k < Racers; k++)
+                    {
+                        if (k == i || !Running(k) || Cars[k].ForwardSpeed < 14f) continue;
+                        Vector3 to = Cars[k].Body.position - c.Body.position;
+                        float ahead = Vector3.Dot(to, way);
+                        if (ahead < 3f || ahead > 32f || Vector3.Dot(Cars[k].Body.rotation * Vector3.forward, way) < 0.85f) continue;
+                        float aside = (to - way * ahead).magnitude, width = 1.7f + ahead * 0.05f;
+                        best = Mathf.Max(best, Mathf.Clamp01((32f - ahead) / 20f) * Mathf.Clamp01((width - aside) / (width * 0.5f)));
+                    }
+                }
+                c.Draft = Mathf.MoveTowards(c.Draft, best, dt * (best > c.Draft ? 1f : 0.7f));
+            }
         }
 
         /// <summary>Caiu no mar ou no lago.</summary>

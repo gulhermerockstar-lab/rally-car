@@ -8,11 +8,15 @@ namespace RallyCar
     {
         public static float Steer, Throttle, Brake, Handbrake;
         public static bool ShiftUp, ShiftDown, NextCamera, Respawn, Pause, Map;
+        /// <summary>Dedo ou mouse arrastando a câmera: graus andados desde o último quadro, e se continua encostado.</summary>
+        public static Vector2 Look;
+        public static bool Looking;
 
         public static void Clear()
         {
             Steer = Throttle = Brake = Handbrake = 0f;
-            ShiftUp = ShiftDown = NextCamera = Respawn = Pause = Map = false;
+            ShiftUp = ShiftDown = NextCamera = Respawn = Pause = Map = Looking = false;
+            Look = Vector2.zero;
         }
 
         public static bool Take(ref bool flag)
@@ -38,6 +42,10 @@ namespace RallyCar
         /// <summary>Abre o mapa para escolher um lugar (tecla M).</summary>
         public bool Map { get; private set; }
         public bool Respawn { get; private set; }
+        /// <summary>Segurado, mostra a frente do carro (tecla V ou apertar o analógico direito).</summary>
+        public bool Front { get; private set; }
+        /// <summary>Analógico direito: gira a câmera.</summary>
+        public Vector2 Look { get; private set; }
         public bool Pause { get; private set; }
 
         float steer, throttle, brake;
@@ -50,7 +58,8 @@ namespace RallyCar
             Keyboard k = Keyboard.current;
             Gamepad g = Gamepad.current;
             float keySteer = 0f, keyThrottle = 0f, keyBrake = 0f, hand = 0f;
-            ShiftUp = ShiftDown = ToggleGearbox = NextCamera = Respawn = Pause = ToggleLine = Map = false;
+            ShiftUp = ShiftDown = ToggleGearbox = NextCamera = Respawn = Pause = ToggleLine = Map = Front = false;
+            Look = Vector2.zero;
 
             if (k != null)
             {
@@ -67,6 +76,7 @@ namespace RallyCar
                 NextCamera |= k.cKey.wasPressedThisFrame;
                 ToggleLine |= k.lKey.wasPressedThisFrame;
                 Map |= k.mKey.wasPressedThisFrame;
+                Front |= k.vKey.isPressed;
                 Respawn |= k.rKey.wasPressedThisFrame;
                 Pause |= k.escapeKey.wasPressedThisFrame || k.pKey.wasPressedThisFrame;
             }
@@ -89,6 +99,8 @@ namespace RallyCar
                 ShiftUp |= g.rightShoulder.wasPressedThisFrame;
                 ShiftDown |= g.leftShoulder.wasPressedThisFrame;
                 Map |= g.dpad.down.wasPressedThisFrame;
+                Front |= g.rightStickButton.isPressed;
+                Look = g.rightStick.ReadValue();
                 ToggleGearbox |= g.dpad.up.wasPressedThisFrame;
                 NextCamera |= g.buttonNorth.wasPressedThisFrame;
                 Respawn |= g.selectButton.wasPressedThisFrame;

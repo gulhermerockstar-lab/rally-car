@@ -86,6 +86,11 @@ namespace RallyCar
         // ------------------------------------------------------------ painel da corrida
         void BuildPanel()
         {
+            // Atrás de tudo: arrastar fora dos botões gira a câmera.
+            RectTransform free = UiKit.Fill("Girar câmera", safe);
+            ui.Box(free, null, new Color(0f, 0f, 0f, 0f), true);
+            free.gameObject.AddComponent<LookArea>();
+            look = free.gameObject;
             panel = UiKit.Fill("Painel", safe);
 
             raceBox = UiKit.Rect("Posicao", panel, TopLeft, 36f, -30f, 330f, 132f);
@@ -161,11 +166,22 @@ namespace RallyCar
             UiKit.Shade(name);
             openMap = open.gameObject;
             BuildDamage();
+            RectTransform v = UiKit.Rect("Vacuo", panel, Bottom, 322f, 28f, 130f, 176f);
+            v.gameObject.AddComponent<Canvas>();
+            ui.Box(v, ui.Panel, UiKit.Ink, false);
+            ui.Label(UiKit.Rect("Nome", v, Bottom, 0f, 10f, 130f, 36f), "VÁCUO", 32, UiKit.Paper, TextAnchor.MiddleCenter, true);
+            RectTransform tube = UiKit.Rect("Tubo", v, Top, 0f, -14f, 40f, 110f);
+            ui.Box(tube, null, new Color(1f, 1f, 1f, 0.16f), false);
+            draftLevel = UiKit.Fill("Nivel", tube);
+            ui.Box(draftLevel, null, new Color(0.35f, 0.78f, 1f, 1f), false);
+            draftBox = v.gameObject;
+            draftBox.SetActive(false);
             fps = ui.Label(UiKit.Rect("FPS", panel, TopLeft, 42f, -404f, 420f, 30f), "", 24, UiKit.Soft, TextAnchor.MiddleLeft, false);
         }
 
         // ------------------------------------------------------------ estrago
-        GameObject openMap, damageBox;
+        GameObject openMap, damageBox, look, draftBox;
+        RectTransform draftLevel;
         Text helpText;
         readonly Image[] tyres = new Image[4];
         Image motor;
@@ -184,8 +200,16 @@ namespace RallyCar
             damageBox.SetActive(false);
         }
 
+        void DraftLevel(CarController car)
+        {
+            bool on = car.Draft > 0.08f;
+            if (draftBox.activeSelf != on) draftBox.SetActive(on);
+            if (on) draftLevel.anchorMax = new Vector2(1f, Mathf.Round(car.Draft * 22f) / 22f);
+        }
+
         void DamageNumbers(CarController car)
         {
+            DraftLevel(car);
             int now = car.Damage;
             if (now == lastDamage) return;
             lastDamage = now;
@@ -326,6 +350,7 @@ namespace RallyCar
             }
             else if (shownMap != Race.Map) { shownMap = Race.Map; map.Draw(); }
             panel.gameObject.SetActive(driving || s == RaceState.Paused);
+            look.SetActive(driving);
             raceBox.gameObject.SetActive(!Race.Free);
             timeBox.gameObject.SetActive(!Race.Free);
             openMap.SetActive(Race.Free);

@@ -22,7 +22,9 @@ namespace RallyCar
 
         Snowfall snow;
         Atmosphere air;
-        ParticleSystem drops, splashes;
+        ParticleSystem drops, splashes, streaks;
+        /// <summary>Força do vácuo do jogador: desenha riscos de ar passando pelo carro.</summary>
+        public float Rush;
         AudioSource rain, thunder;
         AudioClip crack;
         float amount = 1f, falling, bolt, nextBolt, roll;
@@ -35,6 +37,7 @@ namespace RallyCar
             transform.SetParent(eye, false);
             drops = Drops();
             splashes = Splashes();
+            streaks = Streaks();
             rain = gameObject.AddComponent<AudioSource>();
             rain.loop = true;
             rain.volume = 0f;
@@ -90,6 +93,8 @@ namespace RallyCar
             ParticleSystem.EmissionModule e = drops.emission, s = splashes.emission;
             e.rateOverTime = 2300f * falling * amount;
             s.rateOverTime = 420f * falling * amount;
+            ParticleSystem.EmissionModule flow = streaks.emission;
+            flow.rateOverTime = Rush > 0.08f ? 70f * Rush : 0f;
             bool on = falling > 0.01f;
             if (drops.gameObject.activeSelf != on) { drops.gameObject.SetActive(on); splashes.gameObject.SetActive(on); }
 
@@ -136,6 +141,22 @@ namespace RallyCar
             r.lengthScale = 1f;
             r.velocityScale = 0.036f;
             r.cameraVelocityScale = 0.010f;
+            p.Play();
+            return p;
+        }
+
+        /// <summary>Riscos de ar do vácuo: pontos parados no mundo, esticados pela velocidade da câmera.</summary>
+        ParticleSystem Streaks()
+        {
+            ParticleSystem p = Make("Riscos de ar", new Vector3(0f, -0.6f, 17f), 70, 0.7f, 0.022f, new Color(0.92f, 0.96f, 1f, 0.42f));
+            ParticleSystem.ShapeModule shape = p.shape;
+            shape.shapeType = ParticleSystemShapeType.Box;
+            shape.scale = new Vector3(6.5f, 2.6f, 6f);
+            ParticleSystemRenderer r = p.GetComponent<ParticleSystemRenderer>();
+            r.renderMode = ParticleSystemRenderMode.Stretch;
+            r.lengthScale = 1f;
+            r.velocityScale = 0f;
+            r.cameraVelocityScale = 0.06f;
             p.Play();
             return p;
         }

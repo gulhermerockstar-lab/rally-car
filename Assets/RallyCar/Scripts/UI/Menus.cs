@@ -220,7 +220,7 @@ namespace RallyCar
             screenLabel = Press(side, TopLeft, 288f, -706f, 272f, 92f, "TELA CHEIA", 42, UiKit.Solid, FullScreen);
             // Atalhos só fazem sentido para quem tem teclado.
             UiKit.Shade(ui.Label(UiKit.Rect("Teclas", side, TopLeft, 4f, -816f, 700f, 110f),
-                touching ? "" : "W/S acelera e freia   A/D vira\nEspaço freio de mão   E/Q marchas   T câmbio   C câmera   R volta à pista   L traçado   M mapa (passeio)   Z/X limite", 30, UiKit.Paper, TextAnchor.UpperLeft, false));
+                touching ? "" : "W/S acelera e freia   A/D vira   Arraste com o mouse: gira a câmera   V vê a frente\nEspaço freio de mão   E/Q marchas   T câmbio   C câmera   R volta à pista   L traçado   M mapa (passeio)   Z/X limite", 30, UiKit.Paper, TextAnchor.UpperLeft, false));
         }
 
         void RefreshHome()

@@ -265,8 +265,8 @@ namespace RallyCar
             rolling.pitch = 0.75f + speed / 260f;
             skid.volume = Mathf.Lerp(skid.volume, grounded * Mathf.Clamp01((slide - 1.8f) / 9f) * 0.24f, k);
             skid.pitch = 0.85f + Mathf.Clamp01(slide / 20f) * 0.4f + hard * 0.35f;
-            wind.volume = Mathf.Lerp(wind.volume, 0.03f + Mathf.Clamp01(speed / 170f) * 0.20f, k);
-            wind.pitch = 0.8f + speed / 300f;
+            wind.volume = Mathf.Lerp(wind.volume, 0.03f + Mathf.Clamp01(speed / 170f) * 0.20f + car.Draft * 0.16f, k);
+            wind.pitch = 0.8f + speed / 300f + car.Draft * 0.25f;
         }
     }
 }

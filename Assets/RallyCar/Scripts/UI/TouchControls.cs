@@ -145,6 +145,24 @@ namespace RallyCar
         }
     }
 
+    /// <summary>A tela livre, atrás dos botões: arrastar gira a câmera em volta do carro.</summary>
+    public class LookArea : MonoBehaviour, IPointerDownHandler, IDragHandler, IPointerUpHandler
+    {
+        int finger = int.MinValue;
+
+        void OnDisable() { finger = int.MinValue; TouchPad.Looking = false; }
+        public void OnPointerDown(PointerEventData e) { if (finger == int.MinValue) finger = e.pointerId; }
+        public void OnPointerUp(PointerEventData e) { if (e.pointerId == finger) { finger = int.MinValue; TouchPad.Looking = false; } }
+
+        public void OnDrag(PointerEventData e)
+        {
+            if (e.pointerId != finger) return;
+            // Metade da altura da tela dá meia volta.
+            TouchPad.Looking = true;
+            TouchPad.Look += e.delta * (360f / Mathf.Max(1, Screen.height));
+        }
+    }
+
     /// <summary>Toque no mapa grande: devolve o ponto de 0 a 1 nos dois eixos.</summary>
     public class MapTap : MonoBehaviour, IPointerClickHandler
     {
