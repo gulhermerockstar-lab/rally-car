@@ -156,7 +156,10 @@ namespace RallyCar
         void Push()
         {
             if (Changed != null) Changed(value);
-            if (Graphic != null) Graphic.color = Color.Lerp(Idle, Active, value);
+            if (Graphic == null) return;
+            Graphic.color = Color.Lerp(Idle, Active, value);
+            HudPlate plate = Graphic as HudPlate;
+            if (plate != null) plate.Press(value);
         }
     }
 
@@ -168,7 +171,15 @@ namespace RallyCar
         public Color Idle, Active;
         float flash;
 
-        void OnDisable() { flash = 0f; if (Graphic != null) Graphic.color = Idle; }
+        void OnDisable() { flash = 0f; Show(); }
+
+        void Show()
+        {
+            if (Graphic == null) return;
+            Graphic.color = Color.Lerp(Idle, Active, flash);
+            HudPlate plate = Graphic as HudPlate;
+            if (plate != null) plate.Press(flash);
+        }
 
         public void OnPointerDown(PointerEventData e)
         {
@@ -180,7 +191,7 @@ namespace RallyCar
         {
             if (flash <= 0f) return;
             flash = Mathf.Max(0f, flash - Time.unscaledDeltaTime * 5f);
-            if (Graphic != null) Graphic.color = Color.Lerp(Idle, Active, flash);
+            Show();
         }
     }
 

@@ -6,18 +6,22 @@ namespace RallyCar
 {
     /// <summary>
     /// Painel de relógios: conta-giros com a marcha no centro, luzes de troca e temperatura; velocímetro com o número no centro
-    /// e o estado do carro. No computador fica no canto direito; no celular, menor, entre o volante e os pedais.
+    /// e o estado do carro. No computador fica no canto direito de baixo; no celular, menor, embaixo dos botões do alto, para não
+    /// cobrir o carro nem os pedais.
     /// O fundo, os textos e os ponteiros ficam em camadas separadas: girar um ponteiro não refaz o resto.
     /// </summary>
     public class Dials : MonoBehaviour
     {
         const float Gap = 14f;
+        /// <summary>No celular, a partir do alto: logo embaixo de PISTA, CÂMERA e PAUSA.</summary>
+        public const float Top = -138f;
         static readonly Vector2 Center = new Vector2(0.5f, 0.5f);
         static readonly Color Cool = new Color(0.40f, 0.76f, 1f, 1f), Good = new Color(0.30f, 0.82f, 0.50f, 1f);
 
         UiKit ui;
         RectTransform root, leftDial, rightDial, rpmNeedle, speedNeedle;
-        DialFace rpmFace, speedFace;
+        ClockFace rpmFace, speedFace;
+        ClockFill rpmFill, speedFill;
         DialLevel heat, state;
         ShiftLights lights;
         Text gear, mode, speed, heatText, stateText, limit;
@@ -32,22 +36,23 @@ namespace RallyCar
         public void Build(UiKit kit, Transform parent, bool phone)
         {
             ui = kit;
-            size = phone ? 206f : 290f;
-            root = phone ? UiKit.Rect("Relogios", parent, new Vector2(0.5f, 0f), 0f, 18f, Size.x, size) : UiKit.Rect("Relogios", parent, new Vector2(1f, 0f), -36f, 28f, Size.x, size);
+            size = phone ? 210f : 296f;
+            root = phone ? UiKit.Rect("Relogios", parent, Vector2.one, -36f, Top, Size.x, size) : UiKit.Rect("Relogios", parent, new Vector2(1f, 0f), -36f, 28f, Size.x, size);
             root.gameObject.AddComponent<Canvas>();
             leftDial = UiKit.Rect("Conta-giros", root, new Vector2(0f, 0.5f), 0f, 0f, size, size);
             rightDial = UiKit.Rect("Velocimetro", root, new Vector2(1f, 0.5f), 0f, 0f, size, size);
-            rpmFace = Sketch.On<DialFace>(leftDial);
-            speedFace = Sketch.On<DialFace>(rightDial);
+            rpmFace = Sketch.On<ClockFace>(leftDial);
+            speedFace = Sketch.On<ClockFace>(rightDial);
 
             int small = Mathf.RoundToInt(phone ? 28f : 29f);
-            gear = Number("Marcha", leftDial, 0.01f, phone ? 88 : 122, UiKit.Amber, true);
-            mode = Number("Modo", leftDial, -0.215f, small, UiKit.Soft, false);
+            gear = Number("Marcha", leftDial, 0.012f, phone ? 86 : 118, UiKit.Amber, true);
+            mode = Number("Modo", leftDial, -0.20f, small, UiKit.Soft, false);
             heatText = Number("Temperatura", leftDial, -0.345f, small, UiKit.Paper, false);
-            speed = Number("Kmh", rightDial, 0.05f, phone ? 80 : 108, UiKit.Paper, true);
-            Number("Unidade", rightDial, -0.17f, small, UiKit.Soft, false).text = "km/h";
+            speed = Number("Kmh", rightDial, 0.045f, phone ? 72 : 94, UiKit.Paper, true);
+            Number("Unidade", rightDial, -0.17f, small, UiKit.Soft, false).text = "KM/H";
             stateText = Number("Estado", rightDial, -0.345f, small, UiKit.Paper, false);
             limit = ui.Label(UiKit.Rect("Acelerador", root, new Vector2(0.5f, 1f), 0f, 40f, 300f, 32f), "", 28, UiKit.Amber, TextAnchor.MiddleCenter, false);
+            if (phone) limit.rectTransform.anchoredPosition = new Vector2(0f, -size - 6f);
             UiKit.Shade(limit);
 
             RectTransform moving = UiKit.Fill("Ponteiros", root);
@@ -56,10 +61,14 @@ namespace RallyCar
             heat = Sketch.On<DialLevel>(UiKit.Fill("Agua", left));
             state = Sketch.On<DialLevel>(UiKit.Fill("Carro", right));
             lights = Sketch.On<ShiftLights>(UiKit.Fill("Luzes", left));
+            rpmFill = Sketch.On<ClockFill>(UiKit.Fill("Faixa", left));
+            rpmFill.Cool = UiKit.Amber;
+            speedFill = Sketch.On<ClockFill>(UiKit.Fill("Faixa", right));
+            speedFill.Cool = new Color(0.62f, 0.84f, 1f, 1f);
             rpmNeedle = UiKit.Rect("Ponteiro", left, Center, 0f, 0f, size, size);
             speedNeedle = UiKit.Rect("Ponteiro", right, Center, 0f, 0f, size, size);
-            Sketch.On<DialNeedle>(rpmNeedle);
-            Sketch.On<DialNeedle>(speedNeedle);
+            Sketch.On<ClockNeedle>(rpmNeedle);
+            Sketch.On<ClockNeedle>(speedNeedle);
         }
 
         /// <param name="y">Altura em relação ao centro, em partes do diâmetro.</param>
@@ -78,13 +87,14 @@ namespace RallyCar
             float red = car.Drivetrain.RedlineRpm, fast = car.Spec.TopSpeedKmh;
             int thousands = Mathf.CeilToInt(red * 1.06f / 1000f), step = thousands > 10 ? 2 : 1, parts = Mathf.CeilToInt((float)thousands / step);
             topRpm = parts * step * 1000f;
-            rpmFace.Set(parts, 2, red * 0.93f / topRpm, 1f);
+            rpmFace.Set(parts, 2, red * 0.93f / topRpm);
+            rpmFill.Limit(red * 0.93f / topRpm);
             Marks(rpmMarks, leftDial, parts, step);
             // Sempre seis partes; a escala cresce com a velocidade máxima do carro.
             int each = 30;
             while (each * 6 < fast * 1.06f) each += 10;
             topSpeed = each * 6f;
-            speedFace.Set(6, each % 20 == 0 ? 4 : 2, 2f, 1f);
+            speedFace.Set(6, each % 20 == 0 ? 4 : 2, 2f);
             Marks(speedMarks, rightDial, 6, each);
         }
 
@@ -96,7 +106,7 @@ namespace RallyCar
                 if (i == marks.Count) marks.Add(ui.Label(UiKit.Rect("Marca", dial, Center, 0f, 0f, 60f, 32f), "", font, UiKit.Paper, TextAnchor.MiddleCenter, false));
                 marks[i].enabled = i <= parts;
                 if (i > parts) continue;
-                float a = Mathf.Lerp(-DialFace.Sweep, DialFace.Sweep, (float)i / parts) * Mathf.Deg2Rad, r = size * 0.5f * (each >= 10 ? 0.655f : 0.685f);
+                float a = Mathf.Lerp(-DialFace.Sweep, DialFace.Sweep, (float)i / parts) * Mathf.Deg2Rad, r = size * 0.5f * (each >= 10 ? 0.615f : 0.645f);
                 marks[i].rectTransform.anchoredPosition = new Vector2(Mathf.Sin(a) * r, Mathf.Cos(a) * r);
                 // No relógio pequeno, números de três algarismos só um sim, um não.
                 marks[i].text = size < 250f && each >= 10 && i % 2 == 1 ? "" : (i * each).ToString();
@@ -111,6 +121,8 @@ namespace RallyCar
             speedShown += (car.SpeedKmh - speedShown) * ease;
             Turn(rpmNeedle, rpmShown / topRpm);
             Turn(speedNeedle, speedShown / topSpeed);
+            rpmFill.Set(rpmShown / topRpm);
+            speedFill.Set(speedShown / topSpeed);
             lights.Follow(car.Engaged ? revs / redline : 0f, Time.time);
 
             int v = Mathf.Clamp(Mathf.RoundToInt(car.SpeedKmh), 0, numbers.Length - 1);

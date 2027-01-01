@@ -1,3 +1,4 @@
+using System.Globalization;
 using UnityEngine;
 
 namespace RallyCar
@@ -5,7 +6,10 @@ namespace RallyCar
     /// <summary>Como se vira o carro na tela de toque.</summary>
     public enum TouchSteer { Wheel, Buttons, Tilt }
 
-    /// <summary>Preferências de controle, som do ambiente e painel. Ficam no aparelho e valem na hora.</summary>
+    /// <summary>
+    /// Preferências de controle, som do ambiente e painel. Valem na hora e ficam no aparelho; as de controle e as do painel
+    /// também vão para a conta, no fim do texto dos controles da tela (Profile.Controls). O volume e o nível do celular são só do aparelho.
+    /// </summary>
     public static class ControlSettings
     {
         const string SenseKey = "rally.sensibilidade", DeadKey = "rally.zonaMorta", RumbleKey = "rally.vibracao", SteerKey = "rally.direcaoToque", AmbientKey = "rally.volumeAmbiente",
@@ -64,8 +68,71 @@ namespace RallyCar
             Save(SteerKey, steer);
         }
 
-        static void Save(string key, float v, bool done) { PlayerPrefs.SetFloat(key, v); if (done) PlayerPrefs.Save(); }
-        static void Save(string key, int v) { PlayerPrefs.SetInt(key, v); PlayerPrefs.Save(); }
+        static void Save(string key, float v, bool done)
+        {
+            PlayerPrefs.SetFloat(key, v);
+            if (!done) return;
+            PlayerPrefs.Save();
+            if (key == SenseKey || key == DeadKey) Upload();
+        }
+
+        static void Save(string key, int v) { PlayerPrefs.SetInt(key, v); PlayerPrefs.Save(); Upload(); }
+
+        // ------------------------------------------------------------ conta
+        /// <summary>
+        /// Trecho "#sensibilidade;folga;vibração;direção;painel;mapa". Versões antigas do jogo pulam o que não conhecem; opções
+        /// novas entram no fim.
+        /// </summary>
+        const char Mark = '#';
+
+        public static string Pack()
+        {
+            CultureInfo c = CultureInfo.InvariantCulture;
+            return Mark + Sensitivity.ToString("0.###", c) + ";" + DeadZone.ToString("0.###", c) + ";" + (Rumble ? 1 : 0) + ";" + steer + ";" + panel + ";" + map;
+        }
+
+        /// <summary>Troca só o trecho das opções; o lugar dos botões fica como está.</summary>
+        static void Upload()
+        {
+            string[] parts = Profile.Controls.Split('|');
+            // Quem nunca mexeu nos botões grava só a opacidade cheia: os lugares continuam os de fábrica.
+            System.Text.StringBuilder s = new System.Text.StringBuilder(parts[0].Length == 0 || parts[0][0] == Mark ? "1" : parts[0]);
+            for (int i = 1; i < parts.Length; i++) if (parts[i].Length > 0 && parts[i][0] != Mark) s.Append('|').Append(parts[i]);
+            Profile.SaveControls(s.Append('|').Append(Pack()).ToString());
+        }
+
+        /// <summary>Ao abrir o jogo: opções gravadas antes de irem para a conta entram no texto.</summary>
+        public static void Join() { if (Profile.Controls.IndexOf(Mark) < 0) Upload(); }
+
+        /// <summary>Entrou ou saiu de uma conta: usa as opções dela. Conta sem opções recebe as deste aparelho.</summary>
+        public static void Adopt()
+        {
+            string text = Profile.Controls;
+            int at = text.LastIndexOf(Mark);
+            if (at < 0) { Upload(); return; }
+            if (!read) Load();
+            string[] p = text.Substring(at + 1).Split('|')[0].Split(';');
+            sense = Mathf.Clamp(Number(p, 0, sense), MinSense, MaxSense);
+            dead = Mathf.Clamp(Number(p, 1, dead), 0f, MaxDead);
+            rumble = Number(p, 2, rumble ? 1f : 0f) > 0.5f;
+            steer = Mathf.Clamp(Mathf.RoundToInt(Number(p, 3, steer)), 0, 2);
+            panel = Mathf.Clamp(Mathf.RoundToInt(Number(p, 4, panel)), 0, 1);
+            map = Mathf.Clamp(Mathf.RoundToInt(Number(p, 5, map)), 0, 1);
+            PlayerPrefs.SetFloat(SenseKey, sense);
+            PlayerPrefs.SetFloat(DeadKey, dead);
+            PlayerPrefs.SetInt(RumbleKey, rumble ? 1 : 0);
+            PlayerPrefs.SetInt(SteerKey, steer);
+            PlayerPrefs.SetInt(PanelKey, panel);
+            PlayerPrefs.SetInt(MapKey, map);
+            PlayerPrefs.Save();
+            if (steer == (int)TouchSteer.Tilt && GraphicsQuality.IsMobile) Immersion.AskTilt();
+        }
+
+        static float Number(string[] p, int i, float otherwise)
+        {
+            float v;
+            return i < p.Length && float.TryParse(p[i], NumberStyles.Float, CultureInfo.InvariantCulture, out v) && !float.IsNaN(v) ? v : otherwise;
+        }
 
         /// <summary>Vibra o controle ou o celular, se o jogador quiser.</summary>
         public static void Shake(float strong, float weak, int ms) { if (Rumble) Immersion.Shake(strong, weak, ms); }

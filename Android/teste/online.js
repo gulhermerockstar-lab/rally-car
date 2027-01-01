@@ -46,7 +46,7 @@ async function erase(p, pass, who) {
     const code = (await web.locator(".codigo").textContent()).trim();
     console.log("sala", code);
     await app.locator("#online-corpo input[type=text]").last().fill(code);
-    await app.locator("text=ENTRAR NA SALA").click();
+    await app.locator("text=ENTRAR NA SALA").first().dispatchEvent("click"); // clique direto: o WebView do Android 11 não deixa simular o dedo aqui
     await app.waitForSelector(".codigo", { timeout: 20000 }); await wait(2500); shot("online2");
     await web.locator("text=COMEÇAR CORRIDA").click({ timeout: 30000 });
     const went = (p) => p.waitForFunction(() => { const s = window.rallyOnline.situacao(); return s.corrida && s.corrida.largou; }, null, { timeout: 240000 });
