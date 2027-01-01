@@ -22,6 +22,9 @@ namespace RallyCar
         public int Id;
         public readonly List<Vector2> Ids = new List<Vector2>();
 
+        /// <summary>Terreno ou estrada: o material deles não usa o número da peça.</summary>
+        public bool Floor;
+
         /// <summary>Cópia que pode ser mudada sem estragar o original.</summary>
         public MeshBuilder Copy()
         {

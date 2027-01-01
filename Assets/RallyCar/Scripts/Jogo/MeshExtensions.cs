@@ -6,6 +6,7 @@ namespace RallyCar
 {
     public static class MeshExtensions
     {
+        static readonly List<Vector2> None = new List<Vector2>();
         static readonly List<Color32> Colors = new List<Color32>();
 
         /// <summary>Converte os dados gerados por código em uma malha da Unity.</summary>
@@ -26,7 +27,13 @@ namespace RallyCar
             m.SetVertices(data.Vertices);
             m.SetNormals(data.Normals);
             m.SetUVs(0, data.Uvs);
+            // O número da peça vai em todas as malhas que não são chão: sem ele, a placa de vídeo leria lixo no lugar e esticaria triângulos pelo mapa.
             if (data.Ids.Count == data.Vertices.Count && data.Ids.Count > 0) m.SetUVs(1, data.Ids);
+            else if (!data.Floor)
+            {
+                while (None.Count < data.Vertices.Count) None.Add(Vector2.zero);
+                m.SetUVs(1, None, 0, data.Vertices.Count);
+            }
             // 8 bits por canal: um quarto da memória de cores em ponto flutuante.
             Colors.Clear();
             for (int i = 0; i < data.Colors.Count; i++) Colors.Add(data.Colors[i]);

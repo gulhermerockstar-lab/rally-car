@@ -117,7 +117,7 @@ namespace RallyCar
         /// <param name="stride">1 = perto; 2 = longe, com um quarto dos triângulos.</param>
         public MeshBuilder Terrain(Tile t, int stride)
         {
-            MeshBuilder m = new MeshBuilder();
+            MeshBuilder m = new MeshBuilder() { Floor = true };
             int n = CellsPerTile / stride + 1;
             for (int j = 0; j < n; j++)
                 for (int i = 0; i < n; i++) Ground(m, t.X * CellsPerTile + i * stride, t.Z * CellsPerTile + j * stride, stride, 0f);
@@ -204,7 +204,7 @@ namespace RallyCar
         /// <summary>Um pedaço de cerca de 96 m de estrada, com a versão simples para longe.</summary>
         public MeshBuilder Road(RoadPath path, int chunk, bool far)
         {
-            MeshBuilder m = new MeshBuilder();
+            MeshBuilder m = new MeshBuilder() { Floor = true };
             float[] across = far ? AcrossFar : Across;
             int start = chunk * TrackLayout.ChunkSamples, count = path.Closed ? path.Samples.Length : path.Samples.Length - 1;
             int length = Mathf.Min(TrackLayout.ChunkSamples, count - start), stride = far ? 4 : 1, lines = 0;
