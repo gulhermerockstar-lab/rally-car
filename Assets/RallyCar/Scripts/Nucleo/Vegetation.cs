@@ -11,6 +11,13 @@ namespace RallyCar
         public const int Variants = 4, Shrubs = 2, Tufts = 2;
         static readonly Color Bark = new Color(0.30f, 0.22f, 0.17f, 0.7f), PalmBark = new Color(0.52f, 0.45f, 0.36f, 0.75f);
 
+        // Quadros das texturas de folhagem (Ferramentas/folhagem.py): canto de baixo à esquerda e tamanho.
+        // "Folhas" tem três punhados de folhas e uma casca; "Galho", ramo verde, ramo com neve, folha de coqueiro e duas cascas; "Capim", dois tufos.
+        static readonly Vector4 Fir = new Vector4(0f, 0f, 0.5f, 0.5f), SnowFir = new Vector4(0.5f, 0f, 0.5f, 0.5f), Frond = new Vector4(0f, 0.5f, 0.5f, 0.5f),
+                                OldBark = new Vector4(0.51f, 0.51f, 0.48f, 0.48f), PineBark = new Vector4(0.51f, 0.51f, 0.23f, 0.48f), RingBark = new Vector4(0.76f, 0.51f, 0.23f, 0.48f);
+        static Vector4 Clump(int i) { i = (i % 3 + 3) % 3; return new Vector4(i == 1 ? 0.5f : 0f, i == 2 ? 0.5f : 0f, 0.5f, 0.5f); }
+        static Vector2 In(Vector4 area, float u, float v) { return new Vector2(area.x + area.z * (0.01f + 0.98f * u), area.y + area.w * (0.01f + 0.98f * v)); }
+
         /// <summary>Altura do modelo antes da escala.</summary>
         public static float HeightOf(TreeKind kind) { return kind == TreeKind.Round || kind == TreeKind.Maple ? 8.6f : kind == TreeKind.Dry ? 5.6f : kind == TreeKind.Cactus ? 4.4f : 9.5f; }
         public static float RadiusOf(TreeKind kind) { return kind == TreeKind.Round || kind == TreeKind.Maple ? 3.5f : kind == TreeKind.Dry ? 3.4f : kind == TreeKind.Palm ? 3.9f : kind == TreeKind.Cactus ? 1.7f : 2.9f; }
@@ -36,7 +43,7 @@ namespace RallyCar
             if (kind == TreeKind.Cactus) return Cactus(seed, detail, tint);
             if (kind == TreeKind.Round || kind == TreeKind.Maple) return Crown(seed, detail, tint, false);
             if (kind == TreeKind.Dry) return Crown(seed, detail, tint, true);
-            return Pine(seed, detail == 2 ? 10 : detail == 1 ? 7 : 5, detail == 2 ? 7 : detail == 1 ? 5 : 4, detail == 2, tint);
+            return Pine(seed, detail == 2 ? 14 : detail == 1 ? 10 : 8, detail == 2 ? 6 : detail == 1 ? 5 : 4, detail == 2, tint, leaf.a > 0f ? Fir : SnowFir);
         }
 
         /// <summary>Cores de outono, uma por variante.</summary>
@@ -44,10 +51,10 @@ namespace RallyCar
         {
             switch (variant % 4)
             {
-                case 0: return new Color(0.60f, 0.20f, 0.09f, 1f);
-                case 1: return new Color(0.88f, 0.42f, 0.07f, 1f);
-                case 2: return new Color(0.92f, 0.68f, 0.14f, 1f);
-                default: return new Color(0.58f, 0.31f, 0.10f, 1f);
+                case 0: return new Color(0.53f, 0.22f, 0.13f, 1f);
+                case 1: return new Color(0.74f, 0.42f, 0.16f, 1f);
+                case 2: return new Color(0.76f, 0.60f, 0.24f, 1f);
+                default: return new Color(0.52f, 0.34f, 0.17f, 1f);
             }
         }
         static Color Times(Color a, Color b) { return new Color(a.r * b.r, a.g * b.g, a.b * b.b, 1f); }
@@ -66,7 +73,7 @@ namespace RallyCar
             {
                 float t = i / (float)parts;
                 Vector3 p = Side(way) * (lean * t * t) + Vector3.up * (height * t);
-                Trunk(m, last, p, 0.24f - 0.10f * (i - 1f) / parts, 0.21f - 0.10f * t, sides, PalmBark);
+                Trunk(m, last, p, 0.24f - 0.10f * (i - 1f) / parts, 0.21f - 0.10f * t, sides, PalmBark, RingBark, (i - 1f) / parts, t);
                 last = p;
             }
             int fronds = detail == 2 ? 15 : detail == 1 ? 11 : 8, cuts = detail == 2 ? 4 : detail == 1 ? 3 : 2;
@@ -79,15 +86,15 @@ namespace RallyCar
                 int start = m.Vertices.Count;
                 for (int c = 0; c <= cuts; c++)
                 {
-                    float t = c / (float)cuts, w = 0.62f * (0.35f + 1.5f * t * (1.15f - t));
+                    float t = c / (float)cuts, w = 0.78f * (0.45f + 1.3f * t * (1.15f - t));
                     Vector3 n = Vector3.Cross(step, side).normalized;
                     if (n.y < 0f) n = n * -1f;
                     Color k = tone;
                     k.a = 0.55f + 0.45f * t;
                     Vector3 sag = Vector3.up * (w * 0.55f);
-                    m.Vertex(p - side * w - sag, (n - side * 0.6f).normalized, new Vector2(0.02f, 0.05f + 0.93f * t), k);
-                    m.Vertex(p, (n + Vector3.up * 0.4f).normalized, new Vector2(0.5f, 0.05f + 0.93f * t), k);
-                    m.Vertex(p + side * w - sag, (n + side * 0.6f).normalized, new Vector2(0.98f, 0.05f + 0.93f * t), k);
+                    m.Vertex(p - side * w - sag, (n - side * 0.6f).normalized, In(Frond, 0.02f, 0.02f + 0.96f * t), k);
+                    m.Vertex(p, (n + Vector3.up * 0.4f).normalized, In(Frond, 0.5f, 0.02f + 0.96f * t), k);
+                    m.Vertex(p + side * w - sag, (n + side * 0.6f).normalized, In(Frond, 0.98f, 0.02f + 0.96f * t), k);
                     p += step;
                     step += Vector3.down * (length / cuts * (0.95f / cuts) * 1.35f);
                     if (c == cuts) continue;
@@ -136,7 +143,7 @@ namespace RallyCar
                     float a = s * 2f * Mathf.PI / sides, rib = detail == 0 ? 1f : s % 2 == 0 ? 1.08f : 0.88f;
                     Vector3 d = u * Mathf.Cos(a) + w * Mathf.Sin(a);
                     float shade = s % 2 == 0 ? 1.12f : 0.78f;
-                    m.Vertex(c + d * (radius * k * rib), (d + axis * (r >= path.Length ? 1f : 0f)).normalized, new Vector2(0.5f, 0.012f), new Color(tint.r * shade, tint.g * shade, tint.b * shade, s % 2 == 0 ? 1f : 0.7f));
+                    m.Vertex(c + d * (radius * k * rib), (d + axis * (r >= path.Length ? 1f : 0f)).normalized, In(PineBark, 0.5f + 0.3f * Mathf.Cos(a), 0.1f + 0.8f * Mathf.Min(1f, r / (float)rings)), new Color(tint.r * shade, tint.g * shade, tint.b * shade, s % 2 == 0 ? 1f : 0.7f));
                     if (s == sides || r == rings - 1) continue;
                     int v = start + r * (sides + 1) + s, n = v + sides + 1;
                     m.Triangles.Add(v); m.Triangles.Add(n); m.Triangles.Add(v + 1);
@@ -157,10 +164,11 @@ namespace RallyCar
                 Vector3 n = (Vector3.up + d * 0.7f).normalized;
                 Color low = new Color(tint.r * (0.75f + 0.3f * h), tint.g * (0.75f + 0.3f * h), tint.b * 0.9f, 0.4f), top = new Color(tint.r * (0.9f + 0.3f * h), tint.g * (0.9f + 0.3f * h), tint.b, 1f);
                 int v = m.Vertices.Count;
-                m.Vertex(p - x * s - up * s, n, new Vector2(0.02f, 0.06f), low);
-                m.Vertex(p - x * s + up * s, n, new Vector2(0.02f, 0.98f), top);
-                m.Vertex(p + x * s - up * s, n, new Vector2(0.98f, 0.06f), low);
-                m.Vertex(p + x * s + up * s, n, new Vector2(0.98f, 0.98f), top);
+                Vector4 area = Clump(i + seed);
+                m.Vertex(p - x * s - up * s, n, In(area, 0f, 0f), low);
+                m.Vertex(p - x * s + up * s, n, In(area, 0f, 1f), top);
+                m.Vertex(p + x * s - up * s, n, In(area, 1f, 0f), low);
+                m.Vertex(p + x * s + up * s, n, In(area, 1f, 1f), top);
                 m.Triangles.Add(v); m.Triangles.Add(v + 1); m.Triangles.Add(v + 2);
                 m.Triangles.Add(v + 2); m.Triangles.Add(v + 1); m.Triangles.Add(v + 3);
             }
@@ -182,13 +190,13 @@ namespace RallyCar
             {
                 float h = Noise.Hash(seed * 23 + i, 95), a = i * 2.39996f + seed, r = 2.1f * Mathf.Sqrt((i + 0.3f) / count), w = 0.55f + 0.35f * h, tall = 0.42f + 0.40f * Noise.Hash(seed * 23 + i, 96);
                 Vector3 p = Side(a) * r, x = Side(a * 1.7f + h * 3f) * w, lean = Side(a + h * 5f) * 0.12f, n = (Vector3.up + Side(a) * 0.25f).normalized;
-                float tone = 0.80f + 0.35f * h;
+                float tone = 0.80f + 0.35f * h, half = i % 2 * 0.5f;
                 Color low = new Color(tint.r * tone * 0.8f, tint.g * tone * 0.85f, tint.b * tone * 0.8f, 0.55f), top = new Color(tint.r * tone * 1.1f, tint.g * tone * 1.08f, tint.b * tone, 1f);
                 int v = m.Vertices.Count;
-                m.Vertex(p - x + Vector3.down * 0.1f, n, new Vector2(0.01f, 0.01f), low);
-                m.Vertex(p - x + lean + Vector3.up * tall, n, new Vector2(0.01f, 0.99f), top);
-                m.Vertex(p + x + Vector3.down * 0.1f, n, new Vector2(0.99f, 0.01f), low);
-                m.Vertex(p + x + lean + Vector3.up * tall, n, new Vector2(0.99f, 0.99f), top);
+                m.Vertex(p - x + Vector3.down * 0.1f, n, new Vector2(half + 0.005f, 0.01f), low);
+                m.Vertex(p - x + lean + Vector3.up * tall, n, new Vector2(half + 0.005f, 0.99f), top);
+                m.Vertex(p + x + Vector3.down * 0.1f, n, new Vector2(half + 0.495f, 0.01f), low);
+                m.Vertex(p + x + lean + Vector3.up * tall, n, new Vector2(half + 0.495f, 0.99f), top);
                 m.Triangles.Add(v); m.Triangles.Add(v + 1); m.Triangles.Add(v + 2);
                 m.Triangles.Add(v + 2); m.Triangles.Add(v + 1); m.Triangles.Add(v + 3);
             }
@@ -217,9 +225,9 @@ namespace RallyCar
             }
         }
 
-        static void Trunk(MeshBuilder m, Vector3 from, Vector3 to, float r0, float r1, int sides) { Trunk(m, from, to, r0, r1, sides, Bark); }
+        static void Trunk(MeshBuilder m, Vector3 from, Vector3 to, float r0, float r1, int sides) { Trunk(m, from, to, r0, r1, sides, Bark, OldBark, 0f, 1f); }
 
-        static void Trunk(MeshBuilder m, Vector3 from, Vector3 to, float r0, float r1, int sides, Color bark)
+        static void Trunk(MeshBuilder m, Vector3 from, Vector3 to, float r0, float r1, int sides, Color bark, Vector4 area, float v0, float v1)
         {
             Vector3 axis = (to - from).normalized, u = Vector3.Cross(axis, Mathf.Abs(axis.y) < 0.9f ? Vector3.up : Vector3.right).normalized, w = Vector3.Cross(axis, u);
             int start = m.Vertices.Count;
@@ -227,9 +235,8 @@ namespace RallyCar
             {
                 float a = i * 2f * Mathf.PI / sides;
                 Vector3 d = u * Mathf.Cos(a) + w * Mathf.Sin(a);
-                // O UV aponta para o canto opaco da textura.
-                m.Vertex(from + d * r0, d, new Vector2(0.5f, 0.012f), bark);
-                m.Vertex(to + d * r1, d, new Vector2(0.5f, 0.02f), bark);
+                m.Vertex(from + d * r0, d, In(area, i / (float)sides, v0), bark);
+                m.Vertex(to + d * r1, d, In(area, i / (float)sides, v1), bark);
                 if (i == sides) continue;
                 int v = start + i * 2;
                 m.Triangles.Add(v); m.Triangles.Add(v + 1); m.Triangles.Add(v + 2);
@@ -237,41 +244,54 @@ namespace RallyCar
             }
         }
 
-        /// <summary>Copa de folhas: cartões espalhados em um elipsoide. "flat" = árvore baixa do sertão, copa em guarda-chuva.</summary>
+        /// <summary>
+        /// Copa de folhas: cartões espalhados em volta de vários galhos, cada um com o seu volume; entre eles sobra céu e a silhueta
+        /// fica irregular. "flat" = árvore baixa do sertão, copa em guarda-chuva.
+        /// </summary>
         static MeshBuilder Crown(int seed, int detail, Color tint, bool flat)
         {
             MeshBuilder m = new MeshBuilder();
             float height = flat ? 5.6f : 8.6f;
             Vector3 fork = new Vector3((Noise.Hash(seed, 3) - 0.5f) * 0.8f, height * (flat ? 0.42f : 0.36f), (Noise.Hash(seed, 4) - 0.5f) * 0.8f);
             Vector3 center = new Vector3(fork.x * 1.2f, height * (flat ? 0.80f : 0.62f), fork.z * 1.2f), size = flat ? new Vector3(2.4f, 0.75f, 2.4f) : new Vector3(2.35f, 2.5f, 2.35f);
-            int sides = detail > 0 ? 5 : 3, cards = flat ? (detail == 2 ? 20 : detail == 1 ? 14 : 9) : (detail == 2 ? 30 : detail == 1 ? 20 : 12);
-            Trunk(m, Vector3.zero, fork, 0.24f, 0.16f, sides);
-            int limbs = detail > 0 ? 4 : flat ? 3 : 1;
-            for (int i = 0; i < limbs; i++)
+            int sides = detail > 0 ? 6 : 3, lobes = flat ? 5 : 7, cards = flat ? (detail == 2 ? 30 : detail == 1 ? 18 : 10) : (detail == 2 ? 49 : detail == 1 ? 28 : 14);
+            Trunk(m, Vector3.zero, fork, 0.25f, 0.16f, sides);
+            Vector3[] lobe = new Vector3[lobes];
+            float[] wide = new float[lobes];
+            for (int i = 0; i < lobes; i++)
             {
-                float a = (i + Noise.Hash(seed + 9, i) * 0.5f) * 2f * Mathf.PI / limbs;
-                Trunk(m, fork, center + new Vector3(Mathf.Sin(a) * size.x * 0.6f, flat ? 0f : 0.4f, Mathf.Cos(a) * size.z * 0.6f), 0.12f, 0.03f, sides - 1);
+                // O último é a ponta da copa; os outros rodeiam o tronco em duas alturas.
+                float a = (i + Noise.Hash(seed + 9, i) * 0.6f) * 2f * Mathf.PI / (lobes - 1), h = Noise.Hash(seed + 19, i);
+                bool top = i == lobes - 1;
+                float y = top ? 0.60f : flat ? 0.25f * (h - 0.4f) : (i % 2 == 0 ? -0.42f : 0.12f) + 0.25f * (h - 0.5f), r = top ? 0.1f : 0.50f + 0.16f * Noise.Hash(seed + 29, i);
+                lobe[i] = center + Vector3.Scale(new Vector3(Mathf.Sin(a) * r, y, Mathf.Cos(a) * r), size);
+                wide[i] = (flat ? 0.42f : 0.46f) + 0.12f * h;
+                if (detail > 0 || i < 2 && !top) Trunk(m, fork, lobe[i], top ? 0.13f : 0.10f, 0.025f, Mathf.Max(3, sides - 2));
             }
-            float big = flat ? 1.30f : 1.55f;
-            if (detail == 0) big *= 1.3f; else if (detail == 1) big *= 1.12f;
+            float big = (flat ? 0.98f : 1.06f) * (detail == 0 ? 1.62f : detail == 1 ? 1.24f : 1f);
             for (int i = 0; i < cards; i++)
             {
-                // Espiral de Fibonacci: cobre a copa por igual com poucos cartões.
-                float t = (i + 0.5f) / cards, y = 1f - 1.75f * t, r = Mathf.Sqrt(Mathf.Max(0f, 1f - y * y)), a = i * 2.39996f + seed;
+                int l = i % lobes;
+                // Espiral de Fibonacci: cobre cada volume por igual com poucos cartões.
+                float t = (i / lobes + 0.5f) / Mathf.Ceil(cards / (float)lobes), y = 1f - 1.7f * t, r = Mathf.Sqrt(Mathf.Max(0f, 1f - y * y)), a = i * 2.39996f + seed;
                 Vector3 d = new Vector3(Mathf.Sin(a) * r, y, Mathf.Cos(a) * r);
-                Vector3 p = center + Vector3.Scale(d, size) * (0.74f + 0.2f * Noise.Hash(seed * 31 + i, 8));
-                Vector3 n = (d + Vector3.up * 0.45f).normalized;
-                Vector3 facing = (d + new Vector3(Noise.Hash(i, seed + 1) - 0.5f, Noise.Hash(i, seed + 2) - 0.2f, Noise.Hash(i, seed + 3) - 0.5f) * 1.1f).normalized;
+                Vector3 p = lobe[l] + Vector3.Scale(d, size) * (wide[l] * (0.72f + 0.35f * Noise.Hash(seed * 31 + i, 8)));
+                Vector3 q = p - center;
+                q = new Vector3(q.x / size.x, q.y / size.y, q.z / size.z);
+                Vector3 n = (q * 0.8f + d * 0.55f + Vector3.up * 0.35f).normalized;
+                Vector3 facing = (d + new Vector3(Noise.Hash(i, seed + 1) - 0.5f, Noise.Hash(i, seed + 2) - 0.2f, Noise.Hash(i, seed + 3) - 0.5f) * 1.3f).normalized;
                 Vector3 x = Vector3.Cross(Mathf.Abs(facing.y) < 0.9f ? Vector3.up : Vector3.right, facing).normalized, z = Vector3.Cross(facing, x);
                 float s = big * (0.8f + 0.4f * Noise.Hash(seed + 5, i));
-                float ao = 0.45f + 0.55f * Mathf.Clamp01(0.5f + 0.6f * y);
-                float shade = 0.82f + 0.36f * Noise.Hash(seed + 12, i);
-                Color c = new Color(tint.r * shade, tint.g * shade, tint.b * shade, ao);
+                // Escuro dentro e embaixo da copa, claro na casca de fora.
+                float ao = Mathf.Clamp01(0.30f + 0.42f * Mathf.Clamp01(q.magnitude) + 0.28f * Mathf.Clamp01(0.5f + q.y * 0.7f) + 0.1f * y);
+                float shade = (0.74f + 0.30f * Noise.Hash(seed + 12, i)) * (0.72f + 0.34f * ao), warm = 0.94f + 0.14f * Noise.Hash(seed + 13, i);
+                Color c = new Color(tint.r * shade * warm, tint.g * shade, tint.b * shade / warm, ao);
+                Vector4 area = Clump(i + i / 3);
                 int v = m.Vertices.Count;
-                m.Vertex(p - x * s - z * s, n, new Vector2(0.02f, 0.06f), c);
-                m.Vertex(p - x * s + z * s, n, new Vector2(0.02f, 0.98f), c);
-                m.Vertex(p + x * s - z * s, n, new Vector2(0.98f, 0.06f), c);
-                m.Vertex(p + x * s + z * s, n, new Vector2(0.98f, 0.98f), c);
+                m.Vertex(p - x * s - z * s, (n - x * 0.25f - z * 0.25f).normalized, In(area, 0f, 0f), c);
+                m.Vertex(p - x * s + z * s, (n - x * 0.25f + z * 0.25f).normalized, In(area, 0f, 1f), c);
+                m.Vertex(p + x * s - z * s, (n + x * 0.25f - z * 0.25f).normalized, In(area, 1f, 0f), c);
+                m.Vertex(p + x * s + z * s, (n + x * 0.25f + z * 0.25f).normalized, In(area, 1f, 1f), c);
                 m.Triangles.Add(v); m.Triangles.Add(v + 1); m.Triangles.Add(v + 2);
                 m.Triangles.Add(v + 2); m.Triangles.Add(v + 1); m.Triangles.Add(v + 3);
             }
@@ -279,18 +299,17 @@ namespace RallyCar
         }
 
         /// <summary>Pinheiro de ramos recortados: cada ramo é um plano dobrado que cai para os lados.</summary>
-        static MeshBuilder Pine(int seed, int whorls, int branches, bool folded, Color tint)
+        static MeshBuilder Pine(int seed, int whorls, int branches, bool folded, Color tint, Vector4 area)
         {
             MeshBuilder m = new MeshBuilder();
             const float height = 9.5f, radius = 2.35f;
-            // Tronco: o UV aponta para o canto opaco da textura de ramo.
             const int sides = 5;
             for (int i = 0; i <= sides; i++)
             {
                 float a = i * 2f * Mathf.PI / sides;
                 Vector3 d = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
-                m.Vertex(d * 0.19f, d, new Vector2(0.5f, 0.012f), Bark);
-                m.Vertex(d * 0.03f + Vector3.up * height * 0.93f, d, new Vector2(0.5f, 0.02f), Bark);
+                m.Vertex(d * 0.19f, d, In(PineBark, i / (float)sides, 0f), Bark);
+                m.Vertex(d * 0.03f + Vector3.up * height * 0.93f, d, In(PineBark, i / (float)sides, 1f), Bark);
                 if (i == sides) continue;
                 int v = i * 2;
                 m.Triangles.Add(v); m.Triangles.Add(v + 1); m.Triangles.Add(v + 2);
@@ -312,14 +331,15 @@ namespace RallyCar
                     Vector3 sag = Vector3.up * (folded ? -width * 0.55f : -width * 0.25f);
                     // Normais apontando para fora e para cima deixam a luz macia, como em folhagem de verdade.
                     Vector3 n0 = (dir * 0.45f + Vector3.up).normalized, n1 = (dir + Vector3.up * 0.75f).normalized;
-                    Color inner = new Color(tint.r, tint.g, tint.b, 0.42f), outer = tint;
+                    float shade = 0.82f + 0.3f * h1;
+                    Color inner = new Color(tint.r * shade * 0.72f, tint.g * shade * 0.72f, tint.b * shade * 0.72f, 0.36f), outer = new Color(tint.r * shade, tint.g * shade, tint.b * shade, 1f);
                     int v = m.Vertices.Count;
-                    m.Vertex(root - side * width + sag, (n0 - side * 0.5f).normalized, new Vector2(0f, 0.05f), inner);
-                    m.Vertex(tip - side * width + sag, (n1 - side * 0.5f).normalized, new Vector2(0f, 1f), outer);
-                    m.Vertex(root, n0, new Vector2(0.5f, 0.05f), inner);
-                    m.Vertex(tip, n1, new Vector2(0.5f, 1f), outer);
-                    m.Vertex(root + side * width + sag, (n0 + side * 0.5f).normalized, new Vector2(1f, 0.05f), inner);
-                    m.Vertex(tip + side * width + sag, (n1 + side * 0.5f).normalized, new Vector2(1f, 1f), outer);
+                    m.Vertex(root - side * width + sag, (n0 - side * 0.5f).normalized, In(area, 0f, 0.02f), inner);
+                    m.Vertex(tip - side * width + sag, (n1 - side * 0.5f).normalized, In(area, 0f, 1f), outer);
+                    m.Vertex(root, n0, In(area, 0.5f, 0.02f), inner);
+                    m.Vertex(tip, n1, In(area, 0.5f, 1f), outer);
+                    m.Vertex(root + side * width + sag, (n0 + side * 0.5f).normalized, In(area, 1f, 0.02f), inner);
+                    m.Vertex(tip + side * width + sag, (n1 + side * 0.5f).normalized, In(area, 1f, 1f), outer);
                     for (int k = 0; k < 4; k += 2)
                     {
                         m.Triangles.Add(v + k); m.Triangles.Add(v + k + 1); m.Triangles.Add(v + k + 2);

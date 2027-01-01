@@ -47,11 +47,11 @@ namespace RallyCar.EditorTools
                 Texture2D snow = AssetFactory.Texture("Neve", 512, 512, TextureFactory.Snow(512), false, false);
                 Texture2D ice = AssetFactory.Texture("Gelo", 512, 512, TextureFactory.Ice(512), false, false);
                 Texture2D tread = AssetFactory.Texture("Banda", 128, 256, TextureFactory.Tread(128, 256), false, false);
-                Color[] branchPixels = TextureFactory.Branch(512), leafPixels = TextureFactory.Leaves(512);
-                Texture2D branch = AssetFactory.Texture("Galho", 512, 512, branchPixels, true, true);
-                Texture2D leaves = AssetFactory.Texture("Folhas", 512, 512, leafPixels, true, true);
-                Texture2D grass = AssetFactory.Texture("Capim", 512, 512, TextureFactory.Grass(512), true, true);
-                Texture2D cardsAtlas = AssetFactory.Texture("ArvoresAoLonge", TreeCards.Width, TreeCards.Height, TreeCards.Atlas(branchPixels, 512, leafPixels, 512), true, true);
+                Color[] branchPixels = AssetFactory.PhotoPixels("Galho"), leafPixels = AssetFactory.PhotoPixels("Folhas");
+                Texture2D branch = AssetFactory.Texture("Galho", 1024, 1024, branchPixels, true, true);
+                Texture2D leaves = AssetFactory.Texture("Folhas", 1024, 1024, leafPixels, true, true);
+                Texture2D grass = AssetFactory.Texture("Capim", 1024, 512, AssetFactory.PhotoPixels("Capim"), true, true);
+                Texture2D cardsAtlas = AssetFactory.Texture("ArvoresAoLonge", TreeCards.Width, TreeCards.Height, TreeCards.Atlas(branchPixels, 1024, leafPixels, 1024), true, true);
                 Texture2D puff = AssetFactory.Texture("Nuvem", 128, 128, TextureFactory.Puff(128), true, true);
                 Texture2D flake = AssetFactory.Texture("Floco", 32, 32, TextureFactory.Flake(32), true, true);
                 Texture2D rock = AssetFactory.Photo("Rocha", false), wall = AssetFactory.Photo("Parede", false);
