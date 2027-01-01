@@ -42,3 +42,7 @@ Sem anúncios e sem compras. Dá para jogar sem conta e sem internet; só o modo
 
 Criptografado no envio: sim. O usuário pode pedir a exclusão: sim, com o link acima.
 O IP é usado só contra quem tenta adivinhar senhas; está explicado na política.
+
+# Imagens (nesta pasta)
+
+`icone-512.png` (ícone), `capa-1024x500.png` (recurso gráfico) e `foto1.jpg` a `foto5.jpg` (telas do celular, 1920×1080).
