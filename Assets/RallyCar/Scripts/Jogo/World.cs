@@ -62,6 +62,9 @@ namespace RallyCar
             public GameObject Trunks;
             public Matrix4x4[] Trees;
             public Vector4[] Spheres;
+            /// <summary>Árvores derrubadas e o colisor de cada tronco; nulos enquanto não fazem falta.</summary>
+            public bool[] Down;
+            public CapsuleCollider[] Stems;
             public Bounds Box;
             /// <summary>Etapas prontas, de 0 a 4: relevo, chão sólido, pedras e troncos.</summary>
             public int Stage;
@@ -117,6 +120,7 @@ namespace RallyCar
             treeFar = low ? 75f : high ? 150f : 110f;
             treeShadow = low ? 0f : high ? 105f : 75f;
             view = low ? 0.7f : 1f;
+            Wreckage.Most = low ? 36 : high ? 90 : 60;
             Shader.SetGlobalFloat(SombraMista, low ? 0f : 1f);
             if (detail == treeDetail || Map == null) { treeDetail = detail; return; }
             treeDetail = detail;
@@ -181,23 +185,30 @@ namespace RallyCar
             }
             for (float d = 0f; d < Track.Length; d += 100f)
             {
-                MeshBuilder signs = Signs.Roadside(Track, d, Mathf.Min(d + 100f, Track.Length));
+                MeshBuilder signs = Signs.Roadside(Track, d, Mathf.Min(d + 100f, Track.Length), weak);
                 if (signs.Vertices.Count > 0) Fixed("Placas", signs, Props, false).Range = 300f;
                 MeshBuilder rails = new MeshBuilder();
-                RallyCar.Props.Roadside(Tiles, d, Mathf.Min(d + 100f, Track.Length), rails, solids);
+                RallyCar.Props.Roadside(Tiles, d, Mathf.Min(d + 100f, Track.Length), rails, solids, weak);
                 if (rails.Vertices.Count > 0) Fixed("Cercas e fios", rails, City, false).Range = 330f;
             }
             foreach (WorldTiles.Tile t in Tiles.Tiles)
             {
-                MeshBuilder props = RallyCar.Props.Build(Tiles, t);
-                foreach (RallyCar.Props.Item item in t.Items) RallyCar.Props.Solids(item, solids);
+                MeshBuilder props = RallyCar.Props.Build(Tiles, t, weak);
+                foreach (RallyCar.Props.Item item in t.Items) if (Breakable.For(item) == null) RallyCar.Props.Solids(item, solids);
                 if (props == null) continue;
                 Piece p = Fixed("Enfeites", props, City, false);
                 p.Range = map.Explore ? 1100f : map.Night > 0f ? 900f : map.Sea ? 620f : 430f;
                 p.Renderer.shadowCastingMode = ShadowCastingMode.On;
                 if (t.X == Tiles.Columns - 1) yield return Report(progress, 0.62f);
             }
-            if (Application.isPlaying) Barriers();
+            if (Application.isPlaying)
+            {
+                Barriers();
+                if (Wreck == null) Wreck = new GameObject("Destrocos").AddComponent<Wreckage>();
+                Wreck.Setup(this, weak, root, City, Ground);
+                foreach (int k in Wreck.Prepare()) if (k % 6 == 0) yield return Report(progress, 0.63f);
+            }
+            else Wreckage.Blank();
             yield return Report(progress, 0.65f);
 
             MakeTrees();
@@ -211,6 +222,9 @@ namespace RallyCar
             yield return Report(progress, 1f);
         }
 
+        readonly List<Breakable> weak = new List<Breakable>();
+        /// <summary>Quem cuida do que quebra; nulo fora do jogo.</summary>
+        public Wreckage Wreck { get; private set; }
         readonly List<RallyCar.Props.Solid> solids = new List<RallyCar.Props.Solid>();
 
         /// <summary>Caixas dos objetos em que o carro bate.</summary>
@@ -508,23 +522,88 @@ namespace RallyCar
             o.Rocks = null;
             if (o.Trunks != null) Kill(o.Trunks);
             o.Trunks = null;
+            o.Stems = null;
         }
 
         void Trunks(Place o)
         {
-            foreach (WorldTiles.Tree t in o.Data.Trees)
+            for (int i = 0; i < o.Data.Trees.Count; i++)
             {
+                WorldTiles.Tree t = o.Data.Trees[i];
                 if (!t.NearRoad && !Streaming || t.Variant >= Vegetation.Variants) continue;
                 if (o.Trunks == null)
                 {
                     o.Trunks = new GameObject("Troncos");
                     o.Trunks.transform.SetParent(root, false);
+                    o.Stems = new CapsuleCollider[o.Data.Trees.Count];
                 }
                 CapsuleCollider c = o.Trunks.AddComponent<CapsuleCollider>();
                 c.center = t.Position + Vector3.up * 2f;
                 c.radius = 0.24f * t.Scale.x;
                 c.height = 5f;
                 c.sharedMaterial = Ground;
+                c.enabled = o.Down == null || !o.Down[i];
+                o.Stems[i] = c;
+            }
+        }
+
+        // ------------------------------------------------------------ árvores que caem
+        struct Felled { public int Place, Index; public float Time; }
+        readonly List<Felled> felled = new List<Felled>();
+
+        public WorldTiles.Tree TreeOf(Wreckage.Stem s) { return places[s.Place].Data.Trees[s.Index]; }
+
+        /// <summary>Troncos em pé perto de um ponto, só nos ladrilhos prontos.</summary>
+        public void StemsNear(Vector3 p, float range, List<Wreckage.Stem> into)
+        {
+            int last = -1, before = -1, old = -1;
+            for (int k = 0; k < 4; k++)
+            {
+                int i = Tiles.TileIndex(p.x + (k % 2 == 0 ? -range : range), p.z + (k < 2 ? -range : range));
+                if (i == last || i == before || i == old || places[i] == null || !places[i].Loaded) continue;
+                old = before; before = last; last = i;
+                Place o = places[i];
+                for (int t = 0; t < o.Data.Trees.Count; t++)
+                {
+                    WorldTiles.Tree tree = o.Data.Trees[t];
+                    if (tree.Variant >= Vegetation.Variants || o.Down != null && o.Down[t]) continue;
+                    float dx = tree.Position.x - p.x, dz = tree.Position.z - p.z;
+                    if (dx * dx + dz * dz > range * range) continue;
+                    into.Add(new Wreckage.Stem { Place = i, Index = t, Position = tree.Position, Thick = 0.24f * tree.Scale.x, Tall = Vegetation.HeightOf(Tiles.Flora[tree.Flora].Trees) * tree.Scale.y });
+                }
+            }
+        }
+
+        /// <summary>Tira a árvore do lugar; falso se outro carro já derrubou.</summary>
+        public bool Fell(Wreckage.Stem s)
+        {
+            Place o = places[s.Place];
+            if (o.Down == null) o.Down = new bool[o.Data.Trees.Count];
+            if (o.Down[s.Index]) return false;
+            o.Down[s.Index] = true;
+            if (o.Stems != null && o.Stems[s.Index] != null) o.Stems[s.Index].enabled = false;
+            felled.Add(new Felled { Place = s.Place, Index = s.Index, Time = Time.time });
+            return true;
+        }
+
+        public Mesh TreeModel(Wreckage.Stem s, out Material material)
+        {
+            WorldTiles.Tree t = TreeOf(s);
+            material = treeMaterial[t.Flora];
+            return near[t.Variant + t.Flora * Kinds].Mesh;
+        }
+
+        /// <summary>Devolve as árvores: todas, ou só as que caíram faz tempo e estão longe de todo mundo.</summary>
+        public void Regrow(CarController[] cars, bool every)
+        {
+            for (int i = felled.Count - 1; i >= 0; i--)
+            {
+                Place o = places[felled[i].Place];
+                int k = felled[i].Index;
+                if (!every && (Time.time - felled[i].Time < 60f || Wreckage.Close(cars, o.Data.Trees[k].Position, 220f))) continue;
+                o.Down[k] = false;
+                if (o.Stems != null && o.Stems[k] != null) o.Stems[k].enabled = true;
+                felled.RemoveAt(i);
             }
         }
 
@@ -658,6 +737,7 @@ namespace RallyCar
                 if (far) continue;
                 for (int i = 0; i < o.Trees.Length; i++)
                 {
+                    if (o.Down != null && o.Down[i]) continue;
                     Vector4 s = o.Spheres[i];
                     float dx = s.x - eye.x, dz = s.z - eye.z, d = Mathf.Sqrt(dx * dx + dz * dz);
                     int variant = o.Data.Trees[i].Variant + o.Data.Trees[i].Flora * Kinds;
@@ -715,6 +795,9 @@ namespace RallyCar
             places = new Place[0];
             near = middle = shadow = cards = new Batch[0];
             solids.Clear();
+            weak.Clear();
+            felled.Clear();
+            if (Wreck != null) Wreck.Clear();
             LakeRenderer = null;
             next = 0;
             if (root != null) { root.gameObject.SetActive(false); Kill(root.gameObject); }

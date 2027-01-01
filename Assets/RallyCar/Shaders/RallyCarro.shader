@@ -144,19 +144,23 @@ Shader "RallyCar/Carro"
             #pragma multi_compile_fragment _ _SCREEN_SPACE_OCCLUSION
             #pragma multi_compile_fragment _ RALLY_LEVE
 
-            struct Entrada { float4 positionOS : POSITION; float3 normalOS : NORMAL; float2 uv : TEXCOORD0; half4 cor : COLOR; UNITY_VERTEX_INPUT_INSTANCE_ID };
-            struct Saida { float4 positionCS : SV_POSITION; float3 positionWS : TEXCOORD0; half3 normalWS : TEXCOORD1; float2 uv : TEXCOORD2; half4 cor : COLOR; float3 positionOS : TEXCOORD3; half3 normalOS : TEXCOORD4; };
+            // origem: posição de fábrica e 2 + estrago, só nos carros amassados (sem ela, w fica abaixo de 2).
+            struct Entrada { float4 positionOS : POSITION; float3 normalOS : NORMAL; float2 uv : TEXCOORD0; float4 origem : TEXCOORD1; half4 cor : COLOR; UNITY_VERTEX_INPUT_INSTANCE_ID };
+            struct Saida { float4 positionCS : SV_POSITION; float3 positionWS : TEXCOORD0; half3 normalWS : TEXCOORD1; float2 uv : TEXCOORD2; half4 cor : COLOR; float3 positionOS : TEXCOORD3; half dano : TEXCOORD5; half3 normalOS : TEXCOORD4; };
 
             Saida vert(Entrada v)
             {
                 Saida o;
                 UNITY_SETUP_INSTANCE_ID(v);
                 o.positionWS = TransformObjectToWorld(v.positionOS.xyz);
-                o.positionCS = TransformWorldToHClip(o.positionWS);
+                // Amassadas, as peças finas coladas na lataria (grade, placa, farol) chegam um pouco para perto do olho: a chapa não atravessa.
+                float solta = v.origem.w > 1.5 && v.uv.x < 0.5 ? 0.045 * saturate((v.origem.w - 2.0) * 5.0) : 0.0;
+                o.positionCS = TransformWorldToHClip(o.positionWS + normalize(_WorldSpaceCameraPos - o.positionWS) * solta);
                 o.normalWS = TransformObjectToWorldNormal(v.normalOS);
                 o.uv = v.uv;
                 o.cor = v.cor;
-                o.positionOS = v.positionOS.xyz;
+                o.positionOS = v.origem.w > 1.5 ? v.origem.xyz : v.positionOS.xyz;
+                o.dano = saturate(v.origem.w - 2.0);
                 o.normalOS = v.normalOS;
                 return o;
             }
@@ -235,6 +239,7 @@ Shader "RallyCar/Carro"
                         luz = half3(1.0, 0.035, 0.02) * (linha * (0.55 + _Freio * 0.55) + miolo * (1.0 - re) * barra * _Freio * 0.55);
                     }
                     transparente = farol + freio;
+                    luz *= 1.0 - smoothstep(0.35, 0.55, i.dano); // lâmpada quebrada
                 }
                 else if (pintura * i.uv.x > 0.5) vao = Vaos(p, i.normalOS);
                 // Saia preta fosca embaixo da carroceria.
@@ -252,8 +257,33 @@ Shader "RallyCar/Carro"
                 half suja = smoothstep(0.42, 0.62, baixo * 0.62 + (ruido - 0.5) * 0.75) * _Sujeira * (1.0 - max(max(farol, freio), vidro));
                 albedo = lerp(albedo, _CorBarro.rgb, suja * 0.85);
                 liso = lerp(liso, 0.2, suja);
+                half gasta = 0.0, trinca = 0.0;
+                if (i.dano > 0.02)
+                {
+                    // Batido: tinta arranhada até o metal nas dobras e vidro trincado em estilhaços.
+                    half aspero = Aleatorio(floor(p.zy * 90.0 + p.x * 31.0)), risca = Aleatorio(floor(float2(p.y * 160.0 + p.z * 12.0, p.x * 9.0 + p.z * 5.0)));
+                    half fino = saturate(1.6 - fwidth(p.y) * 130.0);
+                    aspero = lerp(0.5, aspero, fino); risca = lerp(0.5, risca, fino);
+                    gasta = smoothstep(0.35, 0.75, i.dano * 0.85 + (risca - 0.5) * 0.55 + (aspero - 0.5) * 0.25) * pintura;
+                    albedo = lerp(albedo, lerp(half3(0.05, 0.05, 0.055), half3(0.30, 0.30, 0.31), aspero), gasta * 0.8);
+                    albedo *= 1.0 - 0.35 * i.dano * pintura;
+                    liso = lerp(liso, 0.25, gasta);
+                    if (vidro > 0.5)
+                    {
+                        float2 g = float2(p.z + p.x, p.y) * 9.0, c = floor(g);
+                        float d1 = 9.0, d2 = 9.0;
+                        for (int a = -1; a <= 1; a++)
+                            for (int b = -1; b <= 1; b++)
+                            {
+                                float2 q = c + float2(a, b), s = q + float2(Aleatorio(q + 1.7), Aleatorio(q + 9.1)) - g;
+                                float d = dot(s, s);
+                                if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
+                            }
+                        trinca = (1.0 - smoothstep(0.02, 0.07, sqrt(d2) - sqrt(d1))) * smoothstep(0.10, 0.45, i.dano);
+                    }
+                }
                 half verniz = (max(pintura * (1.0 - fosca) * i.uv.x, 0.0) * (1.0 - suja) + max(vidro, transparente)) * (1.0 - vao) * (1.0 - saia);
-                verniz = saturate(verniz);
+                verniz = saturate(verniz) * (1.0 - 0.85 * gasta);
 
                 half ndv = saturate(dot(N, V)), casca = pintura * i.uv.x * (1.0 - saia) * (1.0 - suja), escurece = i.cor.a * (tipo > 3.5 && tipo < 5.5 ? 1.0 : 0.55 + 0.45 * saturate(p.y * 1.6 + i.normalOS.y * 0.4));
                 float3 R = reflect(-V, N);
@@ -288,6 +318,7 @@ Shader "RallyCar/Carro"
                 }
             #endif
                 albedo = lerp(albedo, half3(0.006, 0.008, 0.010), vidro);
+                albedo = lerp(albedo, half3(0.55, 0.60, 0.62), trinca * vidro);
 
                 InputData dados = MontarInput(i.positionWS, N, V, i.positionCS);
                 SurfaceData sup = MontarSuperficie(albedo, saturate(metal * 0.85 + casca * (metalica * 0.45 + perola * 0.30) + cromo) * (1.0 - suja), lerp(liso, 0.93, cromo * (1.0 - suja)), escurece);

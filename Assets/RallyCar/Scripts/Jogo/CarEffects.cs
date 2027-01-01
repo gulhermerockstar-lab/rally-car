@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace RallyCar
@@ -113,11 +114,13 @@ namespace RallyCar
             tracks = new GameObject("Rastros").AddComponent<TireTracks>();
             tracks.Setup(car, TrackMaterial, player ? 11 : 3);
             car.Impact += OnImpact;
+            car.Crash += OnCrash;
         }
 
         void OnDestroy()
         {
-            if (car != null) car.Impact -= OnImpact;
+            if (car != null) { car.Impact -= OnImpact; car.Crash -= OnCrash; }
+            Mend();
             if (paint != null) Destroy(paint);
             if (cone != null) Destroy(cone);
             if (tracks != null) Destroy(tracks.gameObject);
@@ -127,6 +130,7 @@ namespace RallyCar
         /// <summary>Veste o carro com as malhas e as cores escolhidas.</summary>
         public void Dress(CarSpec spec, CarLook look)
         {
+            Mend();
             CarModels.Set next = CarModels.Take(spec, look);
             CarModels.Release(model);
             model = next;
@@ -213,6 +217,7 @@ namespace RallyCar
 
         public void OnPlaced()
         {
+            Mend();
             tracks.Break();
             spray.Clear();
             fire.Clear();
@@ -345,6 +350,87 @@ namespace RallyCar
             for (int i = 0; i < n; i++) Puff(point, Random.onUnitSphere * speed * 0.35f + Vector3.up * 2f, Random.Range(0.4f, 1.1f), dust, 0.7f, 1f);
         }
 
+        // ------------------------------------------------------------ lataria
+        /// <summary>Uma das duas malhas do carro (perto e longe) com os amassados dele.</summary>
+        class Dented
+        {
+            public Crumple Shape;
+            public Mesh Mesh;
+            public readonly List<Vector4> Rest = new List<Vector4>();
+        }
+        struct Hit { public Vector3 At, Into; public float Depth; }
+
+        Dented dentNear, dentFar;
+        readonly List<Hit> hits = new List<Hit>();
+        int pending;
+        float nose, smoke;
+        static int busy = -1;
+
+        void OnCrash(Vector3 point, Vector3 into, float change)
+        {
+            Hit h = new Hit { At = pose.InverseTransformPoint(point), Into = pose.InverseTransformDirection(into), Depth = Crumple.DepthOf(change) };
+            if (!bike && h.Into.z < -0.5f) nose += change;
+            if (change > 3f && world.Wreck != null) world.Wreck.Shards(point, car.Body.linearVelocity, Mathf.RoundToInt(Mathf.Clamp(change * 0.9f, 2f, 12f) * amount), -1);
+            if (h.Depth < 0.006f || model == null) return;
+            // Pancadas seguidas no mesmo instante: ficam as maiores.
+            if (hits.Count >= 4) { int least = 0; for (int i = 1; i < hits.Count; i++) if (hits[i].Depth < hits[least].Depth) least = i; if (hits[least].Depth >= h.Depth) return; hits.RemoveAt(least); }
+            hits.Add(h);
+            pending = 2;
+        }
+
+        /// <summary>Amassa uma malha por quadro, entre todos os carros: primeiro a de perto, depois a de longe.</summary>
+        void Bend()
+        {
+            if (pending == 0 || busy == Time.frameCount) return;
+            busy = Time.frameCount;
+            bool fine = pending == 2;
+            if (fine) dentNear = Press(dentNear, model.Body, Body); else dentFar = Press(dentFar, model.BodyFar, BodyFar);
+            pending--;
+            if (pending == 0) hits.Clear();
+        }
+
+        Dented Press(Dented d, Mesh original, MeshFilter filter)
+        {
+            if (d == null)
+            {
+                d = new Dented { Shape = new Crumple(original.vertices, original.normals, car.Spec), Mesh = Instantiate(original) };
+                d.Mesh.MarkDynamic();
+                foreach (Vector3 p in d.Shape.Rest) d.Rest.Add(new Vector4(p.x, p.y, p.z, 2f));
+            }
+            bool moved = false;
+            foreach (Hit h in hits) moved |= d.Shape.Hit(h.At, h.Into, h.Depth);
+            if (!moved) return d;
+            // O shader desenha janelas, vãos e adesivos pela posição de fábrica (xyz); w = 2 + estrago.
+            for (int i = 0; i < d.Rest.Count; i++) { Vector4 v = d.Rest[i]; v.w = 2f + d.Shape.Wear[i]; d.Rest[i] = v; }
+            d.Mesh.SetVertices(d.Shape.Now);
+            d.Mesh.SetNormals(d.Shape.Normals);
+            d.Mesh.SetUVs(1, d.Rest);
+            filter.sharedMesh = d.Mesh;
+            return d;
+        }
+
+        /// <summary>Carro inteiro de novo.</summary>
+        void Mend()
+        {
+            hits.Clear();
+            pending = 0;
+            nose = 0f;
+            if (car != null) car.Mend();
+            if (dentNear != null) { Destroy(dentNear.Mesh); dentNear = null; if (model != null) Body.sharedMesh = model.Body; }
+            if (dentFar != null) { Destroy(dentFar.Mesh); dentFar = null; if (model != null) BodyFar.sharedMesh = model.BodyFar; }
+        }
+
+        /// <summary>Motor batido solta fumaça: clara no começo, preta quando o estrago é grande.</summary>
+        void Fume(float dt)
+        {
+            smoke += dt * Mathf.Lerp(6f, 22f, Mathf.InverseLerp(0.55f, 0.1f, car.Health)) * amount;
+            if (smoke < 1f) return;
+            smoke = Mathf.Min(smoke - 1f, 1f);
+            float dark = Mathf.InverseLerp(0.5f, 0.1f, car.Health);
+            Vector3 hood = bike ? new Vector3(0f, 0.6f, 0.2f) : new Vector3(Random.Range(-0.4f, 0.4f), car.Spec.Cabin[6] + car.Spec.Lift, car.Spec.Cabin[0] + 0.55f);
+            Puff(pose.TransformPoint(hood), car.Body.linearVelocity * 0.55f + Vector3.up * Random.Range(1.2f, 2.4f), Random.Range(0.5f, 1.1f), Color.Lerp(new Color(0.75f, 0.75f, 0.76f, 1f), new Color(0.05f, 0.05f, 0.05f, 1f), dark), 0.4f, 1.7f);
+        }
+
         void Puff(Vector3 position, Vector3 velocity, float size, Color color, float alpha, float life)
         {
             color.a = alpha;
@@ -370,6 +456,8 @@ namespace RallyCar
                 muddy |= car.States[i].Grounded && car.States[i].Surface == Surface.Mud;
             }
 
+            Bend();
+            if (close && car.Health < 0.55f) Fume(dt);
             Drivetrain engine = car.Drivetrain;
             float pop = backfire.Step(dt, car.Spec, car.Engaged ? car.EffectiveThrottle : car.Input.Throttle, car.DisplayRpm / engine.RedlineRpm, engine.OnLimiter, engine.ShiftCount);
             if (pop > 0f && close) { Burst(pop); sound.Pop(pop); }
@@ -378,7 +466,7 @@ namespace RallyCar
             brake = Mathf.MoveTowards(brake, target, dt * 40f);
             dirt = Mathf.MoveTowards(dirt, 0.9f, dt * (muddy ? 0.03f : 0.004f) * Mathf.Clamp01(car.SpeedKmh / 60f));
             // O farol acende e apaga em um instante, mas não de um quadro para o outro.
-            Beam = Mathf.MoveTowards(Beam, LightsOn ? 1f : 0f, dt * 6f);
+            Beam = Mathf.MoveTowards(Beam, LightsOn ? nose > 9f ? 0.5f : 1f : 0f, dt * 6f);
             if (Mathf.Abs(Beam - shownBeam) > 0.01f)
             {
                 shownBeam = Beam;

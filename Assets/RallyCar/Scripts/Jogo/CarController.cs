@@ -60,6 +60,13 @@ namespace RallyCar
         public float EffectiveBrake { get; private set; }
         /// <summary>Batida: velocidade do impacto em m/s e ponto.</summary>
         public event Action<float, Vector3> Impact;
+        /// <summary>Batida que amassa: ponto, para onde empurrou a lataria e a mudança de velocidade em m/s.</summary>
+        public event Action<Vector3, Vector3, float> Crash;
+        /// <summary>Estado do carro, de 1 (inteiro) a 0: o motor de um carro batido perde até 15% da força.</summary>
+        public float Health { get; private set; } = 1f;
+        /// <summary>Quanto a frente e a traseira encurtaram, em metros: a caixa de colisão acompanha a lataria.</summary>
+        float crushFront, crushRear, crooked;
+        readonly float[] bend = new float[4];
 
         TrackLayout track;
         float steer;
@@ -216,6 +223,46 @@ namespace RallyCar
             }
         }
 
+        /// <summary>Conserta tudo: a cada largada e ao voltar para a pista.</summary>
+        public void Mend()
+        {
+            Health = 1f;
+            crushFront = crushRear = crooked = 0f;
+            for (int i = 0; i < 4; i++) bend[i] = 0f;
+            if (Spec != null) Shape(Spec);
+        }
+
+        /// <summary>A peça que quebrou tirou "change" da velocidade do carro.</summary>
+        public void Struck(Vector3 point, Vector3 change)
+        {
+            float size = change.magnitude;
+            if (Impact != null) Impact(Mathf.Max(1.5f, size * 1.7f), point);
+            if (size > 0.01f) Hurt(point, change / size, size);
+        }
+
+        /// <param name="into">Direção em que a lataria foi empurrada.</param>
+        void Hurt(Vector3 point, Vector3 into, float change)
+        {
+            if (change < 1.5f) return;
+            Health = Mathf.Max(0f, Health - (change - 1.5f) * 0.022f);
+            if (!Spec.Bike)
+            {
+                Vector3 at = transform.InverseTransformPoint(point), way = transform.InverseTransformDirection(into);
+                float depth = Crumple.DepthOf(change) * 0.6f;
+                if (Mathf.Abs(way.z) > 0.6f)
+                {
+                    if (way.z < 0f) crushFront = Mathf.Min(0.28f, crushFront + depth); else crushRear = Mathf.Min(0.28f, crushRear + depth);
+                    Shape(Spec);
+                }
+                // Batida forte perto de uma roda entorta a suspensão dela e puxa a direção.
+                int wheel = (at.z > (Spec.FrontAxle + Spec.RearAxle) * 0.5f ? 0 : 2) + (at.x > 0f ? 1 : 0);
+                float hard = Mathf.Max(0f, change - 5f);
+                bend[wheel] = Mathf.Clamp(bend[wheel] + hard * 0.9f, 0f, 11f);
+                if (wheel < 2) crooked = Mathf.Clamp(crooked + hard * 0.07f * (wheel == 0 ? -1f : 1f), -0.9f, 0.9f);
+            }
+            if (Crash != null) Crash(point, into, change);
+        }
+
         void Shape(CarSpec spec)
         {
             if (LowerBox == null || CabinBox == null) return;
@@ -231,8 +278,8 @@ namespace RallyCar
             }
             float[] tail = spec.Keys[0], nose = spec.Keys[spec.Keys.Length - 1];
             float length = nose[0] - tail[0], low = 0.36f + spec.Lift, belt = spec.Cabin[6] + spec.Lift, roof = spec.Cabin[7] + spec.Lift;
-            LowerBox.center = new Vector3(0f, (low + belt - 0.08f) * 0.5f, (nose[0] + tail[0]) * 0.5f);
-            LowerBox.size = new Vector3(spec.Open ? 1.3f : spec.HalfTrack * 2.05f, belt - 0.08f - low, length * 0.95f);
+            LowerBox.center = new Vector3(0f, (low + belt - 0.08f) * 0.5f, (nose[0] + tail[0] + crushRear - crushFront) * 0.5f);
+            LowerBox.size = new Vector3(spec.Open ? 1.3f : spec.HalfTrack * 2.05f, belt - 0.08f - low, length * 0.95f - crushFront - crushRear);
             CabinBox.center = new Vector3(0f, (belt - 0.15f + roof) * 0.5f, (spec.Cabin[3] + spec.Cabin[4]) * 0.5f);
             CabinBox.size = new Vector3(spec.Cabin[5] * 2.1f, roof - belt + 0.15f, Mathf.Max(0.8f, spec.Cabin[3] - spec.Cabin[4] + 0.5f));
         }
@@ -386,8 +433,8 @@ namespace RallyCar
             if (ForwardSpeed > 4f) target += Mathf.Clamp(SlipAngle, -38f, 38f) * CounterSteer * (1f - 0.55f * Mathf.Abs(Input.Steer) * (Input.Steer * SlipAngle < 0f ? 1f : 0f));
             target = Mathf.Clamp(target, -40f, 40f);
             steer = Mathf.MoveTowards(steer, target, dt * 210f);
-            Wheels[0].steerAngle = steer;
-            Wheels[1].steerAngle = steer;
+            Wheels[0].steerAngle = steer + crooked;
+            Wheels[1].steerAngle = steer + crooked;
         }
 
         void Drive(float dt, Vector3 forward)
@@ -416,7 +463,7 @@ namespace RallyCar
                 float torque = total * share;
                 float excess = Mathf.Abs(slip) - 0.28f;
                 if (excess > 0f && slip * torque > 0f) torque *= 1f - TractionControl * Mathf.Clamp01(excess * 2.2f);
-                w.motorTorque = torque;
+                w.motorTorque = torque * (0.85f + 0.15f * Health);
 
                 // Freio com ABS simples.
                 float brake = EffectiveBrake * (rear ? rearBrake : frontBrake);
@@ -484,9 +531,20 @@ namespace RallyCar
 
         void OnCollisionEnter(Collision collision)
         {
-            if (Impact == null || collision.contactCount == 0) return;
+            int n = collision.contactCount;
+            if (n == 0) return;
             float force = collision.relativeVelocity.magnitude;
-            if (force > 1.2f) Impact(force, collision.GetContact(0).point);
+            if (force > 1.2f && Impact != null) Impact(force, collision.GetContact(0).point);
+            // O que amassa é o impulso que o carro recebeu, e não a velocidade: raspar de leve não estraga nada.
+            float change = collision.impulse.magnitude / Body.mass;
+            if (change < 1.5f) return;
+            Vector3 point = Vector3.zero, normal = Vector3.zero;
+            for (int i = 0; i < n; i++) { ContactPoint c = collision.GetContact(i); point += c.point; normal += c.normal; }
+            point /= n;
+            if (normal.sqrMagnitude < 1e-4f) return;
+            normal = normal.normalized;
+            if (Vector3.Dot(normal, Body.worldCenterOfMass - point) < 0f) normal = -normal;
+            Hurt(point, normal, change);
         }
 
         void Update()
@@ -502,7 +560,7 @@ namespace RallyCar
                 Vector3 old = WheelVisuals[i].localPosition;
                 p.y = Mathf.Lerp(old.y, p.y - travel[i] * w.suspensionDistance, 1f - Mathf.Exp(-30f * Time.deltaTime));
                 WheelVisuals[i].localPosition = p;
-                WheelVisuals[i].localRotation = Quaternion.Euler(0f, w.steerAngle, 0f) * Quaternion.Euler(spin[i], 0f, 0f);
+                WheelVisuals[i].localRotation = Quaternion.Euler(0f, w.steerAngle + bend[i] * (i % 2 == 0 ? -0.4f : 0.4f), bend[i] * (i % 2 == 0 ? 1f : -1f)) * Quaternion.Euler(spin[i], 0f, 0f);
             }
             if (SteeringWheel != null) SteeringWheel.localRotation = Quaternion.Euler(18f, 0f, 0f) * Quaternion.Euler(0f, 0f, -steer * 5f);
         }

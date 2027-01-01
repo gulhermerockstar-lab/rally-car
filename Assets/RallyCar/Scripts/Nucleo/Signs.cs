@@ -44,7 +44,7 @@ namespace RallyCar
                 if (weak != null) m.Id = weak.Count + 1;
                 Vector3 b = ChevronAt(track, d, m), look = Looks(s);
                 if (weak == null) continue;
-                Breakable k = new Breakable { From = Breakable.Source.Chevron, How = Breakable.Way.Fling, Mass = 18f, Along = d, Position = b };
+                Breakable k = new Breakable { From = Breakable.Source.Chevron, How = Breakable.Way.Fling, Mass = 18f, Along = d, Side = s.Curvature > 0f ? 1 : 0, Position = b, Yaw = Mathf.Atan2(look.x, look.z) };
                 k.Boxes.Add(new Props.Solid { Center = b + Vector3.up * 0.8f, Size = new Vector3(1.4f, 1.5f, 0.15f), Yaw = Mathf.Atan2(look.x, look.z) });
                 Props.Enroll(weak, k);
             }

@@ -364,7 +364,7 @@ namespace RallyCar
         }
 
         /// <summary>Quantas aparências diferentes cada objeto tem.</summary>
-        static int Looks(Kind kind, int variant)
+        public static int Looks(Kind kind, int variant)
         {
             int n = kind == Kind.Gantry ? 256 : kind == Kind.Turbine ? 3 : kind == Kind.Balloon ? 6 : kind == Kind.Station ? 3 : kind == Kind.Crowd ? 6 : kind == Kind.Board ? Brands.Length : kind == Kind.Tent || kind == Kind.Flag || kind == Kind.Parasol || kind == Kind.Boat || kind == Kind.ParkedCar || kind == Kind.Containers ? 6 : kind == Kind.Hoodoo ? 4 : kind == Kind.Van || kind == Kind.Stand || kind == Kind.NeonArch ? 3 : kind == Kind.Kiosk ? 2 : 1;
             return (variant % n + n) % n;
@@ -1216,6 +1216,7 @@ namespace RallyCar
                         if (b == null) { solids.Add(box); continue; }
                         b.Boxes.Add(box);
                         b.Position = box.Center;
+                        b.Yaw = box.Yaw;
                     }
             m.Id = 0;
             if (map.Explore || map.Theme == Theme.Neon || map.Theme == Theme.Snow || map.Theme == Theme.Town) return;
@@ -1224,7 +1225,7 @@ namespace RallyCar
                 if (weak != null) m.Id = weak.Count + 1;
                 if (!PoleAt(w, d, m, true, out box)) continue;
                 if (weak == null) { solids.Add(box); continue; }
-                Breakable b = new Breakable { From = Breakable.Source.Pole, How = Breakable.Way.Topple, Along = d, Strength = 7f, Mass = 170f, Position = box.Center + Vector3.down * 1.5f };
+                Breakable b = new Breakable { From = Breakable.Source.Pole, How = Breakable.Way.Topple, Along = d, Strength = 7f, Mass = 170f, Position = box.Center + Vector3.down * 1.5f, Yaw = box.Yaw };
                 b.Boxes.Add(box);
                 Enroll(weak, b);
             }
@@ -1278,7 +1279,7 @@ namespace RallyCar
             m.Cylinder(a + Vector3.down * 0.6f, a + Vector3.up * 7.6f, 0.13f, 0.09f, 6, Wood, Wood);
             m.Box(a + Vector3.up * 7.1f, V(2.1f, 0.12f, 0.12f), xa, Vector3.up, Vector3.Cross(xa, Vector3.up), Wood);
             for (int k = -1; k <= 1; k++) m.Cylinder(a + xa * (k * 0.9f) + Vector3.up * 7.15f, a + xa * (k * 0.9f) + Vector3.up * 7.36f, 0.045f, 0.03f, 5, White, White);
-            box = new Solid { Center = a + Vector3.up * 1.5f, Size = V(0.3f, 4f, 0.3f) };
+            box = new Solid { Center = a + Vector3.up * 1.5f, Size = V(0.3f, 4f, 0.3f), Yaw = Mathf.Atan2(-xa.z, xa.x) };
             if (!wires || !Pole(w, d + PoleGap, out b, out xb)) return true;
             for (int k = -1; k <= 1; k++)
             {

@@ -22,6 +22,14 @@ namespace RallyCar
         public int Id;
         public readonly List<Vector2> Ids = new List<Vector2>();
 
+        /// <summary>Cópia que pode ser mudada sem estragar o original.</summary>
+        public MeshBuilder Copy()
+        {
+            MeshBuilder m = new MeshBuilder();
+            m.Vertices.AddRange(Vertices); m.Normals.AddRange(Normals); m.Uvs.AddRange(Uvs); m.Colors.AddRange(Colors); m.Triangles.AddRange(Triangles);
+            return m;
+        }
+
         public void Clear()
         {
             Vertices.Clear(); Normals.Clear(); Uvs.Clear(); Colors.Clear(); Triangles.Clear(); Ids.Clear();

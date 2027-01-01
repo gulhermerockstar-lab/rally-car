@@ -30,14 +30,14 @@ Shader "RallyCar/Predio"
             #pragma multi_compile _ _ADDITIONAL_LIGHTS
             #pragma multi_compile_fragment _ _SCREEN_SPACE_OCCLUSION
 
-            struct Entrada { float4 positionOS : POSITION; float3 normalOS : NORMAL; float2 uv : TEXCOORD0; half4 cor : COLOR; UNITY_VERTEX_INPUT_INSTANCE_ID };
+            struct Entrada { float4 positionOS : POSITION; float3 normalOS : NORMAL; float2 uv : TEXCOORD0; float2 peca : TEXCOORD1; half4 cor : COLOR; UNITY_VERTEX_INPUT_INSTANCE_ID };
             struct Saida { float4 positionCS : SV_POSITION; float3 positionWS : TEXCOORD0; half3 normalWS : TEXCOORD1; float2 uv : TEXCOORD2; half4 cor : COLOR; };
 
             Saida vert(Entrada v)
             {
                 Saida o;
                 UNITY_SETUP_INSTANCE_ID(v);
-                o.positionWS = TransformObjectToWorld(v.positionOS.xyz);
+                o.positionWS = TransformObjectToWorld(Inteira(v.positionOS.xyz, v.peca.x));
                 o.positionCS = TransformWorldToHClip(o.positionWS);
                 o.normalWS = TransformObjectToWorldNormal(v.normalOS);
                 o.uv = v.uv;
@@ -115,6 +115,7 @@ Shader "RallyCar/Predio"
             #pragma target 3.0
             #pragma vertex VertSombra
             #pragma fragment FragVazio
+            #define RALLY_QUEBRA
             #include "RallyPassos.hlsl"
             ENDHLSL
         }
@@ -128,6 +129,7 @@ Shader "RallyCar/Predio"
             #pragma target 3.0
             #pragma vertex VertProfundidade
             #pragma fragment FragVazio
+            #define RALLY_QUEBRA
             #include "RallyPassos.hlsl"
             ENDHLSL
         }

@@ -321,6 +321,7 @@ namespace RallyCar
         /// <summary>Grid de dois em dois, na ordem sorteada.</summary>
         void PlaceOnGrid()
         {
+            if (World.Wreck != null) World.Wreck.Heal();
             for (int i = 0; i < Cars.Length; i++)
             {
                 int row = rows[i];
@@ -675,6 +676,7 @@ namespace RallyCar
             RaceState phase = Phase;
             if (Cars == null || phase == RaceState.Loading || phase == RaceState.Menu || phase == RaceState.Paused) return;
             respawnCooldown -= dt;
+            if (World.Wreck != null) World.Wreck.Step(Cars, Free, dt);
 
             if (phase == RaceState.Countdown)
             {

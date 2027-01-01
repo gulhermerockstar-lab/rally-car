@@ -10,6 +10,14 @@ half4 _NevoaSolCor;    // rgb = cor na direção do sol
 float4 _NevoaSolDir;   // xyz = direção para o sol
 
 half4 _CeuTinta;       // rgb = cor que multiplica o céu, a = estrelas (hora do dia, Atmosphere.cs)
+TEXTURE2D(_Quebrados);   // um ponto por peça do cenário que pode quebrar: branco = quebrada
+// Peça quebrada some: todos os pontos dela vão para o mesmo lugar e nenhum triângulo sobra.
+float3 Inteira(float3 p, float peca)
+{
+    if (peca < 0.5) return p;
+    int n = (int)(peca + 0.5);
+    return LOAD_TEXTURE2D_LOD(_Quebrados, int2(n & 255, n >> 8), 0).r > 0.5 ? float3(0, 0, 0) : p;
+}
 float4 _Noite;         // x = 0 de dia e 1 à noite, y = altura do chão da cidade
 
 half3 AplicarNevoa(half3 cor, float3 positionWS)

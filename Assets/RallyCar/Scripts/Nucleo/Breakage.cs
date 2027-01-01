@@ -30,7 +30,7 @@ namespace RallyCar
         public bool Broken;
         public float Time;
 
-        /// <summary>Aparência da peça com a origem em Position; os itens vêm sem o giro nem o tamanho.</summary>
+        /// <summary>Aparência da peça com a origem em Position, sem o giro nem o tamanho.</summary>
         public MeshBuilder Shape(WorldTiles w)
         {
             if (From == Source.Item) return Props.ModelOf(w, Item);
@@ -43,9 +43,12 @@ namespace RallyCar
                 case Source.Post: Signs.PostAt(w.Track, Along, Side, m); break;
                 default: Signs.ChevronAt(w.Track, Along, m); break;
             }
-            for (int i = 0; i < m.Vertices.Count; i++) m.Vertices[i] -= Position;
-            return m.Smoothed(30f);
+            MeshBuilder back = new MeshBuilder();
+            back.Append(m, Turn(Position * -1f, -Yaw), -Yaw, Vector3.one, 1f);
+            return back.Smoothed(30f);
         }
+
+        static Vector3 Turn(Vector3 p, float yaw) { float s = Mathf.Sin(yaw), c = Mathf.Cos(yaw); return new Vector3(p.x * c + p.z * s, p.y, -p.x * s + p.z * c); }
 
         /// <summary>Como cada objeto quebra; nulo para o que é firme (pedra, prédio, ponte, arquibancada com gente).</summary>
         public static Breakable For(Props.Item o)
