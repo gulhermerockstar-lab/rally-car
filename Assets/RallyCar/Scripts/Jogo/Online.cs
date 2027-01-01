@@ -27,8 +27,7 @@ namespace RallyCar
             public string Name;
             public int Car, Slot, Sequence, Damage = 16384;
             public CarLook Look;
-            public Vector3 Position, Velocity, Spin;
-            public Quaternion Rotation;
+            public readonly NetTrack Track = new NetTrack();
             public DriveInput Input;
             public float Total, FinishTime, Heard, Leading = -99f;
         }
@@ -253,12 +252,12 @@ namespace RallyCar
                 sum += car;
                 known++;
                 if (slot == Slot || next == FirstBot) continue;
-                cars[next++] = new Remote { Present = true, Slot = Mathf.Clamp(slot, 0, 3), Name = p[1], Car = car, Look = CarLook.Load(p[3], CarSpec.All[car]), Rotation = Quaternion.identity, Sequence = -1, Heard = Time.unscaledTime + 30f };
+                cars[next++] = new Remote { Present = true, Slot = Mathf.Clamp(slot, 0, 3), Name = p[1], Car = car, Look = CarLook.Load(p[3], CarSpec.All[car]), Sequence = -1, Heard = Time.unscaledTime + 30f };
             }
             People = next;
             Middle = known > 0 ? sum / known : Profile.Car;
             Bots = Mathf.Clamp(Part(head, 5), 0, cars.Length - People);
-            for (int k = 0; k < Bots; k++) cars[next++] = new Remote { Present = true, Bot = true, Slot = FirstBot + k, Name = "", Rotation = Quaternion.identity, Sequence = -1, Heard = -99f };
+            for (int k = 0; k < Bots; k++) cars[next++] = new Remote { Present = true, Bot = true, Slot = FirstBot + k, Name = "", Sequence = -1, Heard = -99f };
             sequence = 0;
             lastStep = Time.unscaledTime;
             awake = 9f;
@@ -466,10 +465,11 @@ namespace RallyCar
             float size = Mathf.Sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
             if (p.magnitude > 6000f || v.magnitude > 150f || size < 5000f) return false;
             r.Sequence = (int)read[0];
-            r.Position = p;
-            r.Velocity = v;
-            r.Rotation = new Quaternion(q.x / size, q.y / size, q.z / size, q.w / size);
-            r.Spin = Vector3.ClampMagnitude(new Vector3(read[11], read[12], read[13]) * 0.01f, 12f);
+            r.Track.Add(r.Sequence, Time.unscaledTime, new NetTrack.State
+            {
+                Position = p, Velocity = v, Rotation = new Quaternion(q.x / size, q.y / size, q.z / size, q.w / size),
+                Spin = Vector3.ClampMagnitude(new Vector3(read[11], read[12], read[13]) * 0.01f, 12f)
+            });
             r.Input = new DriveInput { Steer = Mathf.Clamp(read[14] * 0.01f, -1f, 1f), Throttle = Mathf.Clamp01(read[15] * 0.01f), Brake = Mathf.Clamp01(read[16] * 0.01f), Handbrake = Mathf.Clamp01(read[17] * 0.01f) };
             r.Total = read[18] * 0.1f;
             r.Damage = Mathf.RoundToInt(Mathf.Clamp(read[19], 0f, 16383f));
@@ -502,7 +502,7 @@ namespace RallyCar
         }
 
         /// <summary>
-        /// Leva o carro de outro aparelho para onde ele deve estar agora. A física local continua valendo, com os comandos
+        /// Leva o carro de outro aparelho pelo caminho que ele fez, um instante atrás (NetTrack). A física local continua valendo, com os comandos
         /// recebidos: rodas, poeira, som e batida saem de graça, e a diferença é corrigida pela velocidade.
         /// </summary>
         public void Guide(int i, CarController c, float dt)
@@ -515,30 +515,33 @@ namespace RallyCar
             // Estrago do carro: quem conta é o aparelho de quem dirige. Voltou inteiro? Conserta aqui também.
             if (c.Broken && (r.Damage & 511) == 0 && r.Damage / 512 > 24 || r.Damage / 512 / 31f > c.Health + 0.2f) race.Repaired(i);
             c.Damage = r.Damage;
-            float age = Mathf.Min(silence + 0.05f, 0.4f); // mais o tempo médio de viagem do pacote
-            Vector3 goal = r.Position + r.Velocity * age, error = goal - c.Body.position;
+            NetTrack.State to = r.Track.Lead(Time.unscaledTime, dt, 0.15f);
+            // Sem notícia há pouco: o carro segue sozinho, sem acelerar, até chegar outra.
+            if (r.Track.Lost) { c.Input = new DriveInput { Steer = r.Input.Steer }; return; }
+            Vector3 error = to.Position - c.Body.position;
             if (r.Fresh && error.sqrMagnitude > 64f)
             {
                 // Longe demais: recolocou na pista ou a conexão travou.
-                c.Body.position = goal;
-                c.Body.rotation = r.Rotation;
-                c.transform.SetPositionAndRotation(goal, r.Rotation);
-                c.Body.linearVelocity = r.Velocity;
-                c.Body.angularVelocity = r.Spin;
+                c.Body.position = to.Position;
+                c.Body.rotation = to.Rotation;
+                c.transform.SetPositionAndRotation(to.Position, to.Rotation);
+                c.Body.linearVelocity = to.Velocity;
+                c.Body.angularVelocity = to.Spin;
                 r.Fresh = false;
                 return;
             }
             r.Fresh = false;
-            float k = 1f - Mathf.Exp(-9f * dt);
-            Vector3 want = r.Velocity + error * 3.5f;
+            // O caminho já é liso: dá para seguir de perto sem tremer.
+            float k = 1f - Mathf.Exp(-15f * dt);
+            Vector3 want = to.Velocity + error * 6f;
             Vector3 now = c.Body.linearVelocity;
             // Na vertical a suspensão manda; só diferença grande é corrigida.
             if (Mathf.Abs(error.y) < 0.35f) want.y = now.y;
             c.Body.linearVelocity = Vector3.Lerp(now, want, k);
-            Quaternion turn = r.Rotation * Quaternion.Inverse(c.Body.rotation);
+            Quaternion turn = to.Rotation * Quaternion.Inverse(c.Body.rotation);
             float sign = turn.w < 0f ? -1f : 1f;
             Vector3 twist = new Vector3(turn.x, turn.y, turn.z) * (2f * sign);
-            c.Body.angularVelocity = Vector3.Lerp(c.Body.angularVelocity, r.Spin + twist * 5f, k);
+            c.Body.angularVelocity = Vector3.Lerp(c.Body.angularVelocity, to.Spin + twist * 6f, k);
         }
     }
 }
