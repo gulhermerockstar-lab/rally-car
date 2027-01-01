@@ -598,8 +598,7 @@ namespace RallyCar
             m.Box(V(0f, 0.38f, -0.4f), V(2.2f, 0.74f, 0.05f), paint);
             for (int k = 0; k < 4; k++) m.Cylinder(V(-0.9f + k * 0.55f, 0.02f, 1.1f), V(-0.9f + k * 0.55f, 0.26f, 1.1f), 0.31f, 0.31f, 10, Black, Dark);
             m.Box(V(1.2f, 0.45f, 0.9f), V(0.7f, 0.9f, 0.5f), Red);
-            Person(m, V(-0.6f, 0f, -1.1f), 0.2f, look * 7 + 3, false);
-            Person(m, V(1.1f, 0f, 0.1f), 2.6f, look * 7 + 4, false);
+            // Sem gente aqui: a barraca quebra, e pessoa nenhuma pode estar dentro do que quebra.
         }
 
         /// <summary>Furgão de apoio, comprido em X.</summary>
@@ -777,8 +776,6 @@ namespace RallyCar
             StrokeText.Write(m, "BAR", V(0f, 2.55f, 1.94f), Vector3.left, Vector3.up, 0.04f, c);
             m.Uv = Plain;
             for (int k = 0; k < 4; k++) { float x = -1.5f + k; m.Cylinder(V(x, 0.2f, 2.35f), V(x, 0.95f, 2.35f), 0.03f, 0.03f, 4, Steel, Steel); m.Cylinder(V(x, 0.95f, 2.35f), V(x, 1.02f, 2.35f), 0.2f, 0.2f, 8, Red, Red); }
-            Person(m, V(0.4f, 0.2f, -0.6f), 0.1f, 91, false);
-            Person(m, V(-1.4f, 0.2f, 2.9f), 3f, 92, false);
         }
 
         static void Lighthouse(MeshBuilder m)
