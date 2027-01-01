@@ -926,7 +926,7 @@ namespace RallyCar
                 for (int i = 1; i <= 14; i++)
                 {
                     float a = i / 14f * Mathf.PI;
-                    Vector3 p = V(-Mathf.Cos(a) * 9.4f, Mathf.Pow(Mathf.Sin(a), 0.62f) * 8.2f - (i == 14 ? 0.5f : 0f), z);
+                    Vector3 p = V(-Mathf.Cos(a) * 9.4f, Mathf.Pow(Mathf.Max(0f, Mathf.Sin(a)), 0.62f) * 8.2f - (i == 14 ? 0.5f : 0f), z);
                     m.Cylinder(last, p, 0.2f, 0.2f, 6, Dark, Dark);
                     m.Uv = Glow(2.4f);
                     Vector3 inward = (V(0f, 3f, z) - (last + p) * 0.5f).normalized;
@@ -1159,7 +1159,7 @@ namespace RallyCar
             {
                 float t = j / (float)rows, s = t * Mathf.PI;
                 y[j] = 4.5f + 17f * (1f - Mathf.Cos(s)) * 0.5f;
-                r[j] = Mathf.Max(0.9f * (1f - t), 8f * Mathf.Pow(Mathf.Sin(s), t < 0.5f ? 1.15f : 0.8f));
+                r[j] = Mathf.Max(0.9f * (1f - t), 8f * Mathf.Pow(Mathf.Max(0f, Mathf.Sin(s)), t < 0.5f ? 1.15f : 0.8f));
             }
             m.Uv = NightGlow(0.55f);
             for (int j = 0; j < rows; j++)
