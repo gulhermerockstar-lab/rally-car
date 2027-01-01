@@ -269,6 +269,7 @@ namespace RallyCar
             RectTransform t = UiKit.Rect("Contador", m, BottomRight, -220f, 60f, 520f, 130f);
             carCount = ui.Label(t, "", 44, UiKit.Paper, TextAnchor.MiddleCenter, true);
             UiKit.Shade(carCount);
+            Press(m, TopRight, -386f, -140f, 400f, 84f, "SORTEAR NOMES", 42, UiKit.Solid, delegate { Profile.DrawNames(); race.Net.SendNames(); race.Refit(); RefreshGarage(); });
             kindLabel = Press(m, TopRight, -36f, -140f, 330f, 84f, "VER MOTOS", 42, UiKit.Red, delegate { shownCar = CarSpec.All[shownCar].Bike ? 0 : FirstBike; RefreshGarage(); });
         }
 
@@ -308,6 +309,7 @@ namespace RallyCar
             bool mine = Profile.OwnsCar(shownCar);
             carBrand.text = s.Brand;
             carName.text = s.Name;
+            carName.fontSize = Mathf.Min(88, 1230 / Mathf.Max(1, s.Name.Length));
             carKind.text = s.Kind + "  •  " + s.Horsepower + " cv\n" + s.Summary;
             float[] notes = { s.SpeedScore, s.PowerScore, s.GripScore, s.OffRoadScore };
             for (int i = 0; i < bars.Length; i++) bars[i].anchorMax = new Vector2(0.08f + 0.92f * notes[i], 1f);

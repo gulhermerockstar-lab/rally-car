@@ -13,7 +13,7 @@ namespace RallyCar
     {
         const string CoinsKey = "rally.moedas", CarsKey = "rally.carros", MapsKey = "rally.mapas", CarKey = "rally.carro", MapKey = "rally.mapa",
                      LookKey = "rally.visual.", LevelKey = "rally.dificuldade", TouchKey = "rally.colisao", VolumeKey = "rally.volume", EngineKey = "rally.volumeMotor", MusicKey = "rally.musica",
-                     PartsKey = "rally.pecas.", LapsKey = "rally.voltas", LineKey = "rally.tracado", RivalsKey = "rally.adversarios",
+                     PartsKey = "rally.pecas.", LapsKey = "rally.voltas", LineKey = "rally.tracado", RivalsKey = "rally.adversarios", NamesKey = "rally.nomes",
                      AccountKey = "rally.conta", GuestKey = "rally.visitante", RevisionKey = "rally.revisao", PendingKey = "rally.pendente";
         const int StartCoins = 500;
 
@@ -48,6 +48,8 @@ namespace RallyCar
             Coins = Mathf.Max(0, PlayerPrefs.GetInt(CoinsKey, StartCoins));
             Read(CarsKey, cars);
             Read(MapsKey, maps);
+            if (PlayerPrefs.GetInt(NamesKey, 0) == 0) PlayerPrefs.SetInt(NamesKey, Random.Range(1, 1000000));
+            Nicknames.Apply(PlayerPrefs.GetInt(NamesKey, 1));
             looks = new CarLook[CarSpec.All.Length];
             parts = new CarParts[looks.Length];
             for (int i = 0; i < looks.Length; i++) parts[i] = CarParts.Load(PlayerPrefs.GetString(PartsKey + CarSpec.All[i].Key, ""));
@@ -66,6 +68,15 @@ namespace RallyCar
             EngineVolume = Mathf.Clamp01(PlayerPrefs.GetFloat(EngineKey, 0.8f));
             MusicVolume = Mathf.Clamp01(PlayerPrefs.GetFloat(MusicKey, 0.45f));
             AudioListener.volume = Volume;
+        }
+
+        /// <summary>Sorteia outros nomes zoados para todos os veículos. Ficam guardados neste aparelho.</summary>
+        public static void DrawNames()
+        {
+            int seed = Random.Range(1, 1000000);
+            PlayerPrefs.SetInt(NamesKey, seed);
+            PlayerPrefs.Save();
+            Nicknames.Apply(seed);
         }
 
         static void Commit() { unsaved = false; PlayerPrefs.SetInt(PendingKey, 1); PlayerPrefs.Save(); if (Changed != null) Changed(); }

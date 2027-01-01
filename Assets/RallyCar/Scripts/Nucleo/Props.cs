@@ -331,22 +331,36 @@ namespace RallyCar
         static readonly Dictionary<int, MeshBuilder> models = new Dictionary<int, MeshBuilder>();
 
         /// <summary>Tudo que enfeita um ladrilho, em uma malha; nulo quando não há nada.</summary>
-        public static MeshBuilder Build(WorldTiles w, WorldTiles.Tile tile)
+        /// <param name="weak">Recebe os objetos que podem quebrar; cada um ganha o seu número na malha.</param>
+        public static MeshBuilder Build(WorldTiles w, WorldTiles.Tile tile, List<Breakable> weak = null)
         {
             // Uma mesa de trabalho só: quem chama copia para a malha antes do próximo ladrilho.
             MeshBuilder m = bench;
-            m.Vertices.Clear(); m.Normals.Clear(); m.Uvs.Clear(); m.Colors.Clear(); m.Triangles.Clear();
+            m.Clear();
             m.Uv = Vector2.zero;
             foreach (Item o in tile.Items)
             {
-                int key = (int)o.Kind * 100 + Looks(o.Kind, o.Variant) + (w.Map.Night > 0f ? 50 : 0);
-                MeshBuilder model;
-                if (!models.TryGetValue(key, out model)) models[key] = model = Model(o.Kind, Looks(o.Kind, o.Variant), w.Map.Night > 0f).Smoothed(32f);
+                Breakable b = weak == null ? null : Breakable.For(o);
+                m.Id = b == null ? 0 : Enroll(weak, b);
+                MeshBuilder model = ModelOf(w, o);
                 m.Append(model, o.Position, o.Yaw, Vector3.one * o.Size, 1f);
             }
+            m.Id = 0;
             if (w.Map.Night > 0f)
                 foreach (WorldTiles.Building b in tile.Buildings) if (!b.House) TowerLights(m, b);
             return m.Vertices.Count == 0 ? null : m;
+        }
+
+        /// <summary>Número da peça, a partir de 1: zero é o que não quebra.</summary>
+        public static int Enroll(List<Breakable> weak, Breakable b) { weak.Add(b); b.Id = weak.Count; return b.Id; }
+
+        /// <summary>Malha de um objeto sem giro nem tamanho, com a origem na base.</summary>
+        public static MeshBuilder ModelOf(WorldTiles w, Item o)
+        {
+            int key = (int)o.Kind * 100 + Looks(o.Kind, o.Variant) + (w.Map.Night > 0f ? 50 : 0);
+            MeshBuilder model;
+            if (!models.TryGetValue(key, out model)) models[key] = model = Model(o.Kind, Looks(o.Kind, o.Variant), w.Map.Night > 0f).Smoothed(32f);
+            return model;
         }
 
         /// <summary>Quantas aparências diferentes cada objeto tem.</summary>
@@ -391,7 +405,7 @@ namespace RallyCar
             }
         }
 
-        static void Add(List<Solid> list, Item o, Vector3 center, Vector3 size)
+        public static void Add(List<Solid> list, Item o, Vector3 center, Vector3 size)
         {
             float s = Mathf.Sin(o.Yaw), c = Mathf.Cos(o.Yaw);
             center = center * o.Size;
@@ -1179,65 +1193,99 @@ namespace RallyCar
 
         // ------------------------------------------------------------ ao longo da estrada
         /// <summary>Guard-rail, cerca ou mureta, e a linha de postes com fios, entre duas distâncias da pista.</summary>
-        public static void Roadside(WorldTiles w, float from, float to, MeshBuilder m, List<Solid> solids)
+        /// <param name="weak">Recebe cada trecho de cerca e cada poste como peça que quebra; sem ela, tudo vai para "solids".</param>
+        public static void Roadside(WorldTiles w, float from, float to, MeshBuilder m, List<Solid> solids, List<Breakable> weak = null)
         {
             TrackLayout t = w.Track;
             MapInfo map = w.Map;
             m.Uv = Plain;
-            const float step = 4f;
-            float edge = TrackLayout.RoadHalfWidth + 3.15f, floor = t.RoadProfile(edge);
+            Solid box;
             if (map.Rail != Rail.None)
-                for (float d = Mathf.Ceil(from / step) * step; d < to; d += step)
+                for (float d = Mathf.Ceil(from / RailStep) * RailStep; d < to; d += RailStep)
                     for (int side = -1; side <= 1; side += 2)
                     {
                         if (!Railed(t, d, side)) continue;
-                        RoadPath.Sample a = t.At(d), b = t.At(d + step);
-                        Vector3 p = a.Position + a.Right * t.Out(side * edge) + Vector3.up * floor, q = b.Position + b.Right * t.Out(side * edge) + Vector3.up * floor, along = (q - p).normalized, inward = a.Right * -side, mid = (p + q) * 0.5f;
-                        float length = (q - p).magnitude;
-                        if (map.Rail == Rail.Steel)
+                        Breakable b = null;
+                        if (weak != null)
                         {
-                            m.Box(p + Vector3.up * 0.2f - inward * 0.1f, V(0.12f, 1.1f, 0.12f), a.Right, Vector3.up, a.Forward, Dark);
-                            // Lâmina em W.
-                            float[] y = { 0.42f, 0.50f, 0.57f, 0.64f, 0.72f }, x = { 0f, 0.07f, 0.01f, 0.07f, 0f };
-                            for (int k = 0; k < 4; k++) m.Facing(p + Vector3.up * y[k] + inward * x[k], q + Vector3.up * y[k] + inward * x[k], q + Vector3.up * y[k + 1] + inward * x[k + 1], p + Vector3.up * y[k + 1] + inward * x[k + 1], inward + Vector3.up * (k % 2 == 0 ? -0.6f : 0.6f), Steel);
-                            m.Facing(p + Vector3.up * 0.42f, q + Vector3.up * 0.42f, q + Vector3.up * 0.72f, p + Vector3.up * 0.72f, inward * -1f, C(0.40f, 0.42f, 0.45f));
-                            if ((int)(d / step) % 3 == 0) m.Box(p + Vector3.up * 0.57f + inward * 0.09f, V(0.12f, 0.08f, 0.02f), a.Forward, Vector3.up, inward, side > 0 ? Red : Yellow);
+                            b = new Breakable { From = Breakable.Source.Rail, How = map.Rail == Rail.Steel ? Breakable.Way.Fling : Breakable.Way.Shatter, Thin = true, Along = d, Side = side,
+                                                Strength = map.Rail == Rail.Steel ? 8f : map.Rail == Rail.Wood ? 4f : 13f, Mass = map.Rail == Rail.Steel ? 110f : map.Rail == Rail.Wood ? 60f : 420f, Pieces = map.Rail == Rail.Wood ? 4 : 7 };
+                            m.Id = Enroll(weak, b);
                         }
-                        else if (map.Rail == Rail.Wood)
-                        {
-                            m.Box(p + Vector3.up * 0.4f, V(0.16f, 1.5f, 0.16f), a.Right, Vector3.up, a.Forward, Wood);
-                            for (int k = 0; k < 3; k++) m.Box(mid + Vector3.up * (0.30f + k * 0.33f) + inward * 0.09f, V(length * 1.02f, 0.15f, 0.05f), along, Vector3.up, inward, H((int)d, k + side) < 0.5f ? Plank : C(0.43f, 0.31f, 0.20f));
-                        }
-                        else
-                        {
-                            // Mureta com fita de luz.
-                            Vector3 o = inward * 0.24f, i = inward * 0.10f, h = Vector3.up * 0.85f, f = Vector3.down * 0.4f;
-                            Color c = (int)(d / 12f) % 2 == 0 ? Concrete : C(0.50f, 0.50f, 0.50f);
-                            m.Facing(p + o + f, q + o + f, q + i + h, p + i + h, inward, c); m.Facing(p - o + f, q - o + f, q - i + h, p - i + h, inward * -1f, c); m.Facing(p + i + h, q + i + h, q - i + h, p - i + h, Vector3.up, c);
-                            m.Uv = Glow(1.9f);
-                            m.Box(mid + Vector3.up * 0.62f + inward * 0.17f, V(length, 0.07f, 0.04f), along, Vector3.up, inward, side > 0 ? Neon[1] : Neon[0]);
-                            m.Uv = Plain;
-                        }
-                        solids.Add(new Solid { Center = mid + Vector3.up * 0.4f, Size = V(0.3f, 1.3f, length + 0.1f), Yaw = Mathf.Atan2(along.x, along.z) });
+                        RailAt(t, d, side, m, out box);
+                        if (b == null) { solids.Add(box); continue; }
+                        b.Boxes.Add(box);
+                        b.Position = box.Center;
                     }
+            m.Id = 0;
             if (map.Explore || map.Theme == Theme.Neon || map.Theme == Theme.Snow || map.Theme == Theme.Town) return;
-            // Postes de madeira com três fios, sempre do mesmo lado.
-            const float gap = 46f;
-            for (float d = Mathf.Ceil(from / gap) * gap; d < to && d + gap < t.Length; d += gap)
+            for (float d = Mathf.Ceil(from / PoleGap) * PoleGap; d < to && d + PoleGap < t.Length; d += PoleGap)
             {
-                Vector3 a, b, xa, xb;
-                if (!Pole(w, d, out a, out xa)) continue;
-                m.Cylinder(a + Vector3.down * 0.6f, a + Vector3.up * 7.6f, 0.13f, 0.09f, 6, Wood, Wood);
-                m.Box(a + Vector3.up * 7.1f, V(2.1f, 0.12f, 0.12f), xa, Vector3.up, Vector3.Cross(xa, Vector3.up), Wood);
-                for (int k = -1; k <= 1; k++) m.Cylinder(a + xa * (k * 0.9f) + Vector3.up * 7.15f, a + xa * (k * 0.9f) + Vector3.up * 7.36f, 0.045f, 0.03f, 5, White, White);
-                solids.Add(new Solid { Center = a + Vector3.up * 1.5f, Size = V(0.3f, 4f, 0.3f) });
-                if (!Pole(w, d + gap, out b, out xb)) continue;
-                for (int k = -1; k <= 1; k++)
-                {
-                    Vector3 p = a + xa * (k * 0.9f) + Vector3.up * 7.36f, q = b + xb * (k * 0.9f) + Vector3.up * 7.36f, last = p;
-                    for (int j = 1; j <= 5; j++) { float u = j / 5f; Vector3 c = Vector3.Lerp(p, q, u) + Vector3.down * (3.2f * u * (1f - u)); m.Cylinder(last, c, 0.018f, 0.018f, 3, Black, Black); last = c; }
-                }
+                if (weak != null) m.Id = weak.Count + 1;
+                if (!PoleAt(w, d, m, true, out box)) continue;
+                if (weak == null) { solids.Add(box); continue; }
+                Breakable b = new Breakable { From = Breakable.Source.Pole, How = Breakable.Way.Topple, Along = d, Strength = 7f, Mass = 170f, Position = box.Center + Vector3.down * 1.5f };
+                b.Boxes.Add(box);
+                Enroll(weak, b);
             }
+            m.Id = 0;
+        }
+
+        const float RailStep = 4f, PoleGap = 46f;
+
+        /// <summary>Um trecho de quatro metros de proteção.</summary>
+        public static void RailAt(TrackLayout t, float d, int side, MeshBuilder m, out Solid box)
+        {
+            MapInfo map = t.Map;
+            const float step = RailStep;
+            float edge = TrackLayout.RoadHalfWidth + 3.15f, floor = t.RoadProfile(edge);
+            RoadPath.Sample a = t.At(d), b = t.At(d + step);
+            Vector3 p = a.Position + a.Right * t.Out(side * edge) + Vector3.up * floor, q = b.Position + b.Right * t.Out(side * edge) + Vector3.up * floor, along = (q - p).normalized, inward = a.Right * -side, mid = (p + q) * 0.5f;
+            float length = (q - p).magnitude;
+            if (map.Rail == Rail.Steel)
+            {
+                m.Box(p + Vector3.up * 0.2f - inward * 0.1f, V(0.12f, 1.1f, 0.12f), a.Right, Vector3.up, a.Forward, Dark);
+                // Lâmina em W.
+                float[] y = { 0.42f, 0.50f, 0.57f, 0.64f, 0.72f }, x = { 0f, 0.07f, 0.01f, 0.07f, 0f };
+                for (int k = 0; k < 4; k++) m.Facing(p + Vector3.up * y[k] + inward * x[k], q + Vector3.up * y[k] + inward * x[k], q + Vector3.up * y[k + 1] + inward * x[k + 1], p + Vector3.up * y[k + 1] + inward * x[k + 1], inward + Vector3.up * (k % 2 == 0 ? -0.6f : 0.6f), Steel);
+                m.Facing(p + Vector3.up * 0.42f, q + Vector3.up * 0.42f, q + Vector3.up * 0.72f, p + Vector3.up * 0.72f, inward * -1f, C(0.40f, 0.42f, 0.45f));
+                if ((int)(d / step) % 3 == 0) m.Box(p + Vector3.up * 0.57f + inward * 0.09f, V(0.12f, 0.08f, 0.02f), a.Forward, Vector3.up, inward, side > 0 ? Red : Yellow);
+            }
+            else if (map.Rail == Rail.Wood)
+            {
+                m.Box(p + Vector3.up * 0.4f, V(0.16f, 1.5f, 0.16f), a.Right, Vector3.up, a.Forward, Wood);
+                for (int k = 0; k < 3; k++) m.Box(mid + Vector3.up * (0.30f + k * 0.33f) + inward * 0.09f, V(length * 1.02f, 0.15f, 0.05f), along, Vector3.up, inward, H((int)d, k + side) < 0.5f ? Plank : C(0.43f, 0.31f, 0.20f));
+            }
+            else
+            {
+                // Mureta com fita de luz.
+                Vector3 o = inward * 0.24f, i = inward * 0.10f, h = Vector3.up * 0.85f, f = Vector3.down * 0.4f;
+                Color c = (int)(d / 12f) % 2 == 0 ? Concrete : C(0.50f, 0.50f, 0.50f);
+                m.Facing(p + o + f, q + o + f, q + i + h, p + i + h, inward, c); m.Facing(p - o + f, q - o + f, q - i + h, p - i + h, inward * -1f, c); m.Facing(p + i + h, q + i + h, q - i + h, p - i + h, Vector3.up, c);
+                m.Uv = Glow(1.9f);
+                m.Box(mid + Vector3.up * 0.62f + inward * 0.17f, V(length, 0.07f, 0.04f), along, Vector3.up, inward, side > 0 ? Neon[1] : Neon[0]);
+                m.Uv = Plain;
+            }
+            box = new Solid { Center = mid + Vector3.up * 0.4f, Size = V(0.3f, 1.3f, length + 0.1f), Yaw = Mathf.Atan2(along.x, along.z) };
+        }
+
+        /// <summary>Poste de madeira com três fios até o próximo, sempre do mesmo lado da pista.</summary>
+        public static bool PoleAt(WorldTiles w, float d, MeshBuilder m, bool wires, out Solid box)
+        {
+            Vector3 a, b, xa, xb;
+            box = new Solid();
+            if (!Pole(w, d, out a, out xa)) return false;
+            m.Cylinder(a + Vector3.down * 0.6f, a + Vector3.up * 7.6f, 0.13f, 0.09f, 6, Wood, Wood);
+            m.Box(a + Vector3.up * 7.1f, V(2.1f, 0.12f, 0.12f), xa, Vector3.up, Vector3.Cross(xa, Vector3.up), Wood);
+            for (int k = -1; k <= 1; k++) m.Cylinder(a + xa * (k * 0.9f) + Vector3.up * 7.15f, a + xa * (k * 0.9f) + Vector3.up * 7.36f, 0.045f, 0.03f, 5, White, White);
+            box = new Solid { Center = a + Vector3.up * 1.5f, Size = V(0.3f, 4f, 0.3f) };
+            if (!wires || !Pole(w, d + PoleGap, out b, out xb)) return true;
+            for (int k = -1; k <= 1; k++)
+            {
+                Vector3 p = a + xa * (k * 0.9f) + Vector3.up * 7.36f, q = b + xb * (k * 0.9f) + Vector3.up * 7.36f, last = p;
+                for (int j = 1; j <= 5; j++) { float u = j / 5f; Vector3 c = Vector3.Lerp(p, q, u) + Vector3.down * (3.2f * u * (1f - u)); m.Cylinder(last, c, 0.018f, 0.018f, 3, Black, Black); last = c; }
+            }
+            return true;
         }
 
         static bool Pole(WorldTiles w, float d, out Vector3 p, out Vector3 across)

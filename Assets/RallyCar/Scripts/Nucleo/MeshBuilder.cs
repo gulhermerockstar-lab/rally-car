@@ -18,8 +18,23 @@ namespace RallyCar
         /// <summary>UV gravado nos próximos vértices (nos carros guarda "quanto pinta" e "qual material").</summary>
         public Vector2 Uv;
 
+        /// <summary>Número da peça que pode quebrar (Breakable), gravado nos próximos vértices. A lista só existe se algum número foi usado.</summary>
+        public int Id;
+        public readonly List<Vector2> Ids = new List<Vector2>();
+
+        public void Clear()
+        {
+            Vertices.Clear(); Normals.Clear(); Uvs.Clear(); Colors.Clear(); Triangles.Clear(); Ids.Clear();
+            Id = 0;
+        }
+
         public int Vertex(Vector3 p, Vector3 n, Vector2 uv, Color c)
         {
+            if (Id > 0 || Ids.Count > 0)
+            {
+                while (Ids.Count < Vertices.Count) Ids.Add(Vector2.zero);
+                Ids.Add(new Vector2(Id, 0f));
+            }
             Vertices.Add(p); Normals.Add(n); Uvs.Add(uv); Colors.Add(c);
             return Vertices.Count - 1;
         }
@@ -167,6 +182,7 @@ namespace RallyCar
                 key.P = Quantize(Vertices[i], 1000f);
                 key.N = (int)(Quantize(n, 60f) % 1000003L);
                 key.C = (int)(c.r * 255f) * 65536 + (int)(c.g * 255f) * 256 + (int)(c.b * 255f) + ((int)(c.a * 63f) << 24) + (int)(Uvs[i].x * 16f) * 7919 + (int)(Uvs[i].y * 16f) * 104729;
+                if (Ids.Count > 0) { m.Id = (int)Ids[i].x; key.N ^= m.Id * 7919; }
                 int index;
                 if (!welded.TryGetValue(key, out index)) welded[key] = index = m.Vertex(Vertices[i], n, Uvs[i], c);
                 map[i] = index;

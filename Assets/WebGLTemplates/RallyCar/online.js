@@ -9,8 +9,7 @@
   var server = window.rallyServidor || {}, base = String(server.url || "").replace(/\/+$/, ""), key = server.chave || "", ready = !!(base && key);
   var MAPS = { mundo: "Grande Rota (mundo aberto)", neve: "Vale Branco", serra: "Serra Alta", terra: "Sertão", aberto: "Mundo Aberto", litoral: "Costa Azul", canion: "Cânion Rubro", outono: "Bosque Dourado", neon: "Cidade Neon" };
   var MOST = 8, LEVELS = ["Fácil", "Médio", "Difícil"], LAPS = [0, 1, 2, 3, 5, 10];
-  var CARS = { compacto: "Norvi Kiska R", seda: "Tovaro Boreal 4", cupe: "Vestra Zenda GT", picape: "Grauna Serrana", suv: "Altiro Pampa X", buggy: "Calango Duna 2", classico: "Solare 1968 Corsário", prototipo: "Kairós K1 Proto", muscle: "Bravura Trovão 427", turbinado: "Norvi Kiska WR-X", gt: "Tovaro Imperial V12", supercarro: "Vestra Azor RS", hipercarro: "Kairós Éter H1",
-    motorali: "Calango Seca 450 (moto)", motard: "Norvi Furia 700 (moto)", bigtrail: "Altiro Andes 1250 (moto)", superbike: "Vestra Lâmina 1000 R (moto)", motogp: "Kairós Raio GP-1 (moto)" };
+  var CARS = {}; // nomes sorteados no jogo: chegam pelo evento "nomes"
   var ICE = server.ice || [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }];
   var token = read("rally.sessao"), me = null, room = null, player = { carro: "compacto", visual: "" }, page = "", drawn = "", lastRace = 0, race = null;
 
@@ -410,6 +409,7 @@
     evento: function (text) {
       var p = text.split(";");
       if (p[0] === "carro") car(p.slice(1).join(";"));
+      if (p[0] === "nomes") p.slice(1).forEach(function (s) { var cut = s.indexOf("="); if (cut > 0) CARS[s.slice(0, cut)] = s.slice(cut + 1); });
       if (!race) return;
       if (p[0] === "pronto") { race.loaded = true; race.readyAt = Date.now(); if (race.early) go(); step(); }
       else if (p[0] === "chegou") { var tell = function () { var m = { t: "chegou", v: +p[1] }; if (p.length > 2) m.s = +p[2]; say(m); }; tell(); setTimeout(tell, 1500); setTimeout(tell, 4000); }

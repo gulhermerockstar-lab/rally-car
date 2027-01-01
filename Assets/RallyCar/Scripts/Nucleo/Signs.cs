@@ -17,19 +17,22 @@ namespace RallyCar
             return m.Smoothed(30f);
         }
 
-        /// <summary>Balizas a cada 24 m e setas do lado de fora das curvas fechadas, entre duas distâncias.</summary>
-        public static MeshBuilder Roadside(TrackLayout track, float from, float to)
+        /// <summary>Balizas a cada 24 m e setas do lado de fora das curvas fechadas, entre duas distâncias. Todas caem quando um carro bate.</summary>
+        public static MeshBuilder Roadside(TrackLayout track, float from, float to, System.Collections.Generic.List<Breakable> weak = null)
         {
-            MeshBuilder m = new MeshBuilder();
+            MeshBuilder m = new MeshBuilder { Uv = Vector2.one * -1f };
             for (float d = Mathf.Ceil((from - 12f) / 24f) * 24f + 12f; d < to; d += 24f)
             {
                 RoadPath.Sample s = track.At(d);
                 if (track.CityDistance(s.Position.x, s.Position.z) < 12f) continue; // a cidade tem postes
                 for (int side = -1; side <= 1; side += 2)
                 {
-                    Vector3 b = s.Position + s.Right * track.Out(side * 8.3f) + Vector3.up * Mathf.Min(0.4f, track.Map.Berm * 0.55f);
-                    m.Cylinder(b, b + Vector3.up * 1.25f, 0.035f, 0.03f, 4, Orange, Orange);
-                    m.Cylinder(b + Vector3.up * 1.25f, b + Vector3.up * 1.5f, 0.037f, 0.037f, 4, White, White);
+                    if (weak != null) m.Id = weak.Count + 1;
+                    Vector3 b = PostAt(track, d, side, m);
+                    if (weak == null) continue;
+                    Breakable k = new Breakable { From = Breakable.Source.Post, How = Breakable.Way.Fling, Mass = 4f, Along = d, Side = side, Position = b };
+                    k.Boxes.Add(new Props.Solid { Center = b + Vector3.up * 0.7f, Size = new Vector3(0.12f, 1.4f, 0.12f) });
+                    Props.Enroll(weak, k);
                 }
             }
             float next = from;
@@ -38,12 +41,35 @@ namespace RallyCar
                 RoadPath.Sample s = track.At(d);
                 if (d < next || Mathf.Abs(s.Curvature) < 1f / 62f || track.CityDistance(s.Position.x, s.Position.z) < 12f) continue;
                 next = d + 14f;
-                float outside = -Mathf.Sign(s.Curvature);
-                Vector3 b = s.Position + s.Right * track.Out(outside * 9.6f) + Vector3.up * 0.4f;
-                Vector3 facing = (s.Forward * -0.8f - s.Right * (outside * 0.6f)).normalized; // olha para quem chega
-                Chevron(m, b, facing, Mathf.Sign(s.Curvature));
+                if (weak != null) m.Id = weak.Count + 1;
+                Vector3 b = ChevronAt(track, d, m), look = Looks(s);
+                if (weak == null) continue;
+                Breakable k = new Breakable { From = Breakable.Source.Chevron, How = Breakable.Way.Fling, Mass = 18f, Along = d, Position = b };
+                k.Boxes.Add(new Props.Solid { Center = b + Vector3.up * 0.8f, Size = new Vector3(1.4f, 1.5f, 0.15f), Yaw = Mathf.Atan2(look.x, look.z) });
+                Props.Enroll(weak, k);
             }
+            m.Id = 0;
             return m.Smoothed(30f);
+        }
+
+        public static Vector3 PostAt(TrackLayout track, float d, int side, MeshBuilder m)
+        {
+            RoadPath.Sample s = track.At(d);
+            Vector3 b = s.Position + s.Right * track.Out(side * 8.3f) + Vector3.up * Mathf.Min(0.4f, track.Map.Berm * 0.55f);
+            m.Cylinder(b, b + Vector3.up * 1.25f, 0.035f, 0.03f, 4, Orange, Orange);
+            m.Cylinder(b + Vector3.up * 1.25f, b + Vector3.up * 1.5f, 0.037f, 0.037f, 4, White, White);
+            return b;
+        }
+
+        /// <summary>Para onde a seta olha: quem chega na curva.</summary>
+        static Vector3 Looks(RoadPath.Sample s) { return (s.Forward * -0.8f + s.Right * (Mathf.Sign(s.Curvature) * 0.6f)).normalized; }
+
+        public static Vector3 ChevronAt(TrackLayout track, float d, MeshBuilder m)
+        {
+            RoadPath.Sample s = track.At(d);
+            Vector3 b = s.Position + s.Right * track.Out(-Mathf.Sign(s.Curvature) * 9.6f) + Vector3.up * 0.4f;
+            Chevron(m, b, Looks(s), Mathf.Sign(s.Curvature));
+            return b;
         }
 
         /// <param name="turn">+1 = seta para a direita de quem chega, -1 = para a esquerda.</param>

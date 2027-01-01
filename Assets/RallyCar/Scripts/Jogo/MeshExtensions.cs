@@ -26,6 +26,7 @@ namespace RallyCar
             m.SetVertices(data.Vertices);
             m.SetNormals(data.Normals);
             m.SetUVs(0, data.Uvs);
+            if (data.Ids.Count == data.Vertices.Count && data.Ids.Count > 0) m.SetUVs(1, data.Ids);
             // 8 bits por canal: um quarto da memória de cores em ponto flutuante.
             Colors.Clear();
             for (int i = 0; i < data.Colors.Count; i++) Colors.Add(data.Colors[i]);

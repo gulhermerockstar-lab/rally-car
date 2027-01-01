@@ -70,6 +70,17 @@ namespace RallyCar
         public bool Low;
         /// <summary>Carro de rua: sem para-barro, antena nem tomada de ar de rally.</summary>
         public bool Street;
+        /// <summary>Carro de loja: sem número na porta, sem barra nem saídas de ar; usa Face e placa com o nome.</summary>
+        public bool Clean;
+        public Front Face;
+        /// <summary>Quatro portas; para-lamas de utilitário na cor do carro; teto preto; barras no teto; saídas de ar e tomada no capô; para-choque preto saliente.</summary>
+        public bool Doors4, Painted, BlackRoof, Rails, Vents, Scoop, Bumper;
+        /// <summary>Raio dos faróis redondos (0 = farol comum) e lanternas redondas por lado.</summary>
+        public float Round4;
+        public int RoundTail;
+        /// <summary>Altura do farol; 0 = a de sempre.</summary>
+        public float Slim;
+        public float LampTall { get { return Slim > 0f ? Slim : Boxy ? 0.17f : 0.125f; } }
         /// <summary>Moto: duas rodas à vista, piloto, inclina na curva e empina.</summary>
         public bool Bike;
         /// <summary>Desenho da moto; só existe quando Bike.</summary>
@@ -220,12 +231,13 @@ namespace RallyCar
         };
 
         /// <summary>Carros e motos à venda: os carros primeiro, as motos depois, cada grupo em ordem de preço (que é também a de desempenho).</summary>
-        public static readonly CarSpec[] All = Line(Cars, Garage.Cars, Garage.Bikes);
+        public static readonly CarSpec[] All = Line(Cars, Garage.Cars, Fleet.Cars, Garage.Bikes);
 
-        static CarSpec[] Line(CarSpec[] first, CarSpec[] more, CarSpec[] bikes)
+        static CarSpec[] Line(CarSpec[] first, CarSpec[] more, CarSpec[] street, CarSpec[] bikes)
         {
             System.Collections.Generic.List<CarSpec> all = new System.Collections.Generic.List<CarSpec>(first);
             all.AddRange(more);
+            all.AddRange(street);
             all.Sort((a, b) => a.Price.CompareTo(b.Price));
             System.Collections.Generic.List<CarSpec> two = new System.Collections.Generic.List<CarSpec>(bikes);
             two.Sort((a, b) => a.Price.CompareTo(b.Price));
@@ -233,14 +245,14 @@ namespace RallyCar
             return all.ToArray();
         }
 
-        static CarSpec() { foreach (CarSpec s in All) s.Refine(); }
+        static CarSpec() { foreach (CarSpec s in All) s.Refine(); Nicknames.Apply(1); }
 
         /// <summary>Para-choques cheios e verticais, como nos carros de verdade: as tabelas terminam em cunha.</summary>
         void Refine()
         {
             Voice = Key + ".0.0";
             if (Open || Bike) return;
-            float k = Low ? 0.45f : Round ? 0.6f : Boxy ? 0.8f : 1f;
+            float k = Clean ? 0.35f : Low ? 0.45f : Round ? 0.6f : Boxy ? 0.8f : 1f;
             Keys = (float[][])Keys.Clone();
             int n = Keys.Length;
             float[][] change = { K(0f, -0.09f, 0f, 0.035f), K(0f, -0.05f, 0.005f, 0.012f), K(0f, -0.02f, 0.035f, 0.022f), K(0f, -0.05f, 0.060f, 0.045f), K(0f, -0.075f, 0.062f, 0.045f) };
@@ -260,10 +272,10 @@ namespace RallyCar
             {
                 if (Bike) return new Vector4(0f, 0f, -99f, 0.035f);
                 float f1 = Cabin[3], r1 = Cabin[4];
-                return new Vector4(Mathf.Min(0.36f, 0.13f * (Cabin[0] - Cabin[1])), Mathf.Lerp(f1, r1, Bed ? 0.9f : FourDoors ? 0.36f : 0.42f), Boxy && !Bed ? Mathf.Lerp(f1, r1, 0.72f) : -99f, Round ? 0.06f : 0.035f);
+                return new Vector4(Mathf.Min(0.36f, 0.13f * (Cabin[0] - Cabin[1])), Mathf.Lerp(f1, r1, Bed ? (FourDoors ? 0.44f : 0.9f) : FourDoors ? 0.36f : 0.42f), Boxy && !Bed ? Mathf.Lerp(f1, r1, 0.72f) : -99f, Round ? 0.06f : 0.035f);
             }
         }
-        public bool FourDoors { get { return Key == "seda" || Key == "suv" || Key == "compacto"; } }
+        public bool FourDoors { get { return Doors4 || Key == "seda" || Key == "suv" || Key == "compacto"; } }
         public Vector4 CabinBase { get { return Bike ? new Vector4(-50f, -60f, 0.1f, -9f) : new Vector4(Cabin[0], Cabin[1], Cabin[2], Cabin[6] + Lift - 0.03f); } }
         public Vector4 CabinTop { get { return Bike ? new Vector4(-50f, -60f, 0.1f, -8f) : new Vector4(Cabin[3], Cabin[4], Cabin[5], Cabin[7] + Lift); } }
         /// <summary>Vãos das portas: começo, coluna, fim da porta de trás e altura da soleira.</summary>

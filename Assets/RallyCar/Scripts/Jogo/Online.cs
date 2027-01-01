@@ -84,7 +84,15 @@ namespace RallyCar
         public float FinishTime(int i) { return cars[i] == null ? 0f : cars[i].FinishTime; }
 
         // ------------------------------------------------------------ conta
-        public void OpenPanel() { WebBridge.OpenOnline(PlayerLine()); }
+        public void OpenPanel() { SendNames(); WebBridge.OpenOnline(PlayerLine()); }
+
+        /// <summary>O painel mostra os mesmos nomes sorteados que a garagem.</summary>
+        public void SendNames()
+        {
+            System.Text.StringBuilder s = new System.Text.StringBuilder("nomes");
+            foreach (CarSpec c in CarSpec.All) s.Append(';').Append(c.Key).Append('=').Append(c.Name).Append(c.Bike ? " (MOTO)" : "");
+            WebBridge.NetEvent(s.ToString());
+        }
 
         string PlayerLine() { return CarSpec.All[Profile.Car].Key + ";" + Profile.Look(Profile.Car).Save(); }
 
