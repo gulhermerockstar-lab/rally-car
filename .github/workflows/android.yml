@@ -15,7 +15,8 @@ permissions:
 
 concurrency:
   group: android-${{ github.ref }}
-  cancel-in-progress: true
+  # A versão nova espera a atual terminar: assim aproveita o que ela já compilou.
+  cancel-in-progress: false
 
 jobs:
   gerar:
@@ -40,9 +41,12 @@ jobs:
 
       - name: Liberar espaço em disco
         if: steps.jogo.outputs.pronto != 'sim'
-        run: sudo rm -rf /usr/local/lib/android/sdk/ndk /opt/ghc /usr/share/dotnet /opt/hostedtoolcache/CodeQL; df -h / | tail -1
+        run: |
+          df -h / | tail -1
+          nohup sudo rm -rf /usr/local/lib/android /opt/ghc /usr/share/dotnet /opt/hostedtoolcache/CodeQL > /dev/null 2>&1 &
 
-      - uses: actions/cache@v5
+      # Library guarda código e shaders já compilados: depois da primeira vez só o que mudou é refeito.
+      - uses: actions/cache/restore@v5
         if: steps.jogo.outputs.pronto != 'sim'
         with:
           path: Library
@@ -63,6 +67,15 @@ jobs:
           customParameters: -versao ${{ steps.jogo.outputs.versao }}
           versioning: None
           allowDirtyBuild: true
+
+      # Guarda mesmo se a geração falhar: a próxima tentativa continua de onde esta parou.
+      - name: Guardar o que já foi compilado
+        if: always() && steps.jogo.outputs.pronto != 'sim'
+        continue-on-error: true
+        uses: actions/cache/save@v5
+        with:
+          path: Library
+          key: library-android-${{ steps.jogo.outputs.nome }}-${{ github.run_id }}
 
       # O .apk sai do mesmo .aab que vai para a loja.
       - name: Tirar o APK
