@@ -103,7 +103,7 @@ Shader "RallyCar/Objeto"
                 }
                 half corte = lerp(0.42, 0.71, longeM);
                 half topo = smoothstep(corte, corte + 0.16, N.y + (altura - 0.5) * (0.6 - 0.45 * longeM) + rasgo) * _NeveTopo;
-                albedo = lerp(albedo, _TopoCor.rgb, topo);
+                albedo = lerp(albedo, _TopoCor.rgb * (0.74 + 0.16 * altura), topo);
 
                 albedo *= 1.0 - 0.22 * _Chuva * (1.0 - topo);
                 InputData dados = MontarInput(i.positionWS, N, V, i.positionCS);

@@ -189,6 +189,7 @@ Shader "RallyCar/Neve"
                 half remendo = 0.0;
                 if (piche > 0.01)
                 {
+                #if !defined(RALLY_LEVE)
                     // Recapeamentos: retângulos de uma faixa de largura, de tom diferente e com emenda de piche.
                     float2 c = float2(i.uv.x / 2.675, i.uv.y / 17.0);
                     c.y += Aleatorio(float2(floor(c.x), 3.0)) * 5.0;
@@ -200,6 +201,7 @@ Shader "RallyCar/Neve"
                     remendo = dentroR * ha;
                     albedo *= 1.0 - remendo * (frac(sorte2 * 71.0) > 0.35 ? 0.24 : -0.14);
                     albedo *= 1.0 - 0.5 * emenda * ha;
+                #endif
                     // Mancha de óleo no meio de cada faixa, entre as rodas; e a pista mais clara onde quase ninguém passa.
                     half miolo = 1.0 - smoothstep(0.10, 0.55, abs(abs(i.uv.x) - 2.7));
                     albedo *= 1.0 - piche * miolo * 0.22 * saturate(sulco.b * 1.6 - 0.3);
@@ -229,6 +231,8 @@ Shader "RallyCar/Neve"
                 albedo *= 1.0 - barro * (0.28 + 0.12 * batida + 0.12 * beira * batida);
                 liso = lerp(liso, lerp(lerp(0.34, 0.58, beira), 0.94, lamina), barro * (0.50 + 0.50 * batida));
                 albedo *= 1.0 - 0.12 * _Chuva * nevado;
+                // Neve de verdade devolve uns 75% da luz: mais que isso o sol estoura e o relevo some.
+                albedo *= 1.0 - nevado * (0.33 - 0.18 * altura);
                 poca2 = max(poca2, lamina * barro);
                 // Água funda engole o grão do chão.
                 albedo *= 1.0 - 0.45 * poca2;
@@ -277,7 +281,7 @@ Shader "RallyCar/Neve"
                     float2 passo = normalize(r.xz + 0.0001) * 7.0;
                     half3 brilhos = LuzPronta(p + passo) * 0.5 + LuzPronta(p + passo * 2.1) * 0.35 + LuzPronta(p + passo * 3.4) * 0.25;
                     half rasante = pow(1.0 - saturate(dot(N, V)), 3.0);
-                    cor += brilhos * batida * molhado * (0.03 + 0.55 * rasante) * (0.45 + 0.75 * poca2) * (0.75 + 0.5 * grao.b);
+                    cor += brilhos * batida * molhado * (0.03 + 0.55 * rasante) * (0.30 + 0.20 * beira + 0.35 * poca2) * (0.75 + 0.5 * grao.b);
                 }
 
             #if !defined(RALLY_LEVE)
