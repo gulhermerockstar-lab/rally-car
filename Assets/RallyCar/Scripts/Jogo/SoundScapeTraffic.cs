@@ -49,7 +49,7 @@ namespace RallyCar
                     volume = (0.16f + Mathf.Clamp01(speed / 24f) * 0.42f) * ControlSettings.Ambient * (1f - 0.35f * Ear.Inside);
                 }
                 if (passing == null) { if (!alive) continue; passing = CarAudio.Bank.Clip("Carro passando", NatureSounds.Passing()); }
-                p.Loop.Set(passing, volume, (0.52f + speed / 34f) * p.Tune * bend, dt, alive ? 6f : 14f);
+                p.Loop.Set(passing, volume, (0.52f + speed / 34f) * p.Tune * (alive && traffic.HeavyAt(p.Index) ? 0.68f : 1f) * bend, dt, alive ? 6f : 14f);
             }
         }
 
