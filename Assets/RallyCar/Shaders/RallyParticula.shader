@@ -27,32 +27,33 @@ Shader "RallyCar/Particula"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
             #endif
             struct Entrada { float4 positionOS : POSITION; float2 uv : TEXCOORD0; half4 cor : COLOR; };
-            struct Saida { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; float3 positionWS : TEXCOORD1; half4 cor : COLOR; };
+            struct Saida { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; half4 cor : COLOR; };
+            // A luz é calculada nos cantos: cada partícula é pequena e há centenas delas umas sobre as outras.
             Saida vert(Entrada v)
             {
                 Saida o;
-                o.positionWS = TransformObjectToWorld(v.positionOS.xyz);
-                o.positionCS = TransformWorldToHClip(o.positionWS);
+                float3 p = TransformObjectToWorld(v.positionOS.xyz);
+                o.positionCS = TransformWorldToHClip(p);
                 o.uv = v.uv;
-                o.cor = v.cor;
+                half3 sol = _MainLightColor.rgb * (0.35 + 0.65 * SAMPLE_TEXTURE2D_LOD(_SombraMapa, sampler_LinearClamp, (p.xz - _SombraArea.xy) * _SombraArea.zw, 0).r);
+                // Contra o sol a nuvem de neve, a chuva e a poeira acendem.
+                half contra = pow(saturate(dot(normalize(p - _WorldSpaceCameraPos), _MainLightPosition.xyz)), 4.0);
+                half3 luz = SampleSH(half3(0, 1, 0)) * 0.95 + sol * (0.30 + contra * 0.9);
+                // À noite, postes e letreiros iluminam o que cai perto deles.
+                if (_Noite.x > 0.0) luz += LuzPronta(p.xz) * (0.8 * _Noite.x * saturate((_Noite.y + 11.0 - p.y) * 0.12));
+                o.cor = half4(AplicarNevoa(v.cor.rgb * luz, p), v.cor.a);
                 return o;
             }
             half4 frag(Saida i) : SV_Target
             {
                 half a = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uv).a * i.cor.a;
-                Light sol = GetMainLight();
-                sol.color *= 0.35 + 0.65 * SombraPronta(i.positionWS.xz);
-                half3 V = normalize(_WorldSpaceCameraPos - i.positionWS);
-                // Contra o sol a nuvem de neve acende.
-                half contra = pow(saturate(dot(-V, sol.direction)), 4.0);
-                half3 cor = i.cor.rgb * (SampleSH(half3(0, 1, 0)) * 0.95 + sol.color * (0.30 + contra * 0.9));
                 float perto = LinearEyeDepth(i.positionCS.z, _ZBufferParams);
                 a *= saturate((perto - 0.35) * 1.6);
             #if defined(RALLY_PROFUNDIDADE)
                 float fundo = LinearEyeDepth(SampleSceneDepth(GetNormalizedScreenSpaceUV(i.positionCS)), _ZBufferParams);
                 a *= saturate((fundo - perto) / _Suave);
             #endif
-                return half4(AplicarNevoa(cor, i.positionWS), a);
+                return half4(i.cor.rgb, a);
             }
             ENDHLSL
         }

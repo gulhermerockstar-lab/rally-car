@@ -7,7 +7,8 @@
 // Neblina própria: mais quente na direção do sol. Definida por Atmosphere.cs, sem gerar variantes extras.
 half4 _NevoaCor;       // rgb = cor longe do sol, a = densidade
 half4 _NevoaSolCor;    // rgb = cor na direção do sol
-float4 _NevoaSolDir;   // xyz = direção para o sol
+float4 _NevoaSolDir;   // xyz = direção para o sol, w = 1 / comprimento dela no chão (0 = não informado)
+half4 _NevoaJeito;     // x = quanto a neblina rareia com a altura, y = quanto ela cobre o céu junto do horizonte
 
 half4 _CeuTinta;       // rgb = cor que multiplica o céu, a = estrelas (hora do dia, Atmosphere.cs)
 TEXTURE2D(_Quebrados);   // um ponto por peça do cenário que pode quebrar: branco = quebrada
@@ -22,13 +23,26 @@ half _Chuva;           // chão molhado pela chuva, de 0 a 1 (Weather.cs)
 half _Pocas;           // água acumulada no chão, de 0 a 1: enche e seca devagar (Weather.cs)
 float4 _Noite;         // x = 0 de dia e 1 à noite, y = altura do chão da cidade
 
+/// Cor do ar na direção v: a mesma do céu junto do horizonte daquele lado, medida nas fotos. Conta só o rumo do sol, não a altura dele.
+half3 CorNevoa(float3 v, float d)
+{
+    half s = saturate(dot(v.xz, _NevoaSolDir.xz) * max(_NevoaSolDir.w, 1.0) / max(d, 0.001));
+    return lerp(_NevoaCor.rgb, _NevoaSolCor.rgb, s * s);
+}
+
 half3 AplicarNevoa(half3 cor, float3 positionWS)
 {
     float3 v = positionWS - _WorldSpaceCameraPos;
     float d = length(v);
-    half f = 1.0 - exp2(-pow(abs(d * _NevoaCor.a), 1.5));
-    half s = saturate(dot(v / max(d, 0.001), _NevoaSolDir.xyz));
-    return lerp(cor, lerp(_NevoaCor.rgb, _NevoaSolCor.rgb, s * s * s), f);
+    // Mais rala no alto e mais grossa nos vales: a densidade no meio do caminho vale pelo caminho todo.
+    float x = d * _NevoaCor.a * exp2(-clamp(v.y * _NevoaJeito.x, -1.0, 5.0));
+    x *= sqrt(x);
+#if defined(RALLY_LEVE)
+    half f = 1.0 - exp2(-x);
+#else
+    half3 f = 1.0 - exp2(-x * half3(0.86, 1.0, 1.18)); // o azul se espalha primeiro: longe fica azulado antes de sumir
+#endif
+    return lerp(cor, CorNevoa(v, d), f);
 }
 
 // Cores de vértice são gravadas em sRGB.

@@ -43,6 +43,7 @@ namespace RallyCar
             if (a.Night == b.Night) return l;
             bool first = t < 0.5f;
             SkyModel.Look lit = first ? a : b;
+            l.Low = lit.Low;
             float there = first ? 1f - t * 2f : t * 2f - 1f;
             Vector3 flat = new Vector3(lit.Direction.x, 0f, lit.Direction.z).normalized;
             // O sol desce até quase o horizonte; a lua só acende onde já está.

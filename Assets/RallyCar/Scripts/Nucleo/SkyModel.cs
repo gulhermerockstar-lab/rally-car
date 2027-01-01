@@ -15,6 +15,8 @@ namespace RallyCar
             public Vector3 Direction;
             public Color Sun, Up, Side, Fog, Near, Sky;
             public float Night, Stars;
+            /// <summary>Altura do sol na foto dividida pela altura de onde vem a luz: perto do horizonte a luz vem de mais alto, para a pista não escurecer.</summary>
+            public float Low;
         }
 
         /// <summary>Fotos em StreamingAssets/Ceus: as quatro horas do dia, nublado e fechado de chuva.</summary>
@@ -30,12 +32,12 @@ namespace RallyCar
 
         static readonly Look[] Looks =
         {
-            new Look { Direction = High(15f), Sun = C(2.75f, 2.12f, 1.38f), Up = C(0.31f, 0.45f, 0.57f), Side = C(0.45f, 0.53f, 0.55f), Fog = C(0.36f, 0.41f, 0.43f), Near = C(1.20f, 0.95f, 0.55f), Sky = Color.white },
-            new Look { Direction = High(48f), Sun = C(3.05f, 2.88f, 2.55f), Up = C(0.50f, 0.60f, 0.82f), Side = C(0.49f, 0.54f, 0.65f), Fog = C(0.42f, 0.48f, 0.60f), Near = C(0.72f, 0.80f, 0.94f), Sky = Color.white },
-            new Look { Direction = High(10f), Sun = C(2.95f, 1.72f, 0.82f), Up = C(0.24f, 0.34f, 0.56f), Side = C(0.45f, 0.46f, 0.55f), Fog = C(0.52f, 0.43f, 0.42f), Near = C(1.35f, 0.88f, 0.42f), Sky = Color.white },
-            new Look { Direction = High(38f), Sun = C(0.42f, 0.55f, 0.86f), Up = C(0.125f, 0.160f, 0.265f), Side = C(0.115f, 0.142f, 0.220f), Fog = C(0.050f, 0.060f, 0.088f), Near = C(0.065f, 0.085f, 0.130f), Sky = C(0.85f, 0.85f, 0.95f), Night = 1f, Stars = 1f },
-            new Look { Direction = High(50f), Sun = C(0.52f, 0.52f, 0.53f), Up = C(0.60f, 0.62f, 0.68f), Side = C(0.46f, 0.47f, 0.51f), Fog = C(0.36f, 0.365f, 0.39f), Near = C(0.38f, 0.38f, 0.40f), Sky = Color.white },
-            new Look { Direction = High(50f), Sun = C(0.50f, 0.51f, 0.54f), Up = C(0.86f, 0.89f, 0.95f), Side = C(0.68f, 0.70f, 0.75f), Fog = C(0.30f, 0.312f, 0.33f), Near = C(0.33f, 0.33f, 0.34f), Sky = C(1.65f, 1.65f, 1.65f) }
+            new Look { Low = 0.52f, Direction = High(15f), Sun = C(2.75f, 2.12f, 1.38f), Up = C(0.31f, 0.45f, 0.57f), Side = C(0.45f, 0.53f, 0.55f), Fog = C(0.37f, 0.41f, 0.41f), Near = C(1.42f, 1.08f, 0.54f), Sky = Color.white },
+            new Look { Low = 1.05f, Direction = High(48f), Sun = C(2.78f, 2.62f, 2.34f), Up = C(0.48f, 0.60f, 0.88f), Side = C(0.49f, 0.54f, 0.65f), Fog = C(0.41f, 0.455f, 0.585f), Near = C(0.88f, 1.00f, 1.25f), Sky = Color.white },
+            new Look { Low = 0.63f, Direction = High(10f), Sun = C(2.95f, 1.72f, 0.82f), Up = C(0.24f, 0.34f, 0.56f), Side = C(0.45f, 0.46f, 0.55f), Fog = C(0.56f, 0.43f, 0.39f), Near = C(1.75f, 1.02f, 0.47f), Sky = Color.white },
+            new Look { Low = 1f, Direction = High(38f), Sun = C(0.42f, 0.55f, 0.86f), Up = C(0.125f, 0.160f, 0.265f), Side = C(0.115f, 0.142f, 0.220f), Fog = C(0.050f, 0.060f, 0.090f), Near = C(0.060f, 0.100f, 0.170f), Sky = C(0.85f, 0.85f, 0.95f), Night = 1f, Stars = 1f },
+            new Look { Low = 1f, Direction = High(50f), Sun = C(0.52f, 0.52f, 0.53f), Up = C(0.60f, 0.62f, 0.68f), Side = C(0.46f, 0.47f, 0.51f), Fog = C(0.30f, 0.303f, 0.322f), Near = C(0.335f, 0.335f, 0.345f), Sky = Color.white },
+            new Look { Low = 1f, Direction = High(50f), Sun = C(0.48f, 0.48f, 0.49f), Up = C(0.62f, 0.64f, 0.69f), Side = C(0.45f, 0.46f, 0.48f), Fog = C(0.235f, 0.240f, 0.245f), Near = C(0.345f, 0.315f, 0.275f), Sky = C(1.65f, 1.65f, 1.65f) }
         };
         /// <summary>Com o céu fechado, a hora do dia aparece como tinta sobre a foto.</summary>
         static readonly Color[] Under = { C(0.80f, 0.80f, 0.84f), C(1f, 1f, 1f), C(0.66f, 0.55f, 0.50f), C(0.10f, 0.125f, 0.19f) };
@@ -57,7 +59,7 @@ namespace RallyCar
             return new Look
             {
                 Direction = Vector3.Slerp(a.Direction, b.Direction, t).normalized, Sun = Color.Lerp(a.Sun, b.Sun, t), Up = Color.Lerp(a.Up, b.Up, t), Side = Color.Lerp(a.Side, b.Side, t),
-                Fog = Color.Lerp(a.Fog, b.Fog, t), Near = Color.Lerp(a.Near, b.Near, t), Sky = Color.Lerp(a.Sky, b.Sky, t), Night = Mathf.Lerp(a.Night, b.Night, t), Stars = Mathf.Lerp(a.Stars, b.Stars, t)
+                Fog = Color.Lerp(a.Fog, b.Fog, t), Near = Color.Lerp(a.Near, b.Near, t), Sky = Color.Lerp(a.Sky, b.Sky, t), Night = Mathf.Lerp(a.Night, b.Night, t), Stars = Mathf.Lerp(a.Stars, b.Stars, t), Low = Mathf.Lerp(a.Low, b.Low, t)
             };
         }
 

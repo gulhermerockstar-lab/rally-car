@@ -18,7 +18,7 @@ namespace RallyCar
 
         static readonly int NevoaCor = Shader.PropertyToID("_NevoaCor"), NevoaSolCor = Shader.PropertyToID("_NevoaSolCor"), NevoaSolDir = Shader.PropertyToID("_NevoaSolDir"),
                             ChaoBrilho = Shader.PropertyToID("_ChaoBrilho"), Noite = Shader.PropertyToID("_Noite"), CeuTinta = Shader.PropertyToID("_CeuTinta"),
-                            CeuMapa = Shader.PropertyToID("_CeuMapa"), CeuMapa2 = Shader.PropertyToID("_CeuMapa2"), CeuMistura = Shader.PropertyToID("_CeuMistura"), CeuPronto = Shader.PropertyToID("_CeuPronto"), CeuSol = Shader.PropertyToID("_CeuSol");
+                            CeuMapa = Shader.PropertyToID("_CeuMapa"), CeuMapa2 = Shader.PropertyToID("_CeuMapa2"), CeuMistura = Shader.PropertyToID("_CeuMistura"), CeuPronto = Shader.PropertyToID("_CeuPronto"), CeuSol = Shader.PropertyToID("_CeuSol"), NevoaJeito = Shader.PropertyToID("_NevoaJeito"), CeuDisco = Shader.PropertyToID("_CeuDisco");
 
         /// <summary>Quanto é noite agora, de 0 a 1.</summary>
         public float Night { get; private set; }
@@ -224,7 +224,15 @@ namespace RallyCar
             Color fog = l.Fog * dust + new Color(0.30f, 0.33f, 0.42f) * (bolt * 0.5f), near = l.Near * dust;
             Shader.SetGlobalVector(NevoaCor, new Vector4(fog.r, fog.g, fog.b, dense * thick));
             Shader.SetGlobalVector(NevoaSolCor, new Vector4(near.r, near.g, near.b, 1f));
-            Shader.SetGlobalVector(NevoaSolDir, l.Direction);
+            // A cor da neblina depende do rumo do sol no chão; w desfaz o encurtamento de quando ele está alto.
+            Shader.SetGlobalVector(NevoaSolDir, new Vector4(l.Direction.x, l.Direction.y, l.Direction.z, 1f / Mathf.Max(0.15f, Mathf.Sqrt(l.Direction.x * l.Direction.x + l.Direction.z * l.Direction.z))));
+            // O disco fica onde o sol está na foto; sem isto apareciam dois sóis, um em cima do outro.
+            float tall = Mathf.Asin(Mathf.Clamp(l.Direction.y, -1f, 1f)) * l.Low;
+            Vector3 flat = new Vector3(l.Direction.x, 0f, l.Direction.z).normalized;
+            Shader.SetGlobalVector(CeuDisco, flat * Mathf.Cos(tall) + Vector3.up * Mathf.Sin(tall));
+            // Com tempo fechado a neblina fica rente ao chão e apaga também o pé do céu, na mesma cor.
+            float heavy = Mathf.Clamp01((thick - 1f) / 4.5f);
+            Shader.SetGlobalVector(NevoaJeito, new Vector4(Mathf.Lerp(0.0035f, 0.0120f, heavy), Mathf.Clamp01(heavy * 3f) * 0.9f, 0f, 0f));
             Shader.SetGlobalVector(CeuTinta, new Vector4(l.Sky.r + bolt * 1.6f, l.Sky.g + bolt * 1.7f, l.Sky.b + bolt * 2.1f, l.Stars));
             Shader.SetGlobalFloat(ChaoBrilho, white);
             Shader.SetGlobalVector(Noite, new Vector4(Noise.SmoothStep(0.15f, 0.85f, l.Night), level, 0f, 0f));
@@ -250,7 +258,8 @@ namespace RallyCar
             }
             if (Sun != null)
             {
-                Sun.transform.rotation = Quaternion.LookRotation(-l.Direction);
+                // O sol anda em passos de um terço de grau: girando a cada quadro, a beira das sombras ficava fervendo.
+                if ((lit - l.Direction).sqrMagnitude > 3.3e-5f || sky.Fading) { lit = l.Direction; Sun.transform.rotation = Quaternion.LookRotation(-lit); }
                 // Cor até 1 e o resto na intensidade.
                 float power = Mathf.Max(0.001f, Mathf.Max(l.Sun.r, Mathf.Max(l.Sun.g, l.Sun.b)));
                 Color light = l.Sun * (1f / power);
@@ -273,5 +282,6 @@ namespace RallyCar
         }
 
         float thick = 1f, pushed;
+        Vector3 lit;
     }
 }
