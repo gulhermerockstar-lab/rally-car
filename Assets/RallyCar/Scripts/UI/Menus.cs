@@ -751,10 +751,10 @@ namespace RallyCar
 
             RectTransform side = UiKit.Rect("Lado", m, Left, 1110f, 0f, 560f, 1010f);
             ui.Label(UiKit.Rect("Titulo", side, TopLeft, 0f, 0f, 560f, 110f), "MAPA", 110, UiKit.Paper, TextAnchor.MiddleLeft, true);
-            pinText = ui.Label(UiKit.Rect("Dica", side, TopLeft, 0f, -130f, 560f, 150f), "", 42, UiKit.Soft, TextAnchor.UpperLeft, false);
+            pinText = ui.Label(UiKit.Rect("Dica", side, TopLeft, 0f, -130f, 560f, 210f), "", 42, UiKit.Soft, TextAnchor.UpperLeft, false);
             pinText.horizontalOverflow = HorizontalWrapMode.Wrap;
-            goLabel = Press(side, TopLeft, 0f, -300f, 560f, 130f, "IR PARA LÁ", 60, UiKit.Red, delegate { if (picked) race.Teleport(chosen.x, chosen.y); });
-            Press(side, TopLeft, 0f, -446f, 560f, 104f, "FECHAR", 46, Quiet, CloseWorld);
+            goLabel = Press(side, TopLeft, 0f, -370f, 560f, 130f, "IR PARA LÁ", 60, UiKit.Red, delegate { if (picked) race.Teleport(chosen.x, chosen.y); });
+            Press(side, TopLeft, 0f, -516f, 560f, 104f, "FECHAR", 46, Quiet, CloseWorld);
         }
 
         void OpenWorld()

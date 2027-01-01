@@ -121,7 +121,7 @@ namespace RallyCar
 
         ParticleSystem Drops()
         {
-            ParticleSystem p = Make("Gotas", new Vector3(0f, 7f, 9f), 1700, 0.85f, 0.013f, new Color(0.78f, 0.82f, 0.90f, 0.34f));
+            ParticleSystem p = Make("Gotas", new Vector3(0f, 7f, 9f), 1700, 0.85f, 0.021f, new Color(0.84f, 0.88f, 0.95f, 0.55f));
             ParticleSystem.ShapeModule shape = p.shape;
             shape.shapeType = ParticleSystemShapeType.Box;
             shape.scale = new Vector3(26f, 5f, 26f);
@@ -143,7 +143,7 @@ namespace RallyCar
         /// <summary>Respingos baixos perto da câmera: dão a impressão da gota batendo no chão.</summary>
         ParticleSystem Splashes()
         {
-            ParticleSystem p = Make("Respingos", new Vector3(0f, -1.9f, 9f), 220, 0.22f, 0.10f, new Color(0.85f, 0.88f, 0.94f, 0.20f));
+            ParticleSystem p = Make("Respingos", new Vector3(0f, -1.9f, 9f), 220, 0.22f, 0.10f, new Color(0.88f, 0.91f, 0.96f, 0.32f));
             ParticleSystem.ShapeModule shape = p.shape;
             shape.shapeType = ParticleSystemShapeType.Box;
             shape.scale = new Vector3(18f, 0.25f, 20f);

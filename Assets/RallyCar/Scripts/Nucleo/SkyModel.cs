@@ -33,9 +33,9 @@ namespace RallyCar
             new Look { Direction = High(15f), Sun = C(2.75f, 2.12f, 1.38f), Up = C(0.31f, 0.45f, 0.57f), Side = C(0.45f, 0.53f, 0.55f), Fog = C(0.36f, 0.41f, 0.43f), Near = C(1.20f, 0.95f, 0.55f), Sky = Color.white },
             new Look { Direction = High(48f), Sun = C(3.05f, 2.88f, 2.55f), Up = C(0.47f, 0.60f, 0.92f), Side = C(0.44f, 0.55f, 0.80f), Fog = C(0.42f, 0.48f, 0.60f), Near = C(0.72f, 0.80f, 0.94f), Sky = Color.white },
             new Look { Direction = High(10f), Sun = C(2.95f, 1.72f, 0.82f), Up = C(0.24f, 0.34f, 0.56f), Side = C(0.45f, 0.46f, 0.55f), Fog = C(0.52f, 0.43f, 0.42f), Near = C(1.35f, 0.88f, 0.42f), Sky = Color.white },
-            new Look { Direction = High(38f), Sun = C(0.24f, 0.33f, 0.56f), Up = C(0.075f, 0.100f, 0.175f), Side = C(0.070f, 0.088f, 0.145f), Fog = C(0.050f, 0.060f, 0.088f), Near = C(0.065f, 0.085f, 0.130f), Sky = C(0.85f, 0.85f, 0.95f), Night = 1f, Stars = 1f },
+            new Look { Direction = High(38f), Sun = C(0.42f, 0.55f, 0.86f), Up = C(0.125f, 0.160f, 0.265f), Side = C(0.115f, 0.142f, 0.220f), Fog = C(0.050f, 0.060f, 0.088f), Near = C(0.065f, 0.085f, 0.130f), Sky = C(0.85f, 0.85f, 0.95f), Night = 1f, Stars = 1f },
             new Look { Direction = High(50f), Sun = C(0.52f, 0.52f, 0.53f), Up = C(0.60f, 0.62f, 0.68f), Side = C(0.46f, 0.47f, 0.51f), Fog = C(0.36f, 0.365f, 0.39f), Near = C(0.38f, 0.38f, 0.40f), Sky = Color.white },
-            new Look { Direction = High(50f), Sun = C(0.20f, 0.21f, 0.23f), Up = C(0.36f, 0.375f, 0.40f), Side = C(0.27f, 0.28f, 0.30f), Fog = C(0.17f, 0.178f, 0.19f), Near = C(0.19f, 0.19f, 0.195f), Sky = Color.white }
+            new Look { Direction = High(50f), Sun = C(0.30f, 0.31f, 0.34f), Up = C(0.50f, 0.52f, 0.56f), Side = C(0.38f, 0.395f, 0.425f), Fog = C(0.17f, 0.178f, 0.19f), Near = C(0.19f, 0.19f, 0.195f), Sky = Color.white }
         };
         /// <summary>Com o céu fechado, a hora do dia aparece como tinta sobre a foto.</summary>
         static readonly Color[] Under = { C(0.80f, 0.80f, 0.84f), C(1f, 1f, 1f), C(0.66f, 0.55f, 0.50f), C(0.10f, 0.125f, 0.19f) };
@@ -48,7 +48,7 @@ namespace RallyCar
             if (sky < 4) return l;
             Color t = Under[Mathf.Clamp(hour, 1, 4) - 1];
             l.Sun *= t; l.Fog *= t; l.Near *= t; l.Sky *= t; l.Up *= t; l.Side *= t;
-            if (hour == 4) { l.Night = 1f; l.Up += C(0.030f, 0.036f, 0.050f); l.Side += C(0.026f, 0.030f, 0.042f); }
+            if (hour == 4) { l.Night = 1f; l.Up += C(0.080f, 0.095f, 0.135f); l.Side += C(0.070f, 0.082f, 0.115f); l.Sun += C(0.08f, 0.10f, 0.16f); }
             return l;
         }
 

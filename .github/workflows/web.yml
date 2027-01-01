@@ -108,7 +108,7 @@ jobs:
           du -sh site
 
       - name: Pôr a página desta versão
-        run: rsync -rc --delete --exclude=/index.html --exclude=/Build "$PAGINA/" site/
+        run: rsync -rc --delete --exclude=/index.html --exclude=/Build --exclude=/StreamingAssets "$PAGINA/" site/
 
       # Arquivo para baixar e enviar ao itch.io, e para as próximas execuções reaproveitarem.
       - uses: actions/upload-artifact@v6
