@@ -113,7 +113,15 @@ def body(far):
     global FAR,lim;FAR=far;lim=.8 if far else .93
     o=Out();k=(lambda a,b:b if far else a)
     def red(p,t,pal,F=None):
-        F=p['F'] if F is None else F;W,J,R=reduce(p['Q'],p['M'],F,t);o.add(W,J,R,pal)
+        F=p['F'] if F is None else F;W,J,R=reduce(p['Q'],p['M'],F,t)
+        if pal==PAINT and not far:
+            # As dobras finas dos vaos (portas, capo, tampa) refletem como a chapa vizinha: com a direcao delas, piscariam com o sol.
+            e=np.stack([np.linalg.norm(W[J[:,(k+1)%3]]-W[J[:,k]],axis=1) for k in range(3)]).max(0)
+            c=np.cross(W[J[:,1]]-W[J[:,0]],W[J[:,2]]-W[J[:,0]]);h=np.linalg.norm(c,axis=1)/np.maximum(e,1e-9);thin=(h<.0045)&(e>.012)
+            m=np.zeros_like(W)
+            for k in range(3):np.add.at(m,J[:,k],c*~thin[:,None]+c*.01)
+            m/=np.maximum(np.linalg.norm(m,axis=1,keepdims=True),1e-12);R[thin]=m[J[thin]]
+        o.add(W,J,R,pal)
     red(byn[6],k(18500,2900),PAINT)
     red(byn[7],k(3000,420),PLASTIC);red(byn[70],k(1900,160),PLASTIC);red(byn[78],k(320,40),PLASTIC)
     red(byn[8],k(900,220),GLASS)

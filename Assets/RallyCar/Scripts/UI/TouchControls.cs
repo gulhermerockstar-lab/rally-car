@@ -200,7 +200,7 @@ namespace RallyCar
             TouchPad.Looking = false;
             if (dragged) { tapped = -9f; return; }
             // Dois toques rápidos: a câmera volta para trás do carro.
-            if (Time.unscaledTime - tapped < 0.4f) { TouchPad.Center = true; tapped = -9f; } else tapped = Time.unscaledTime;
+            if (Time.unscaledTime - tapped < 0.6f) { TouchPad.Center = true; tapped = -9f; } else tapped = Time.unscaledTime;
         }
 
         public void OnDrag(PointerEventData e)
