@@ -24,6 +24,9 @@ namespace RallyCar
 
         protected abstract void Draw();
 
+        /// <summary>Leva o centro do desenho para outro ponto, para discos e arcos fora do meio.</summary>
+        protected void From(float x, float y) { middle = rectTransform.rect.center + new Vector2(x, y); }
+
         protected static Vector2 Around(float degrees, float radius)
         {
             float a = degrees * Mathf.Deg2Rad;
