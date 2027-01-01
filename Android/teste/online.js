@@ -53,12 +53,13 @@ async function erase(p, pass, who) {
     await Promise.all([went(app), went(web)]);
     console.log("os dois largaram");
     // O aplicativo precisa estar recebendo as posições de quem joga no navegador, e o contrário.
-    const count = (p) => p.evaluate(() => new Promise((r) => { let n = 0; const i = window.rallyInstance, old = i.SendMessage; i.SendMessage = function (a, m) { if (m === "OnlineState") n++; return old.apply(i, arguments); }; setTimeout(() => { i.SendMessage = old; r(n); }, 12000); }));
+    // O celular virtual faz cerca de 1 quadro por segundo: conta até os dois receberem, por no máximo 3 minutos.
+    const count = (p) => p.evaluate(() => new Promise((r) => { let n = 0; const t = Date.now(), i = window.rallyInstance, old = i.SendMessage; i.SendMessage = function (a, m) { if (m === "OnlineState") n++; return old.apply(i, arguments); }; const c = setInterval(() => { if (n < 5 && Date.now() - t < 180000) return; clearInterval(c); i.SendMessage = old; r(n); }, 500); }));
     shot("corrida1");
     const [a, w] = await Promise.all([count(app), count(web)]);
     shot("corrida2");
     const how = await app.evaluate(() => JSON.stringify(window.rallyOnline.situacao().corrida));
-    console.log(`em 12 s: aplicativo recebeu ${a} posições, navegador recebeu ${w}; ${how}`);
+    console.log(`aplicativo recebeu ${a} posições, navegador recebeu ${w}; ${how}`);
     await web.screenshot({ path: "fotos/navegador.png" });
     if (!a || !w) process.exitCode = 1;
   } catch (e) { console.log("FALHOU:", e.message.slice(0, 600)); shot("falha"); await web.screenshot({ path: "fotos/navegador-falha.png" }).catch(() => {}); process.exitCode = 1; }

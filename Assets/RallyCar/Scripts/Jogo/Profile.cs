@@ -225,16 +225,28 @@ namespace RallyCar
         public static string LapSuffix(MapInfo map, int laps) { return laps == 0 || laps == map.Laps ? "" : ".v" + laps; }
         public static int LapsOn(MapInfo map) { return Laps == 0 ? map.Laps : Laps; }
 
+        /// <summary>Lugar e tamanho dos controles da tela: vão para a conta junto com o progresso.</summary>
+        public const string ControlsKey = "rally.controles";
+        /// <summary>Os dados do aparelho foram trocados pelos da conta.</summary>
+        public static event System.Action Replaced;
+        public static string Controls { get { return PlayerPrefs.GetString(ControlsKey, ""); } }
+        public static void SaveControls(string text)
+        {
+            if (text == Controls || text.Length > 700 || text.IndexOf('\n') >= 0) return;
+            PlayerPrefs.SetString(ControlsKey, text);
+            Commit();
+        }
+
         static List<string> Texts()
         {
-            List<string> keys = new List<string> { CarsKey, MapsKey, CarKey, MapKey };
+            List<string> keys = new List<string> { CarsKey, MapsKey, CarKey, MapKey, ControlsKey };
             foreach (CarSpec c in CarSpec.All) { keys.Add(LookKey + c.Key); keys.Add(PartsKey + c.Key); }
             foreach (string old in Retired.Keys) keys.Add(PartsKey + old); // para devolver o que foi pago
             return keys;
         }
 
-        /// <summary>O banco recusa um progresso maior que 4000 letras.</summary>
-        public const int MostText = 3950;
+        /// <summary>O banco recusa um progresso maior que 8000 letras.</summary>
+        public const int MostText = 7900;
         const string RecordKey = "rally.melhor", PackedKey = "rally.recordes";
 
         /// <summary>
@@ -289,7 +301,10 @@ namespace RallyCar
         {
             List<string> texts = Texts(), numbers = Numbers();
             PlayerPrefs.DeleteKey(CoinsKey);
-            foreach (string k in texts) PlayerPrefs.DeleteKey(k);
+            // Conta gravada antes de os controles irem para o banco: fica com os deste aparelho, que sobem em seguida.
+            bool keep = !data.Contains("\n" + ControlsKey + "=");
+            if (keep && Controls.Length > 0) PlayerPrefs.SetInt(PendingKey, 1);
+            foreach (string k in texts) if (!(keep && k == ControlsKey)) PlayerPrefs.DeleteKey(k);
             foreach (string k in numbers) PlayerPrefs.DeleteKey(k);
             foreach (string line in data.Split('\n'))
             {
@@ -308,6 +323,7 @@ namespace RallyCar
             }
             PlayerPrefs.Save();
             Load();
+            if (Replaced != null) Replaced();
         }
 
         public static bool HasAccount { get { return PlayerPrefs.GetString(AccountKey, "").Length > 0; } }

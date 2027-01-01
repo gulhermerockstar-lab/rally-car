@@ -350,6 +350,19 @@ public static class Testes
         Certo(Profile.Coins == start && Profile.OwnsCar(cheap) && Profile.Parts(cheap).Fitted[CarParts.Exhaust] == 1, "o progresso não voltou ao abrir de novo");
         Profile.Earn(2000000000);
         Certo(Profile.Coins == 99999999, "moedas sem limite");
+
+        // Os controles da tela seguem a conta: salvar, entrar em outro aparelho, e conta antiga que ainda não os tinha.
+        const string mine = "0.8|Volante:10.5:-20:1.2|Freio:-30:40:0.9", other = "1|Volante:0:0:1";
+        Profile.SaveControls(mine);
+        string data = Profile.Export();
+        PlayerPrefs.DeleteAll(); Profile.Load(); Profile.SaveControls(other);
+        int told = 0; Action heard = () => told++;
+        Profile.Replaced += heard;
+        Certo(!Profile.EnterAccount("teste", 2, data) && Profile.Controls == mine && told == 1, "os controles não vieram da conta");
+        Profile.LeaveAccount();
+        Certo(Profile.Controls == other, "os controles do visitante não voltaram");
+        Certo(Profile.EnterAccount("antiga", 5, "rally.moedas=700") && Profile.Controls == other && Profile.Export().Contains(other), "conta antiga não recebeu os controles");
+        Profile.Replaced -= heard;
     }
 
     /// <summary>Quem tem tudo: todos os carros, mapas, peças e visuais, e todos os recordes.</summary>
@@ -377,6 +390,7 @@ public static class Testes
             PlayerPrefs.SetFloat("rally.melhorVolta" + end, 123.456f);
             foreach (int laps in Profile.LapChoices) PlayerPrefs.SetFloat("rally.melhorCorrida" + end + Profile.LapSuffix(m, laps), 1234.567f);
         }
+        PlayerPrefs.SetString(Profile.ControlsKey, new string('9', 700));
         Profile.Load();
     }
 
@@ -384,8 +398,8 @@ public static class Testes
     {
         TemTudo();
         string text = Profile.Export();
-        // O banco (Servidor/banco.sql, rally_salvar) recusa mais de 4000 letras.
-        Certo(text.Length <= 4000, "a conta de quem tem tudo tem " + text.Length + " letras e o banco recusa");
+        // O banco (Servidor/banco.sql, rally_salvar) recusa mais de 8000 letras.
+        Certo(text.Length <= 8000, "a conta de quem tem tudo tem " + text.Length + " letras e o banco recusa");
         Certo(System.Text.RegularExpressions.Regex.IsMatch(text, "^rally\\.moedas=[0-9]{1,8}(\n|$)"), "começo que o banco recusa");
         // Entra em outro aparelho e confere que nada se perdeu.
         PlayerPrefs.DeleteAll();

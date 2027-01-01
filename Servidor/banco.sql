@@ -272,7 +272,7 @@ language plpgsql security definer set search_path = '' as $$
 declare c interno.contas := interno.quem(p_token); r integer;
 begin
   if c.id is null then return interno.erro('sessao'); end if;
-  if p_dados is null or length(p_dados) > 4000 or p_dados !~ '^rally\.moedas=[0-9]{1,8}(\n|$)' then return interno.erro('Progresso inválido.'); end if;
+  if p_dados is null or length(p_dados) > 8000 or p_dados !~ '^rally\.moedas=[0-9]{1,8}(\n|$)' then return interno.erro('Progresso inválido.'); end if;
   update interno.contas set dados = p_dados, revisao = revisao + 1 where id = c.id returning revisao into r;
   return jsonb_build_object('revisao', r);
 end $$;

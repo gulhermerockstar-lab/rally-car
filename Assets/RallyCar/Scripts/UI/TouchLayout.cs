@@ -8,11 +8,10 @@ namespace RallyCar
 {
     /// <summary>
     /// Posição, tamanho e transparência dos controles da tela, com editor: arrastar move, - e + mudam o tamanho.
-    /// Fica salvo no aparelho em "rally.controles".
+    /// Fica salvo no aparelho e na conta (Profile.Controls).
     /// </summary>
     public class TouchLayout : MonoBehaviour
     {
-        const string Key = "rally.controles";
         const float MinSize = 0.6f, MaxSize = 1.6f, MinAlpha = 0.25f;
 
         class Item
@@ -31,6 +30,10 @@ namespace RallyCar
         public string ChosenName { get { return chosen == null ? "" : chosen.Name; } }
         public float ChosenSize { get { return chosen == null ? 1f : chosen.Rect.localScale.x; } }
         public event System.Action Changed;
+
+        void Awake() { Profile.Replaced += Reload; }
+        void OnDestroy() { Profile.Replaced -= Reload; }
+        void Reload() { if (!Editing) Load(); }
 
         /// <summary>Registra um controle; o ponto de apoio vai para o centro, para girar e crescer no lugar.</summary>
         public void Add(string label, RectTransform r)
@@ -114,15 +117,14 @@ namespace RallyCar
             System.Text.StringBuilder s = new System.Text.StringBuilder(Alpha.ToString("0.###", c));
             foreach (Item i in items)
                 s.Append('|').Append(i.Name).Append(':').Append(i.Rect.anchoredPosition.x.ToString("0.#", c)).Append(':').Append(i.Rect.anchoredPosition.y.ToString("0.#", c)).Append(':').Append(i.Rect.localScale.x.ToString("0.###", c));
-            PlayerPrefs.SetString(Key, s.ToString());
-            PlayerPrefs.Save();
+            Profile.SaveControls(s.ToString());
         }
 
         /// <summary>Aplica o que foi salvo; o que não der para ler fica no padrão.</summary>
         public void Load()
         {
             Restore();
-            string[] parts = PlayerPrefs.GetString(Key, "").Split('|');
+            string[] parts = Profile.Controls.Split('|');
             float v;
             if (Read(parts[0], out v)) Alpha = Mathf.Clamp(v, MinAlpha, 1f);
             for (int k = 1; k < parts.Length; k++)
