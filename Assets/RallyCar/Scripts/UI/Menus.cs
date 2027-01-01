@@ -777,16 +777,17 @@ namespace RallyCar
             land.texture = MiniMap.Land(race.World, 220, worldArea);
             foreach (Text t in places) Destroy(t.gameObject);
             places.Clear();
+            if (race.Map.CityBlocks > 0) Place("CIDADE", race.Map.CityMin + Vector2.one * (race.Map.CityBlocks * MapInfo.Street * 0.5f));
             if (race.Map.Zones != null)
                 foreach (Biomes.Zone z in race.Map.Zones) Place(RallyCar.Props.PlaceOf(MapInfo.Of(z.Key)), z.At);
-            if (race.Map.CityBlocks > 0) Place("CIDADE", race.Map.CityMin + Vector2.one * (race.Map.CityBlocks * MapInfo.Street * 0.5f));
         }
 
         void Place(string name, Vector2 at)
         {
             Vector2 p = OnMap(at.x, at.y);
-            if (p.x < 0.03f || p.y < 0.03f || p.x > 0.97f || p.y > 0.97f) return;
-            foreach (Text other in places) if (other.text == name && (other.rectTransform.anchorMin - p).magnitude < 0.25f) return;
+            if (p.x < -0.1f || p.y < 0.03f || p.x > 1.1f || p.y > 0.97f) return;
+            p.x = Mathf.Clamp(p.x, 0.13f, 0.87f); // o nome inteiro cabe no quadro
+            foreach (Text other in places) if ((other.rectTransform.anchorMin - p).magnitude < (other.text == name ? 0.25f : 0.07f)) return;
             RectTransform r = UiKit.Rect("Lugar", land.transform, Center, 0f, 0f, 360f, 46f);
             r.anchorMin = r.anchorMax = p;
             Text t = ui.Label(r, name, 32, UiKit.Paper, TextAnchor.MiddleCenter, true);
