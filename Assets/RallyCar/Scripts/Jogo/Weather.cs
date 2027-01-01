@@ -22,6 +22,8 @@ namespace RallyCar
 
         /// <summary>Água acumulada no chão, de 0 a 1: as poças crescem enquanto chove e demoram a secar.</summary>
         public static float Puddles { get; private set; }
+        /// <summary>Força da chuva para quem não tem o clima à mão: pássaros, folhas.</summary>
+        public static float Rain { get; private set; }
         /// <summary>Força da chuva agora, de 0 a 1.</summary>
         public float Falling { get { return falling; } }
 
@@ -49,7 +51,7 @@ namespace RallyCar
             rain.playOnAwake = false;
             thunder = gameObject.AddComponent<AudioSource>();
             thunder.playOnAwake = false;
-            Wet = 0f;
+            Wet = Rain = 0f;
         }
 
         public void Step(int way)
@@ -99,6 +101,7 @@ namespace RallyCar
             air.Kind = Now;
             float target = ending || slow && falling <= 0f && !air.Arrived ? 0f : Strength();
             falling = Mathf.MoveTowards(falling, target, dt * (slow ? 0.035f : 0.35f));
+            Rain = falling;
             // Molha em segundos e seca devagar.
             float wet = Mathf.Max(falling > 0.02f ? Mathf.Clamp01(0.35f + falling * 1.4f) : 0f, map.Wet);
             Wet = Mathf.MoveTowards(Wet, wet, dt * (wet > Wet ? slow ? 0.06f : 0.25f : 0.05f));

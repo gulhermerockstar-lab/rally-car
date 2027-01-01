@@ -118,6 +118,7 @@ namespace RallyCar
             int detail = low ? 1 : 2;
             level = tier;
             if (Traffic != null) Traffic.SetQuality(tier);
+            if (Life != null) Life.SetQuality(tier);
             treeNear = low ? 32f : high ? 60f : 45f;
             treeFar = low ? 75f : high ? 150f : 110f;
             treeShadow = low ? 0f : high ? 105f : 75f;
@@ -195,8 +196,23 @@ namespace RallyCar
             }
             foreach (WorldTiles.Tile t in Tiles.Tiles)
             {
-                MeshBuilder props = RallyCar.Props.Build(Tiles, t, weak);
+                MeshBuilder small = RallyCar.Props.Build(Tiles, t, weak, 2);
+                if (small != null)
+                {
+                    Piece s = Fixed("Mobília das ruas", small, City, false);
+                    s.Range = 260f;
+                    s.Renderer.shadowCastingMode = ShadowCastingMode.On;
+                }
+                MeshBuilder props = RallyCar.Props.Build(Tiles, t, weak, 1);
                 foreach (RallyCar.Props.Item item in t.Items) if (Breakable.For(item) == null) RallyCar.Props.Solids(item, solids);
+                // No nível baixo os prédios ficam lisos.
+                MeshBuilder trim = level == QualityTier.Low ? null : RallyCar.Props.Trim(Tiles, t);
+                if (trim != null)
+                {
+                    Piece d = Fixed("Detalhes dos prédios", trim, City, false);
+                    d.Range = 270f;
+                    d.Renderer.shadowCastingMode = ShadowCastingMode.On;
+                }
                 if (props == null) continue;
                 Piece p = Fixed("Enfeites", props, City, false);
                 p.Range = map.Explore ? 1100f : map.Neon ? 900f : map.Sea ? 620f : 430f;
@@ -216,6 +232,11 @@ namespace RallyCar
                     Traffic.Setup(this);
                     Traffic.SetQuality(level);
                 }
+                Life = new GameObject("Vida").AddComponent<CityLife>();
+                Life.transform.SetParent(root, false);
+                Snowfall flakes = FindAnyObjectByType<Snowfall>(FindObjectsInactive.Include);
+                Life.Setup(this, weak, flakes != null ? flakes.Flake : null);
+                Life.SetQuality(level);
             }
             else Wreckage.Blank();
             yield return Report(progress, 0.65f);
@@ -236,6 +257,8 @@ namespace RallyCar
         public Wreckage Wreck { get; private set; }
         /// <summary>Carros de rua do passeio livre; nulo nos mapas sem cidade nem asfalto e fora do jogo.</summary>
         public Traffic Traffic { get; private set; }
+        /// <summary>Semáforos, pássaros, folhas e fumaça em volta da câmera; nulo fora do jogo.</summary>
+        public CityLife Life { get; private set; }
         QualityTier level = QualityTier.Medium;
         readonly List<RallyCar.Props.Solid> solids = new List<RallyCar.Props.Solid>();
 
@@ -848,6 +871,7 @@ namespace RallyCar
             weak.Clear();
             felled.Clear();
             if (Wreck != null) Wreck.Clear();
+            Life = null;
             Traffic = null; // o objeto vai embora junto com o cenário
             LakeRenderer = null;
             next = 0;

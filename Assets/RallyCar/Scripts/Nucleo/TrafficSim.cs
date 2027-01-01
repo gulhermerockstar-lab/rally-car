@@ -170,7 +170,7 @@ namespace RallyCar
                     if (MayEnter(d, left)) { d.Go = true; d.Waiting = 0f; }
                     else
                     {
-                        gap = Mathf.Max(0.05f, left - d.Half - 0.4f + Gap);
+                        gap = Mathf.Max(0.05f, left - d.Half - 1.2f + Gap);
                         stop = true;
                         if (v < 0.5f) d.Waiting += dt;
                         // Cansou de esperar para virar: escolhe outro caminho.

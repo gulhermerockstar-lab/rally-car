@@ -111,7 +111,7 @@ namespace RallyCar
             float dt = Time.unscaledDeltaTime;
             if (own < 0f) own = SkyClock.At(map.Hour);
             if (Clock == Running) own = Mathf.Repeat(own + Time.deltaTime / SkyClock.Day, 1f);
-            for (int i = 0; i < have.Length; i++) have[i] = photos[i] != null || asked[i] && failed;
+            for (int i = 0; i < have.Length; i++) have[i] = photos[i] != null || failed[i];
             bool was = sky.Fading, moving = Flash > 0f;
             Vector3 before = sky.Now.Direction;
             float mix = sky.Mix;
@@ -146,7 +146,8 @@ namespace RallyCar
             Push();
         }
 
-        bool failed;
+        /// <summary>Fotos que não vieram depois de três tentativas.</summary>
+        readonly bool[] failed = new bool[6];
         float idle;
 
         /// <summary>No celular só ficam na memória as fotos em uso; no computador, todas as que já apareceram.</summary>
@@ -188,7 +189,7 @@ namespace RallyCar
                 }
                 yield return new WaitForSecondsRealtime(1.5f);
             }
-            failed = true; // sem a foto fica o céu desenhado por fórmula, com as luzes certas
+            failed[i] = true; // sem a foto fica o céu desenhado por fórmula, com as luzes certas
         }
 
         /// <summary>Espera a foto do céu atual por alguns segundos, atrás da tela de carregamento.</summary>
@@ -197,7 +198,7 @@ namespace RallyCar
             int to = sky.To, from = sky.From;
             Ask(to);
             if (from != to) Ask(from);
-            for (float t = 0f; t < 6f && photos[to] == null && !failed; t += Time.unscaledDeltaTime) yield return null;
+            for (float t = 0f; t < 6f && photos[to] == null && !failed[to]; t += Time.unscaledDeltaTime) yield return null;
             // Só duas fotos ficam na memória.
             for (int i = 0; i < photos.Length; i++)
                 if (i != to && i != from && photos[i] != null) { Destroy(photos[i]); photos[i] = null; asked[i] = false; }

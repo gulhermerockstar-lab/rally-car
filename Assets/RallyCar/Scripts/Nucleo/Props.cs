@@ -8,12 +8,13 @@ namespace RallyCar
     /// O sorteio é fixo por mapa, então todos os aparelhos veem o mesmo cenário. As cores vão nos vértices e tudo usa o material da cidade.
     /// UV.x = -2 marca o que tem luz própria, e UV.y a força dela.
     /// </summary>
-    public static class Props
+    public static partial class Props
     {
         public enum Kind
         {
             Crowd, Stand, Tent, Van, Board, Flag, Bales, Tyres, Rolls, Logs, Barn, Pumpkins, Parasol, Kiosk, Lighthouse, Boat, Jetty,
-            Windmill, WaterTower, RockArch, Hoodoo, Bridge, NeonArch, Lamp, Containers, ParkedCar, Bench, Hologram, SnowFence, Cone, Gantry, Station, Turbine, Balloon
+            Windmill, WaterTower, RockArch, Hoodoo, Bridge, NeonArch, Lamp, Containers, ParkedCar, Bench, Hologram, SnowFence, Cone, Gantry, Station, Turbine, Balloon,
+            StreetLamp, Semaphore, BusStop, Bin, Hydrant, Planter, StreetSign, Crossing
         }
 
         public struct Item { public Kind Kind; public Vector3 Position; public float Yaw, Size; public int Variant; }
@@ -244,6 +245,7 @@ namespace RallyCar
                             if (k == 4) Keep(w, new Item { Kind = Kind.Bench, Position = p - outward * 3.4f + V(0f, TrackLayout.Curb, 0f), Yaw = a, Size = 1f, Variant = seed });
                         }
                     }
+            Furnish(w);
             if (!map.Neon) return;
             // Holograma na praça do parque.
             for (int bz = 0; bz < map.CityBlocks; bz++)
@@ -332,7 +334,8 @@ namespace RallyCar
 
         /// <summary>Tudo que enfeita um ladrilho, em uma malha; nulo quando não há nada.</summary>
         /// <param name="weak">Recebe os objetos que podem quebrar; cada um ganha o seu número na malha.</param>
-        public static MeshBuilder Build(WorldTiles w, WorldTiles.Tile tile, List<Breakable> weak = null)
+        /// <param name="part">0 = tudo, 1 = só o que se vê de longe, 2 = só as peças miúdas das ruas.</param>
+        public static MeshBuilder Build(WorldTiles w, WorldTiles.Tile tile, List<Breakable> weak = null, int part = 0)
         {
             // Uma mesa de trabalho só: quem chama copia para a malha antes do próximo ladrilho.
             MeshBuilder m = bench;
@@ -340,14 +343,21 @@ namespace RallyCar
             m.Uv = Vector2.zero;
             foreach (Item o in tile.Items)
             {
+                if (part > 0 && Small(o.Kind) != (part == 2)) continue;
                 Breakable b = weak == null ? null : Breakable.For(o);
                 m.Id = b == null ? 0 : Enroll(weak, b);
                 MeshBuilder model = ModelOf(w, o);
                 m.Append(model, o.Position, o.Yaw, Vector3.one * o.Size, 1f);
             }
             m.Id = 0;
-            if (w.Map.Neon)
-                foreach (WorldTiles.Building b in tile.Buildings) if (!b.House) TowerLights(m, b);
+            if (w.Map.Neon && part < 2)
+                foreach (WorldTiles.Building b in tile.Buildings)
+                {
+                    if (b.House) continue;
+                    WorldTiles.Building under = b, over;
+                    if (b.Step) WorldTiles.Volumes(b, out under, out over);
+                    TowerLights(m, under);
+                }
             return m.Vertices.Count == 0 ? null : m;
         }
 
@@ -357,7 +367,7 @@ namespace RallyCar
         /// <summary>Malha de um objeto sem giro nem tamanho, com a origem na base.</summary>
         public static MeshBuilder ModelOf(WorldTiles w, Item o)
         {
-            int key = (int)o.Kind * 100 + Looks(o.Kind, o.Variant) + (w.Map.Neon ? 50 : 0);
+            int key = (int)o.Kind * 1000 + Looks(o.Kind, o.Variant) + (w.Map.Neon ? 500 : 0);
             MeshBuilder model;
             if (!models.TryGetValue(key, out model)) models[key] = model = Model(o.Kind, Looks(o.Kind, o.Variant), w.Map.Neon).Smoothed(32f);
             return model;
@@ -366,7 +376,7 @@ namespace RallyCar
         /// <summary>Quantas aparências diferentes cada objeto tem.</summary>
         public static int Looks(Kind kind, int variant)
         {
-            int n = kind == Kind.Gantry ? 256 : kind == Kind.Turbine ? 3 : kind == Kind.Balloon ? 6 : kind == Kind.Station ? 3 : kind == Kind.Crowd ? 6 : kind == Kind.Board ? Brands.Length : kind == Kind.Tent || kind == Kind.Flag || kind == Kind.Parasol || kind == Kind.Boat || kind == Kind.ParkedCar || kind == Kind.Containers ? 6 : kind == Kind.Hoodoo ? 4 : kind == Kind.Van || kind == Kind.Stand || kind == Kind.NeonArch ? 3 : kind == Kind.Kiosk ? 2 : 1;
+            int n = kind == Kind.BusStop ? 3 : kind == Kind.Planter ? 2 : kind == Kind.StreetSign ? 5 : kind == Kind.Bin ? 2 : kind == Kind.Gantry ? 256 : kind == Kind.Turbine ? 3 : kind == Kind.Balloon ? 6 : kind == Kind.Station ? 3 : kind == Kind.Crowd ? 6 : kind == Kind.Board ? Brands.Length : kind == Kind.Tent || kind == Kind.Flag || kind == Kind.Parasol || kind == Kind.Boat || kind == Kind.ParkedCar || kind == Kind.Containers ? 6 : kind == Kind.Hoodoo ? 4 : kind == Kind.Van || kind == Kind.Stand || kind == Kind.NeonArch ? 3 : kind == Kind.Kiosk ? 2 : 1;
             return (variant % n + n) % n;
         }
 
@@ -399,7 +409,13 @@ namespace RallyCar
                     for (int s = -1; s <= 1; s += 2) Add(list, o, V(s * 4f, 0.9f, 3f), V(1.2f, 1.8f, 3.4f));
                     break;
                 case Kind.Turbine: Add(list, o, V(0f, 3f, 0f), V(3f, 6f, 3f)); break;
-                case Kind.Lamp: Add(list, o, V(0f, 1.5f, 0f), V(0.25f, 3f, 0.25f)); break;
+                case Kind.Lamp: case Kind.StreetLamp: Add(list, o, V(0f, 1.5f, 0f), V(0.25f, 3f, 0.25f)); break;
+                case Kind.Semaphore: Add(list, o, V(0f, 1.5f, 0f), V(0.3f, 3f, 0.3f)); break;
+                case Kind.BusStop: Add(list, o, V(0f, 1.2f, -0.4f), V(3.9f, 2.4f, 0.7f)); break;
+                case Kind.Bin: Add(list, o, V(0f, 0.5f, 0f), V(0.5f, 1f, 0.5f)); break;
+                case Kind.Hydrant: Add(list, o, V(0f, 0.4f, 0f), V(0.35f, 0.8f, 0.35f)); break;
+                case Kind.Planter: Add(list, o, V(0f, 0.35f, 0f), V(1.5f, 0.7f, 1.5f)); break;
+                case Kind.StreetSign: Add(list, o, V(0f, 1.3f, 0f), V(0.2f, 2.6f, 0.2f)); break;
                 case Kind.Containers: Add(list, o, V(0f, 2.6f, 0f), V(12.2f, 5.2f, 5f)); break;
                 case Kind.ParkedCar: Add(list, o, V(0f, 0.7f, 0f), V(1.8f, 1.4f, 4.3f)); break;
             }
@@ -417,6 +433,7 @@ namespace RallyCar
             MeshBuilder m = new MeshBuilder();
             m.Uv = Plain;
             Color paint = Paints[look % Paints.Length];
+            if (kind >= Kind.StreetLamp) { Street(m, kind, look); return m; }
             switch (kind)
             {
                 case Kind.Crowd: Crowd(m, look); break;

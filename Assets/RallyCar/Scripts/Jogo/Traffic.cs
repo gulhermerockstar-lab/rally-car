@@ -95,7 +95,7 @@ namespace RallyCar
         public void Setup(World scenery)
         {
             world = scenery;
-            sim = new TrafficSim(new TrafficNet(scenery.Track), Most, System.Environment.TickCount);
+            sim = new TrafficSim(scenery.Tiles.Roads, Most, System.Environment.TickCount);
             sim.Seen = Seen;
             // Todos os jogadores veem o mesmo sinal: a hora vem do relógio do mundo.
             sim.Clock = (float)(System.DateTime.UtcNow.TimeOfDay.TotalSeconds % TrafficNet.Cycle);
