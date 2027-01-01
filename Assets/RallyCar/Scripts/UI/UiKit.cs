@@ -16,23 +16,29 @@ namespace RallyCar
         public static readonly Color Amber = new Color(1f, 0.74f, 0.24f, 1f);
 
         public readonly Font Bold, Black;
-        public readonly Sprite Panel, Disc, Ring;
+        public readonly Sprite Panel, Disc, Ring, Frame;
 
         public UiKit(Font bold, Font black)
         {
             Bold = bold;
             Black = black;
-            Panel = RoundedBox(48, 14f);
+            Panel = RoundedBox(48, 14f, 0f);
+            Frame = RoundedBox(64, 18f, 5f);
             Disc = Circle(128, 0f);
             Ring = Circle(256, 0.86f);
         }
 
-        static Sprite RoundedBox(int size, float radius)
+        /// <param name="line">Espessura da moldura; 0 = caixa cheia.</param>
+        static Sprite RoundedBox(int size, float radius, float line)
         {
             return Make(size, new Vector4(radius + 2f, radius + 2f, radius + 2f, radius + 2f), delegate (float x, float y)
             {
                 float h = size * 0.5f, dx = Mathf.Max(Mathf.Abs(x - h) - (h - radius), 0f), dy = Mathf.Max(Mathf.Abs(y - h) - (h - radius), 0f);
-                return radius - Mathf.Sqrt(dx * dx + dy * dy);
+                // Da borda para dentro: na parte reta, a distância até o lado mais perto.
+                float deep = radius - Mathf.Sqrt(dx * dx + dy * dy);
+                if (line <= 0f) return deep;
+                if (dx <= 0f || dy <= 0f) deep = Mathf.Min(Mathf.Min(x, size - x), Mathf.Min(y, size - y));
+                return Mathf.Min(deep, line - deep);
             });
         }
 
@@ -86,7 +92,7 @@ namespace RallyCar
             Image i = r.gameObject.AddComponent<Image>();
             i.sprite = sprite;
             i.color = color;
-            if (sprite == Panel) i.type = Image.Type.Sliced;
+            if (sprite == Panel || sprite == Frame) i.type = Image.Type.Sliced;
             i.raycastTarget = touchable;
             return i;
         }

@@ -5,11 +5,44 @@
 
   // O jogo tenta ligar o som no início do toque, e o iPhone só aceita quando o dedo solta. Por isso guardamos cada
   // saída de som criada na página para religar no momento certo, também depois de ligação, alarme ou troca de app.
+  var own = false;
   if (Native && window.Proxy) {
-    var Wrapped = new Proxy(Native, { construct: function (T, args) { var c = new T(...args); contexts.push(c); return c; } });
+    var Wrapped = new Proxy(Native, { construct: function (T, args) { var c = new T(...args); contexts.push(c); if (!own) master(c); return c; } });
     window.AudioContext = Wrapped;
     if (window.webkitAudioContext) window.webkitAudioContext = Wrapped;
   }
+
+  // ---------------------------------------------------------------- saída do jogo
+  // A Unity não tem filtros nem mesa de som na Web, mas o navegador tem: todo som do jogo passa por aqui antes do alto-falante.
+  // Filtro: some com o agudo quando a câmera está dentro do carro. Limitador: segura os picos de motor, batida e trovão juntos.
+  var bus = null;
+  function master(c) {
+    try {
+      var real = c.destination, entry = c.createGain(), glass = c.createBiquadFilter(), limit = c.createDynamicsCompressor(), out = c.createGain();
+      glass.type = "lowpass";
+      glass.frequency.value = Math.min(20000, c.sampleRate * 0.45);
+      glass.Q.value = 0.5;
+      limit.threshold.value = -10;
+      limit.knee.value = 8;
+      limit.ratio.value = 12;
+      limit.attack.value = 0.003;
+      limit.release.value = 0.16;
+      // O limitador do navegador aumenta o volume sozinho; este ganho desfaz quase tudo.
+      out.gain.value = 0.74;
+      entry.connect(glass); glass.connect(limit); limit.connect(out); out.connect(real);
+      Object.defineProperty(c, "destination", { configurable: true, get: function () { return entry; } });
+      bus = { c: c, glass: glass, limit: limit, top: glass.frequency.value, amount: 0 };
+    } catch (e) { bus = null; }
+  }
+  window.rallySom = {
+    // 0 = de fora, 1 = vidros fechados. O ouvido percebe frequência em escala: o corte desce por oitavas.
+    abafar: function (v) {
+      if (!bus) return;
+      bus.amount = Math.max(0, Math.min(1, v));
+      bus.glass.frequency.setTargetAtTime(bus.top * Math.pow(1500 / bus.top, bus.amount), bus.c.currentTime, 0.03);
+    },
+    estado: function () { return bus ? { corte: bus.glass.frequency.value, reducao: bus.limit.reduction, abafado: bus.amount } : null; }
+  };
 
   var apple = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   // Toca mesmo com a chave lateral no silencioso (iOS 16.4 ou mais novo).
@@ -54,12 +87,15 @@
     a.addEventListener("error", function () { if (++fails < tracks.length) setTimeout(next, 1500); });
     // No iPhone audio.volume não muda nada: o volume passa pelo WebAudio.
     try {
+      // A música fica fora do filtro: é a trilha, não o som do mundo.
+      own = true;
       var c = new window.AudioContext();
+      own = false;
       music.gain = c.createGain();
       c.createMediaElementSource(a).connect(music.gain);
       music.gain.connect(c.destination);
       if (c.state !== "running") c.resume().catch(function () {});
-    } catch (e) { music.gain = null; }
+    } catch (e) { own = false; music.gain = null; }
     apply();
     next();
   };

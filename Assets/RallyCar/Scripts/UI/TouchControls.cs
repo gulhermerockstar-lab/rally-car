@@ -10,7 +10,8 @@ namespace RallyCar
     /// </summary>
     public class TouchWheel : MonoBehaviour, IPointerDownHandler, IDragHandler, IPointerUpHandler
     {
-        const float MaxAngle = 110f;
+        /// <summary>Sensibilidade maior pede menos giro do dedo.</summary>
+        static float MaxAngle { get { return 110f / ControlSettings.Sensitivity; } }
         public RectTransform Rim;
 
         int finger = int.MinValue;
@@ -53,6 +54,44 @@ namespace RallyCar
         }
 
         void Turn() { if (Rim != null) Rim.localRotation = Quaternion.Euler(0f, 0f, -angle); }
+    }
+
+    /// <summary>Duas setas para virar. A direção anda aos poucos, como no teclado, e volta depressa ao soltar.</summary>
+    public class TouchArrows : MonoBehaviour
+    {
+        [System.NonSerialized] public float Left, Right;
+        float steer;
+
+        void OnDisable() { Left = Right = steer = 0f; TouchPad.Steer = 0f; }
+
+        void Update()
+        {
+            if (ControlSettings.Steering != TouchSteer.Buttons) return;
+            float want = Mathf.Clamp(Right - Left, -1f, 1f);
+            bool back = want == 0f || want * steer < 0f;
+            steer = Mathf.MoveTowards(steer, want, Time.unscaledDeltaTime * 3.2f * ControlSettings.Sensitivity * (back ? 2f : 0.75f + 0.6f * Mathf.Abs(steer)));
+            TouchPad.Steer = steer;
+        }
+    }
+
+    /// <summary>O celular é o volante: lê a inclinação da tela e desconta a posição em que o jogador segura o aparelho.</summary>
+    public class TiltSteer : MonoBehaviour
+    {
+        /// <summary>Graus de folga no centro e graus até virar tudo.</summary>
+        const float Free = 1.5f, Full = 34f;
+        float steer;
+
+        void OnDisable() { steer = 0f; TouchPad.Steer = 0f; }
+        public void Level() { ControlSettings.SetTiltLevel(Immersion.TiltAngle); }
+
+        void Update()
+        {
+            float a = Mathf.DeltaAngle(ControlSettings.TiltLevel, Immersion.TiltAngle), far = Mathf.Abs(a);
+            float want = far <= Free ? 0f : Mathf.Sign(a) * Mathf.Pow(Mathf.Clamp01((far - Free) / (Full / ControlSettings.Sensitivity - Free)), 1.2f);
+            // Tira o tremor da mão sem atrasar a curva.
+            steer += (want - steer) * (1f - Mathf.Exp(-Time.unscaledDeltaTime * 20f));
+            TouchPad.Steer = steer;
+        }
     }
 
     /// <summary>Acelerador regulável: a altura do dedo define quanto acelera. Soltar corta o acelerador.</summary>

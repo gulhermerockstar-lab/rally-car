@@ -7,7 +7,7 @@ using UnityEngine.UI;
 namespace RallyCar
 {
     /// <summary>Menu principal, garagem com loja e personalização, escolha de mapa, opções, editor de controles, pausa e resultado.</summary>
-    public class Menus : MonoBehaviour
+    public partial class Menus : MonoBehaviour
     {
         enum Page { None, Home, Garage, Workshop, Parts, Creator, Maps, Options, Layout, Install, Pause, Finish, World }
 
@@ -128,6 +128,8 @@ namespace RallyCar
         void Go(Page next)
         {
             page = next;
+            PlayerInput.InMenu = next != Page.None;
+            Focus(null);
             foreach (KeyValuePair<Page, RectTransform> p in pages) if (p.Value.gameObject.activeSelf != (p.Key == next)) p.Value.gameObject.SetActive(p.Key == next);
             wallet.gameObject.SetActive(next == Page.Home || next == Page.Garage || next == Page.Parts || next == Page.Maps || next == Page.Finish);
             if (coins != null) coins.text = CoinText;
@@ -152,13 +154,21 @@ namespace RallyCar
         void Update()
         {
             if (page == Page.World) FollowWorld();
+            if (page == Page.Options && tab == 3) TiltNote();
+            if (page == Page.None) return;
+            Page now = page;
+            Navigate();
             Keyboard k = Keyboard.current;
-            if (k == null || page == Page.None) return;
+            if (k == null || page != now) return;
             int way = (k.rightArrowKey.wasPressedThisFrame ? 1 : 0) - (k.leftArrowKey.wasPressedThisFrame ? 1 : 0);
             if (way != 0 && page == Page.Garage) TurnCar(way);
-            if (way != 0 && page == Page.Maps) PickMap((shownMap + way + MapInfo.All.Length) % MapInfo.All.Length);
+            if (way != 0 && page == Page.Maps && !(focus is StepRow)) PickMap((shownMap + way + MapInfo.All.Length) % MapInfo.All.Length);
             if (page == Page.World && k.mKey.wasPressedThisFrame && Time.frameCount > openedAt) { CloseWorld(); return; }
-            if (!k.escapeKey.wasPressedThisFrame) return;
+            if (k.escapeKey.wasPressedThisFrame) Back();
+        }
+
+        void Back()
+        {
             if (page == Page.Garage || page == Page.Maps) Home();
             else if (page == Page.Workshop || page == Page.Creator) Go(Page.Garage);
             else if (page == Page.Parts) CloseParts();
@@ -197,6 +207,7 @@ namespace RallyCar
             RectTransform box = UiKit.Rect("Valor", r, Right, -80f, 0f, 206f, 60f);
             swatch = ui.Box(UiKit.Rect("Cor", box, Center, 0f, 0f, 120f, 40f), ui.Panel, Color.white, false);
             swatch.enabled = false;
+            Row(r, step);
             return ui.Label(box, "", 36, UiKit.Paper, TextAnchor.MiddleCenter, true);
         }
 
@@ -393,6 +404,7 @@ namespace RallyCar
                 Press(r, Right, -334f, 0f, 80f, 94f, "‹", 64, Quiet, delegate { ViewPart(part, -1); });
                 tuneValues[i] = ui.Label(UiKit.Rect("Nivel", r, TopRight, -82f, -8f, 250f, 78f), "", 30, UiKit.Paper, TextAnchor.MiddleCenter, true);
                 Press(r, Right, 0f, 0f, 80f, 94f, "›", 64, Quiet, delegate { ViewPart(part, 1); });
+                Row(r, delegate (int way) { ViewPart(part, way); });
             }
             Press(c, TopLeft, 30f, -910f, 300f, 104f, "PRONTO", 48, Quiet, CloseParts);
             Press(c, TopLeft, 346f, -910f, 250f, 104f, "ACELERAR", 42, Quiet, delegate { race.Rev(); });
@@ -489,6 +501,7 @@ namespace RallyCar
                 Press(r, Right, -324f, 0f, 80f, 96f, "‹", 64, Quiet, delegate { Rebuild(part, -1); });
                 buildValues[i] = ui.Label(UiKit.Rect("Valor", r, TopRight, -82f, -9f, 240f, 78f), "", 32, UiKit.Paper, TextAnchor.MiddleCenter, true);
                 Press(r, Right, 0f, 0f, 80f, 96f, "›", 64, Quiet, delegate { Rebuild(part, 1); });
+                Row(r, delegate (int way) { Rebuild(part, way); });
             }
             Press(c, TopLeft, 30f, -732f, 300f, 104f, "PRONTO", 48, UiKit.Red, delegate { Go(Page.Garage); });
             Press(c, TopLeft, 346f, -732f, 300f, 104f, "MISTURAR", 46, Quiet, Mix);
@@ -646,30 +659,89 @@ namespace RallyCar
             RectTransform c = UiKit.Rect("Cartao", m, Center, 0f, 0f, 1730f, 810f);
             ui.Box(c, ui.Panel, UiKit.Solid, true);
             ui.Label(UiKit.Rect("Titulo", c, TopLeft, 50f, -14f, 800f, 80f), "OPÇÕES", 72, UiKit.Paper, TextAnchor.MiddleLeft, true);
-            RectTransform list = UiKit.Rect("Lista", c, TopLeft, 50f, -110f, 800f, 560f), other = UiKit.Rect("Lista 2", c, TopLeft, 880f, -110f, 800f, 560f);
-            volume = Bar(list, 0f, "VOLUME GERAL", Profile.SetVolume);
-            engineVolume = Bar(list, -78f, "VOLUME DO MOTOR", Profile.SetEngineVolume);
-            musicVolume = Bar(list, -156f, "VOLUME DA MÚSICA", Profile.SetMusicVolume);
-            gearboxValue = Stepper(list, -234f, 800f, "CÂMBIO", delegate { race.ToggleGearbox(); RefreshOptions(); });
-            qualityValue = Stepper(list, -312f, 800f, "QUALIDADE", delegate { quality.Next(); });
-            meterValue = Stepper(list, -390f, 800f, "MEDIDOR", delegate { Meter = !Meter; PlayerPrefs.SetInt(MeterKey, Meter ? 1 : 0); RefreshOptions(); });
-            rateValue = Stepper(list, -468f, 800f, "QUADROS POR SEG.", delegate (int way) { quality.StepRate(way); RefreshOptions(); });
-            clockValue = Stepper(other, -78f, 800f, "HORA DO DIA", delegate (int way) { race.StepClock(way); RefreshOptions(); });
-            weatherValue = Stepper(other, -156f, 800f, "CLIMA", delegate (int way) { race.Weather.Step(way); RefreshOptions(); });
-            lineOption = Stepper(other, 0f, 800f, "TRAÇADO IDEAL", delegate (int way) { race.StepLine(way); RefreshOptions(); });
-            screenLabel2 = Press(other, TopLeft, 0f, -240f, 392f, 76f, "TELA CHEIA", 42, Quiet, FullScreen);
-            Press(other, TopLeft, 408f, -240f, 392f, 76f, "PRÓXIMA MÚSICA", 40, Quiet, WebBridge.NextTrack);
-            Press(other, TopLeft, 0f, -324f, 800f, 76f, "EDITAR CONTROLES DA TELA", 42, Quiet, OpenLayout);
+            for (int i = 0; i < tabs.Length; i++)
+            {
+                int t = i;
+                tabMarks[i] = Press(c, TopRight, -50f - (tabs.Length - 1 - i) * 246f, -18f, 238f, 76f, tabs[i], 38, Quiet, delegate { OpenTab(t); }).transform.parent.GetComponent<Image>();
+                tabPages[i] = UiKit.Rect("Aba " + tabs[i], c, TopLeft, 50f, -118f, 1630f, 560f);
+            }
+            // Jogo.
+            RectTransform list = Column(0, 0), other = Column(0, 1);
+            gearboxValue = Stepper(list, 0f, 800f, "CÂMBIO", delegate { race.ToggleGearbox(); RefreshOptions(); });
+            lineOption = Stepper(list, -78f, 800f, "TRAÇADO IDEAL", delegate (int way) { race.StepLine(way); RefreshOptions(); });
+            clockValue = Stepper(list, -156f, 800f, "HORA DO DIA", delegate (int way) { race.StepClock(way); RefreshOptions(); });
+            weatherValue = Stepper(list, -234f, 800f, "CLIMA", delegate (int way) { race.Weather.Step(way); RefreshOptions(); });
+            panelValue = Stepper(other, 0f, 800f, "PAINEL", delegate { ControlSettings.TogglePanel(); RefreshOptions(); });
+            mapValue = Stepper(other, -78f, 800f, "MAPA PEQUENO", delegate { ControlSettings.ToggleMap(); RefreshOptions(); });
             // Só para a conta que tem esse poder no banco.
-            enemyValue = Stepper(other, -408f, 800f, "INIMIGO", delegate (int way) { PickEnemy(way); RefreshOptions(); });
+            enemyValue = Stepper(other, -390f, 800f, "INIMIGO", delegate (int way) { PickEnemy(way); RefreshOptions(); });
             enemyRow = enemyValue.transform.parent.gameObject;
-            boomLabel = Press(other, TopLeft, 0f, -492f, 800f, 76f, "EXPLODIR E MANDAR PARA TRÁS", 42, UiKit.Red, delegate
+            boomLabel = Press(other, TopLeft, 0f, -468f, 800f, 76f, "EXPLODIR E MANDAR PARA TRÁS", 42, UiKit.Red, delegate
             {
                 if (race.State == RaceState.Paused) race.SetPaused(false);
                 race.Blow(enemy);
             });
+            // Áudio.
+            list = Column(1, 0);
+            other = Column(1, 1);
+            volume = Bar(list, 0f, "VOLUME GERAL", Profile.SetVolume);
+            engineVolume = Bar(list, -78f, "MOTOR", Profile.SetEngineVolume);
+            ambientVolume = Bar(list, -156f, "AMBIENTE", ControlSettings.SetAmbient);
+            musicVolume = Bar(list, -234f, "MÚSICA", Profile.SetMusicVolume);
+            Press(other, TopLeft, 0f, 0f, 800f, 76f, "PRÓXIMA MÚSICA", 40, Quiet, WebBridge.NextTrack);
+            Note(other, -96f, "Ambiente: cidade, mata, mar, bichos, chuva no teto e o trânsito.\nCom a câmera dentro do carro, o som de fora fica abafado.");
+            // Gráficos.
+            list = Column(2, 0);
+            other = Column(2, 1);
+            qualityValue = Stepper(list, 0f, 800f, "QUALIDADE", delegate { quality.Next(); });
+            rateValue = Stepper(list, -78f, 800f, "QUADROS POR SEG.", delegate (int way) { quality.StepRate(way); RefreshOptions(); });
+            meterValue = Stepper(list, -156f, 800f, "MEDIDOR", delegate { Meter = !Meter; PlayerPrefs.SetInt(MeterKey, Meter ? 1 : 0); RefreshOptions(); });
+            screenLabel2 = Press(list, TopLeft, 0f, -234f, 800f, 76f, "TELA CHEIA", 42, Quiet, FullScreen);
+            // Controles.
+            list = Column(3, 0);
+            other = Column(3, 1);
+            senseBar = Bar(list, 0f, "SENSIBILIDADE", ControlSettings.SetSensitivity);
+            deadBar = Bar(list, -78f, "FOLGA DO ANALÓGICO", ControlSettings.SetDeadZone);
+            rumbleValue = Stepper(list, -156f, 800f, "VIBRAÇÃO", delegate { ControlSettings.ToggleRumble(); RefreshOptions(); });
+            steerValue = Stepper(list, -234f, 800f, "DIREÇÃO NA TELA", delegate (int way) { ControlSettings.StepSteering(way); RefreshOptions(); });
+            Press(list, TopLeft, 0f, -312f, 800f, 76f, "EDITAR CONTROLES DA TELA", 42, Quiet, OpenLayout);
+            tiltNote = Note(list, -400f, "");
+            Note(other, 0f, "CONTROLE\nRT e LT: acelera e freia, conforme a força\nAnalógico esquerdo: direção     Direito: câmera\nA: freio de mão     Y: troca a câmera\nRB e LB: marchas     Direcional para cima: câmbio\nDirecional para a esquerda: traçado     Para baixo: mapa\nSelect: volta à pista     Start: pausa\n\nNOS MENUS\nDirecional ou setas: anda     A ou Enter: confirma\nB ou Esc: volta     RB e LB: troca de aba, carro ou mapa");
+            MoreOptions(Column(0, 1), Column(2, 1));
             Press(c, Bottom, 0f, 24f, 800f, 100f, "PRONTO", 50, UiKit.Red, delegate { Go(before); });
         }
+
+        static readonly string[] tabs = { "JOGO", "ÁUDIO", "GRÁFICOS", "CONTROLES" }, SteerNames = { "VOLANTE", "SETAS", "INCLINAR" };
+        readonly Image[] tabMarks = new Image[tabs.Length];
+        readonly RectTransform[] tabPages = new RectTransform[tabs.Length];
+        int tab;
+        Text panelValue, mapValue, rumbleValue, steerValue, tiltNote;
+        SlideBar ambientVolume, senseBar, deadBar;
+
+        /// <summary>Metade esquerda ou direita de uma aba.</summary>
+        RectTransform Column(int page, int side)
+        {
+            string name = side == 0 ? "Lista" : "Lista 2";
+            Transform there = tabPages[page].Find(name);
+            return there != null ? (RectTransform)there : UiKit.Rect(name, tabPages[page], TopLeft, side * 830f, 0f, 800f, 560f);
+        }
+
+        Text Note(Transform parent, float y, string text)
+        {
+            return ui.Label(UiKit.Rect("Dica", parent, TopLeft, 22f, y, 770f, 120f), text, 32, UiKit.Soft, TextAnchor.UpperLeft, false);
+        }
+
+        void OpenTab(int i)
+        {
+            tab = i;
+            last.Remove(Page.Options);
+            if (focus != null) Focus(null);
+            RefreshOptions();
+        }
+
+        /// <summary>Sombras, efeitos, alcance da visão e trânsito (MenusGraphics.cs).</summary>
+        partial void MoreOptions(RectTransform game, RectTransform graphics);
+        partial void RefreshMore();
 
         Text enemyValue, boomLabel;
         GameObject enemyRow;
@@ -690,7 +762,17 @@ namespace RallyCar
         {
             RectTransform r = UiKit.Rect(label, parent, TopLeft, 0f, y, 800f, 76f);
             ui.Label(UiKit.Rect("Nome", r, Left, 22f, 0f, 320f, 60f), label, 34, UiKit.Soft, TextAnchor.MiddleLeft, false);
-            return ui.Slider(UiKit.Rect("Valor", r, Right, 0f, 0f, 430f, 60f), moved);
+            SlideBar bar = ui.Slider(UiKit.Rect("Valor", r, Right, 0f, 0f, 430f, 60f), moved);
+            Row(r, delegate (int way) { bar.Set(Mathf.Round(bar.Value * 20f + way) / 20f); moved(bar.Value, true); });
+            return bar;
+        }
+
+        /// <summary>A permissão do sensor chega depois do toque; o aviso acompanha.</summary>
+        void TiltNote()
+        {
+            TiltState t = Immersion.Tilt;
+            string text = ControlSettings.Steering != TouchSteer.Tilt ? "" : t == TiltState.Ready ? "Gire o celular como um volante. NIVELAR, na tela, acerta o meio." : t == TiltState.Denied ? "O navegador negou o sensor: o volante continua na tela." : t == TiltState.Missing ? "Este aparelho não tem o sensor de inclinação." : "Toque na tela e permita o uso do sensor de movimento.";
+            if (tiltNote.text != text) tiltNote.text = text;
         }
 
         void RefreshOptions()
@@ -699,6 +781,19 @@ namespace RallyCar
             volume.Set(Profile.Volume);
             engineVolume.Set(Profile.EngineVolume);
             musicVolume.Set(Profile.MusicVolume);
+            for (int i = 0; i < tabs.Length; i++)
+            {
+                tabMarks[i].color = i == tab ? UiKit.Red : Quiet;
+                if (tabPages[i].gameObject.activeSelf != (i == tab)) tabPages[i].gameObject.SetActive(i == tab);
+            }
+            ambientVolume.Set(ControlSettings.Ambient);
+            senseBar.Set(Mathf.InverseLerp(ControlSettings.MinSense, ControlSettings.MaxSense, ControlSettings.Sensitivity));
+            deadBar.Set(ControlSettings.DeadZone / ControlSettings.MaxDead);
+            rumbleValue.text = ControlSettings.Rumble ? "LIGADA" : "DESLIGADA";
+            steerValue.text = SteerNames[(int)ControlSettings.Steering];
+            panelValue.text = ControlSettings.SimplePanel ? "SIMPLES" : "RELÓGIOS";
+            mapValue.text = ControlSettings.WholeMap ? "INTEIRO" : "GIRANDO";
+            RefreshMore();
             gearboxValue.text = race.Manual ? "MANUAL" : "AUTOMÁTICO";
             qualityValue.text = quality.Automatic ? "AUTO: " + TierNames[(int)quality.Tier] : TierNames[(int)quality.Tier];
             rateValue.text = RateNames[quality.Rate];
