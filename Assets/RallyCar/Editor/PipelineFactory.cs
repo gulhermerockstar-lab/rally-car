@@ -68,9 +68,10 @@ namespace RallyCar.EditorTools
             // Sombra em tempo real só perto do carro: a do cenário fixo já vem calculada (World.UploadShade).
             Set(s, "m_MainLightRenderingMode", 1);
             Set(s, "m_MainLightShadowsSupported", true);
-            Set(s, "m_MainLightShadowmapResolution", low ? 1024 : 2048);
-            Set(s, "m_ShadowDistance", low ? 28f : high ? 70f : 45f);
-            Set(s, "m_ShadowCascadeCount", low ? 1 : 2);
+            Set(s, "m_MainLightShadowmapResolution", low ? 1024 : high ? 4096 : 2048);
+            Set(s, "m_ShadowDistance", low ? 28f : high ? 95f : 45f);
+            Set(s, "m_ShadowCascadeCount", low ? 1 : high ? 4 : 2);
+            Set(s, "m_Cascade4Split", new Vector3(0.09f, 0.24f, 0.52f)); // nítida embaixo do carro, suave ao longe
             Set(s, "m_Cascade2Split", 0.28f);
             Set(s, "m_SoftShadowsSupported", true);
             Set(s, "m_SoftShadowQuality", low ? 1 : high ? 3 : 2);
@@ -152,6 +153,7 @@ namespace RallyCar.EditorTools
             SerializedProperty p = s.FindProperty(path);
             if (p == null) { Debug.LogWarning("Rally Car: ajuste '" + path + "' não existe nesta versão do URP."); return; }
             if (value is bool) p.boolValue = (bool)value;
+            else if (value is Vector3) p.vector3Value = (Vector3)value;
             else if (value is float) p.floatValue = (float)value;
             else p.intValue = (int)value;
         }

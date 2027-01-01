@@ -96,9 +96,11 @@ namespace RallyCar
             Progress = new RaceProgress[MaxCars];
             Net = gameObject.AddComponent<Online>();
             Net.Setup(this);
+            Quality.Probe = new GameObject("Reflexo do carro").AddComponent<CarProbe>();
             Quality.Setup(effects);
             Atmosphere.Clock = Mathf.Clamp(PlayerPrefs.GetInt(ClockKey, 0), 0, ClockNames.Length - 1);
             Fleet(1);
+            Quality.Probe.Target = Cars[0].transform;
             Cars[0].Impact += PlayerHit;
             Cars[0].WheelHurt += i => Say(Player.Wrecked ? "" : Player.Tyres[i] == CarController.Tyre.Lost ? "PERDEU UMA RODA" : "PNEU FURADO");
             Dress(0, Profile.Car, Profile.Look(Profile.Car), Profile.Parts(Profile.Car));

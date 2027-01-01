@@ -212,6 +212,7 @@ namespace RallyCar
         static void Keyword(string name, bool on) { if (on) Shader.EnableKeyword(name); else Shader.DisableKeyword(name); }
 
         [System.NonSerialized] public Weather Weather;
+        [System.NonSerialized] public CarProbe Probe;
         float dust = 1f;
 
         /// <summary>Ajusta os efeitos de um carro ao nível atual; também para os que são criados depois.</summary>
@@ -222,11 +223,13 @@ namespace RallyCar
         {
             Relief = level;
             bool low = Tier == QualityTier.Low, high = Tier == QualityTier.High;
-            // 1: motion blur, oclusão em tela e metade das partículas. 2: reflexo do lago e sombra mais curta. 3: bloom.
+            // 1: motion blur, oclusão em tela e metade das partículas. 2: reflexo do lago, reflexo do cenário no carro e sombra mais curta. 3: bloom.
             Enable<MotionBlur>(level < 1);
             Enable<Bloom>(level < 3);
             if (occlusion != null) occlusion.SetActive(level < 1);
             if (Reflection != null) Reflection.Configure(low || level >= 2 ? 0 : high ? 720 : 400, high && level < 1 ? 1 : 2);
+            // Reflexo do cenário no carro: computador na Média ou na Alta, enquanto houver folga.
+            if (Probe != null) Probe.Configure(low || IsMobile || level >= 2 ? 0 : high ? 128 : 64, high ? 260f : 160f, high ? 0.22f : 0.4f);
             if (asset != null) asset.shadowDistance = baseShadow * (level >= 2 ? 0.7f : 1f);
             float particles = (low ? 0.45f : high ? 1f : 0.75f) * (level >= 1 ? 0.6f : 1f);
             if (Snow != null) Snow.SetAmount(particles);

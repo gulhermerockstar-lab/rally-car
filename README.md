@@ -178,6 +178,7 @@ Limites: as posições vão direto de um aparelho para o outro (WebRTC), então 
 | 4. Ambient occlusion | Sombra de contato e oclusão nas malhas; SSAO na Alta | Sem SSAO |
 | 5. HDRI sky | Seis céus fotografados, com brilho HDR e reflexos próprios | Igual |
 | 6. Soft shadows | Sombras suaves perto do carro; as do cenário fixo já vêm calculadas | Mais curtas |
+| Reflection Probes | Duas sondas seguem o carro e se revezam: lataria e vidros refletem a pista e os prédios (`CarProbe.cs`) | Reflexo só do céu |
 | 7. Planar reflection | Segunda câmera espelhada no lago | Reflexo só do céu |
 | 8. Subsurface scattering | Luz azulada que atravessa a neve | Versão simples |
 | 9. Particles | Neve, poeira ou lama em cada roda e flocos em dois tamanhos 1:2 | Menos partículas |

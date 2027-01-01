@@ -116,7 +116,16 @@ Shader "RallyCar/Carro"
 
         half _ChaoBrilho;   // 0 = chão escuro, 1 = neve
         // Reflexo com linha do horizonte nítida: o céu do cubo em cima, o chão do mapa embaixo e a mata no meio.
-        half3 Entorno(float3 r, half aspero, half ao)
+        // Reflection Probes que seguem o carro (CarProbe.cs). x = presença, y = passagem da foto A para a B.
+        TEXTURECUBE(_SondaA); TEXTURECUBE(_SondaB); SAMPLER(sampler_SondaA);
+        half4 _Sonda;
+        half3 Sonda(float3 r, half aspero)
+        {
+            half mip = PerceptualRoughnessToMipmapLevel(aspero);
+            half3 a = SAMPLE_TEXTURECUBE_LOD(_SondaA, sampler_SondaA, r, mip).rgb, b = SAMPLE_TEXTURECUBE_LOD(_SondaB, sampler_SondaA, r, mip).rgb;
+            return min(lerp(a, b, _Sonda.y), 12.0);
+        }
+        half3 EntornoCeu(float3 r, half aspero, half ao)
         {
             half3 ceu = GlossyEnvironmentReflection(r, aspero, ao);
         #if defined(RALLY_LEVE)
@@ -126,6 +135,16 @@ Shader "RallyCar/Carro"
             half mata = 0.045 + 0.030 * sin(a * 9.0) * sin(a * 23.0 + 1.0) + 0.018 * sin(a * 61.0), f = 0.015 + aspero * 0.5;
             half3 chao = ceu * (0.16 + 0.55 * _ChaoBrilho) + half3(0.02, 0.018, 0.016);
             return lerp(lerp(chao, ceu * 0.10, smoothstep(-0.02 - f, 0.0 + f, r.y)), ceu, smoothstep(mata - f, mata + f, r.y));
+        #endif
+        }
+        half3 Entorno(float3 r, half aspero, half ao)
+        {
+        #if defined(RALLY_LEVE)
+            return EntornoCeu(r, aspero, ao);
+        #else
+            if (_Sonda.x <= 0.0) return EntornoCeu(r, aspero, ao);
+            half3 real = Sonda(r, aspero) * ao;
+            return _Sonda.x >= 1.0 ? real : lerp(EntornoCeu(r, aspero, ao), real, _Sonda.x);
         #endif
         }
         ENDHLSL
@@ -325,6 +344,14 @@ Shader "RallyCar/Carro"
                 Light sol;
                 half3 cor = Iluminar(dados, sup, SombraPronta(i.positionWS.xz + _NevoaSolDir.xz * 1.5), sol) + luz * (0.35 + 0.65 * ndv);
 
+            #if !defined(RALLY_LEVE)
+                // Cromado, metal e pintura metálica também refletem o cenário: troca o céu da conta padrão pelo da sonda.
+                if (_Sonda.x > 0.0 && sup.metallic > 0.05)
+                {
+                    half fosco = 1.0 - sup.smoothness;
+                    cor += (Sonda(R, fosco) - GlossyEnvironmentReflection(R, fosco, 1.0)) * albedo * (sup.metallic * escurece * _Sonda.x / (1.0 + fosco * fosco * fosco * fosco));
+                }
+            #endif
                 // Verniz: segunda camada de reflexo, nítida, só na pintura, no vidro e nas lentes; e o brilho do sol nela.
                 half fresnel = 0.045 + 0.030 * casca + 0.925 * pow(1.0 - ndv, 5.0);
                 half3 H = normalize(V + sol.direction);
