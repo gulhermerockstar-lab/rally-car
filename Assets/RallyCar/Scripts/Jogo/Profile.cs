@@ -127,8 +127,8 @@ namespace RallyCar
         public static bool OwnsMap(int i) { return MapInfo.All[i].Price == 0 || maps.Contains(MapInfo.All[i].Key); }
         public static CarLook Look(int car) { return looks[car]; }
         public static CarParts Parts(int car) { return parts[car]; }
-        /// <summary>Ficha do carro com as peças montadas.</summary>
-        public static CarSpec Spec(int car) { return parts[car].Apply(CarSpec.All[car]); }
+        /// <summary>Ficha do carro com as peças e o criador.</summary>
+        public static CarSpec Spec(int car) { return CarBuild.Apply(parts[car].Apply(CarSpec.All[car]), looks[car]); }
 
         /// <summary>Compra uma peça e já monta no carro.</summary>
         public static bool BuyPart(int car, int part, int level)

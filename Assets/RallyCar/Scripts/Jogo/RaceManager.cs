@@ -151,6 +151,7 @@ namespace RallyCar
         void Dress(int i, int car, CarLook look, CarParts parts)
         {
             CarSpec spec = parts != null ? parts.Apply(CarSpec.All[car]) : CarSpec.All[car];
+            spec = CarBuild.Apply(spec, look);
             Cars[i].Configure(spec, look.Raise);
             effects[i].Dress(spec, look);
             audios[i].Tune(spec);
@@ -278,6 +279,14 @@ namespace RallyCar
                 look.Step(5, Any(0, CarLook.Decals.Length));
                 look.DecalColor = (look.Paint + Any(1, CarLook.Paints.Length)) % CarLook.Paints.Length;
                 look.Number = Any(2, 100);
+                // Um em cada três vem com o kit do carro. Blindado e com espinhos, só contra quem também está armado.
+                look.Kit = Any(0, 3) == 0 ? 1 : 0;
+                CarLook mine = Profile.Look(Shown);
+                if (!Versus && mine.Armor + mine.Spikes > 0 && Any(0, 5) < 2)
+                {
+                    look.Armor = Any(1, CarBuild.Armors.Length);
+                    look.Spikes = Any(0, CarBuild.Spikes.Length);
+                }
                 names[i] = BotNames[called[k]];
                 // Peças no nível das do jogador: preparar o carro ajuda, mas a corrida continua disputada.
                 Dress(i, car, look, CarParts.Random(stage * 0.9f, new System.Random(Any(1, 1000000))));
@@ -708,6 +717,7 @@ namespace RallyCar
             if (Versus) Net.Send(Cars, Progress);
             if (phase == RaceState.Countdown) return;
             Drafts(dt);
+            Stab(dt);
             Weather.Rush = CameraRig.View == CameraView.Interior ? 0f : Player.Draft;
             for (int i = 0; i < Racers; i++) if (doomed[i] > 0f && (doomed[i] -= dt) <= 0f && Running(i)) SendBack(i);
 
@@ -725,6 +735,40 @@ namespace RallyCar
             if (!Free) UpdatePosition();
             if (Phase == RaceState.Racing) CountDrift(dt);
             if (Phase == RaceState.Racing) WatchPlayer(dt);
+        }
+
+        float stabbed;
+
+        /// <summary>Espinhos das rodas: quem anda colado do lado, com a roda perto da dele, fura o pneu. Cada aparelho decide pelos carros que dirige.</summary>
+        void Stab(float dt)
+        {
+            stabbed -= dt;
+            if (!contact || ghost > 0f || stabbed > 0f) return;
+            for (int a = 0; a < Racers; a++)
+            {
+                if (!Running(a) || Cars[a].Wrecked || Cars[a].Spec.Spikes == 0 || Cars[a].Body.linearVelocity.sqrMagnitude < 9f) continue;
+                CarController armed = Cars[a];
+                Quaternion back = Quaternion.Inverse(armed.Body.rotation);
+                float tip = armed.Spec.HalfTrack + armed.Spec.TyreWidth * 0.5f + CarBuild.Reach(armed.Spec.Spikes) + 0.05f;
+                for (int b = 0; b < Racers; b++)
+                {
+                    if (b == a || !Running(b) || Cars[b].Puppet || Cars[b].Grace > 0f || (Cars[b].Body.position - armed.Body.position).sqrMagnitude > 36f) continue;
+                    CarController other = Cars[b];
+                    Vector3 offset = other.Body.position - armed.Body.position;
+                    for (int j = 0; j < 4; j++)
+                    {
+                        Vector3 p = back * (offset + other.Body.rotation * new Vector3((j % 2 == 0 ? -1f : 1f) * other.Spec.HalfTrack, other.Spec.WheelRadius, j < 2 ? other.Spec.FrontAxle : other.Spec.RearAxle));
+                        float side = Mathf.Abs(p.x);
+                        if (side < armed.Spec.HalfTrack || side - other.Spec.TyreWidth * 0.5f > tip || Mathf.Abs(p.y - armed.Spec.WheelRadius) > 0.4f) continue;
+                        float near = Mathf.Min(Mathf.Abs(p.z - armed.Spec.FrontAxle), Mathf.Abs(p.z - armed.Spec.RearAxle));
+                        int mine = (p.z > 0f ? 0 : 2) + (p.x > 0f ? 1 : 0);
+                        if (near > other.Spec.WheelRadius + 0.10f || armed.Tyres[mine] == CarController.Tyre.Lost || !other.Pierce(j)) continue;
+                        stabbed = 1.2f;
+                        if (a == 0) Say("FUROU O PNEU DE " + NameOf(b)); else if (b == 0) Say(NameOf(a) + " FUROU O SEU PNEU");
+                        return;
+                    }
+                }
+            }
         }
 
         /// <summary>Percebe quando o jogador precisa voltar à pista: oferece o botão e, se ele estiver mesmo preso, volta sozinho.</summary>

@@ -9,7 +9,7 @@ namespace RallyCar
     /// UV.y = material (ver constantes abaixo, lidas pelo shader RallyCar/Carro). Em faróis, lanternas e grade a cor do
     /// vértice guarda a posição dentro da peça; vidros e vãos das portas são desenhados pelo shader, ponto a ponto.
     /// </summary>
-    public class CarMeshes
+    public partial class CarMeshes
     {
         public const float Paint = 0f, Glass = 1f, Rubber = 2f, Metal = 3f, HeadLight = 4f, BrakeLight = 5f, Cloth = 6f, Grille = 7f, Canopy = 8f;
 
@@ -18,6 +18,8 @@ namespace RallyCar
                               GlassTint = new Color(0.03f, 0.04f, 0.05f, 1f), Rim = new Color(1f, 1f, 1f, 1f), Well = new Color(0.012f, 0.012f, 0.014f, 0.4f);
 
         readonly CarSpec spec;
+        /// <summary>De quem são a frente e a traseira: no criador elas podem vir de outros carros.</summary>
+        readonly CarSpec nosed, tailed;
         readonly CarLook look;
         readonly bool fine;
         readonly float ArchRadius, ArchY, FrontAxle, RearAxle, Nose, Tail;
@@ -29,6 +31,8 @@ namespace RallyCar
         public CarMeshes(CarSpec spec, CarLook look, bool fine)
         {
             this.spec = spec;
+            nosed = spec.NoseOf ?? spec;
+            tailed = spec.TailOf ?? spec;
             this.look = look;
             this.fine = fine;
             ArchRadius = spec.Open ? 0f : spec.Arch;
@@ -64,6 +68,7 @@ namespace RallyCar
             Lights(m);
             Extras(m, look.Number.ToString());
             Wing(m);
+            Mods(m);
             Bend(m);
             return m.Smoothed(33f);
         }
@@ -73,7 +78,7 @@ namespace RallyCar
         {
             if (spec.Open) return;
             float front = FrontAxle + ArchRadius + 0.05f, rear = RearAxle - ArchRadius - 0.05f;
-            float f = (spec.Boxy ? 0.20f : 0.36f) * (Nose - front), b = (spec.Boxy ? 0.15f : 0.24f) * (rear - Tail);
+            float f = (nosed.Boxy ? 0.20f : 0.36f) * (Nose - front), b = (tailed.Boxy ? 0.15f : 0.24f) * (rear - Tail);
             for (int i = 0; i < m.Vertices.Count; i++)
             {
                 Vector3 v = m.Vertices[i];
@@ -298,7 +303,7 @@ namespace RallyCar
             bool plastic = spec.Boxy && !spec.Painted;
             Color tone = plastic ? Dark : White;
             Set(m, plastic ? 0f : 1f, plastic ? Rubber : Paint);
-            float fat = spec.Boxy ? 1f : spec.Round ? 0.55f : 1.15f;
+            float fat = (spec.Boxy ? 1f : spec.Round ? 0.55f : 1.15f) + spec.Wide;
             float[] reach = spec.Boxy ? new[] { 0f, 0f, 0.035f, 0.085f } : fine ? new[] { 0f, 0f, 0.012f, 0.045f, 0.09f, 0.135f, 0.18f } : new[] { 0f, 0f, 0.05f, 0.18f };
             float[] lift = spec.Boxy ? new[] { -0.06f, 0.040f, 0.038f, -0.004f } : fine ? new[] { -0.06f, 0.036f, 0.044f, 0.041f, 0.027f, 0.012f, -0.014f } : new[] { -0.06f, 0.040f, 0.038f, -0.012f };
             Vector3[] last = null;
@@ -398,7 +403,7 @@ namespace RallyCar
             float lift = 0.011f, z = Mathf.Lerp(from, Nose, Mathf.Min(1f, u / corner)), high = Height(z, 0.955f);
             float y = high - tall * (0.26f + 0.74f * Noise.SmoothStep(0f, 0.8f, u)) * (1f - v);
             if (u <= corner) return P(side * (WidthAt(z, y) + lift), y, z);
-            float x = WidthAt(Nose, y) - (u - corner) / (1f - corner) * (spec.Boxy ? 0.20f : 0.15f);
+            float x = WidthAt(Nose, y) - (u - corner) / (1f - corner) * (nosed.Boxy ? 0.20f : 0.15f);
             // A ponta de dentro sobe, seguindo a grade.
             y += (u - corner) / (1f - corner) * (1f - v) * tall * 0.30f;
             Vector3 p = End(x, y, true);
@@ -412,7 +417,7 @@ namespace RallyCar
             float y = Mathf.Lerp(low + (1f - Mathf.Min(1f, u / 0.45f)) * (high - low) * 0.35f, high, v), lift = 0.007f;
             if (u <= corner)
             {
-                float outer = WidthAt(Tail, y), x = Mathf.Lerp(Keys[0][3] * (spec.Boxy ? 0.70f : 0.42f), outer, u / corner);
+                float outer = WidthAt(Tail, y), x = Mathf.Lerp(Keys[0][3] * (tailed.Boxy ? 0.70f : 0.42f), outer, u / corner);
                 Vector3 p = End(x, y, false);
                 return P(side * (p.x + lift * u), p.y, p.z - lift);
             }
@@ -463,16 +468,16 @@ namespace RallyCar
             int sides = fine ? 28 : 10;
             for (int side = -1; side <= 1; side += 2)
             {
-                if (spec.Round4 > 0f)
+                if (nosed.Round4 > 0f)
                 {
                     // Farol redondo embutido: aro preto, lente e anel.
-                    float rr = spec.Round4;
+                    float rr = nosed.Round4;
                     Vector3 c = End(side * (WidthAt(Nose, brow - 0.1f) - rr - 0.035f), Height(Nose, 0.955f) - rr - 0.008f, true);
                     Set(m, 0f, Rubber);
                     m.Cylinder(c - P(0f, 0f, 0.05f), c + P(0f, 0f, 0.016f), rr * 1.16f, rr * 1.10f, sides, Dark, Dark);
                     Lens(m, c + P(0f, 0f, 0.018f), rr);
                 }
-                else if (spec.Round || spec.Open)
+                else if (nosed.Round || spec.Open)
                 {
                     // Farol redondo, de carro antigo, com aro cromado.
                     float x = side * (spec.Open ? 0.30f : wide * 0.76f), y = brow - (spec.Open ? -0.10f : 0.115f), z = Nose - (spec.Open ? 0.18f : 0.085f);
@@ -484,15 +489,15 @@ namespace RallyCar
                 else
                 {
                     int s = side;
-                    float tall = spec.LampTall, from = Nose - (spec.Boxy ? 0.24f : 0.42f);
+                    float tall = nosed.LampTall, from = Nose - (nosed.Boxy ? 0.24f : 0.42f);
                     Strip(m, (u, v) => LampPoint(u, v, s, from, tall), side, HeadLight);
                 }
-                if (spec.RoundTail > 0)
+                if (tailed.RoundTail > 0)
                 {
                     // Lanternas redondas: uma ou duas de cada lado.
-                    for (int i = 0; i < spec.RoundTail; i++)
+                    for (int i = 0; i < tailed.RoundTail; i++)
                     {
-                        float rr = spec.RoundTail > 1 ? 0.066f - 0.012f * i : 0.074f;
+                        float rr = tailed.RoundTail > 1 ? 0.066f - 0.012f * i : 0.074f;
                         Vector3 c = End(side * (back[3] * 0.80f - i * 0.165f), high, false);
                         Set(m, 0f, Rubber);
                         m.Cylinder(c + P(0f, 0f, 0.03f), c - P(0f, 0f, 0.016f), rr * 1.16f, rr * 1.12f, sides, Black, Black);
@@ -500,7 +505,7 @@ namespace RallyCar
                         m.Cylinder(c - P(0f, 0f, 0.012f), c - P(0f, 0f, 0.024f), rr, rr * 0.86f, sides, new Color(0.5f, 0.5f, 0f, 1f), new Color(0.5f, 0.5f, 0f, 1f));
                     }
                 }
-                else if (spec.Round)
+                else if (tailed.Round)
                 {
                     Set(m, 0f, Metal);
                     Vector3 c = End(side * back[3] * 0.72f, high, false);
@@ -511,31 +516,32 @@ namespace RallyCar
                 else
                 {
                     int s = side;
-                    float half = spec.Boxy ? 0.15f : 0.068f;
+                    float half = tailed.Boxy ? 0.15f : 0.068f;
                     Strip(m, (u, v) => TailPoint(u, v, s, high - half, high + half), side, BrakeLight);
                 }
             }
             // Grade de cima, entrada de ar grande e nichos do para-choque.
-            float tallNose = nose[2] - nose[1], lampLow = Height(Nose, 0.955f) - spec.LampTall;
-            if (spec.Face != null) Mouth(m, spec.Face);
+            float tallNose = nose[2] - nose[1], lampLow = Height(Nose, 0.955f) - nosed.LampTall;
+            if (nosed.Face != null) Mouth(m, nosed.Face);
             else if (!spec.Open)
             {
-                float gy1 = Height(Nose, 0.90f), gy0 = spec.Boxy ? Height(Nose, 0.46f) : Mathf.Max(lampLow + 0.045f, Height(Nose, 0.68f));
-                float inner = spec.Round ? wide * 0.55f : WidthAt(Nose, gy1) - (spec.Boxy ? 0.24f : 0.19f);
+                float gy1 = Height(Nose, 0.90f), gy0 = nosed.Boxy ? Height(Nose, 0.46f) : Mathf.Max(lampLow + 0.045f, Height(Nose, 0.68f));
+                float inner = nosed.Round ? wide * 0.55f : WidthAt(Nose, gy1) - (nosed.Boxy ? 0.24f : 0.19f);
                 Face(m, true, gy0, gy1, inner * 0.92f, inner, 0.004f, Grille, Black, true);
                 // Emblema.
                 Set(m, 0f, Metal);
                 Vector3 e = End(0f, (gy0 + gy1) * 0.5f, true);
                 m.Cylinder(e, e + P(0f, 0f, 0.012f), 0.028f, 0.024f, sides, Steel, Steel);
                 float low1 = gy0 - 0.045f, low0 = nose[1] + tallNose * 0.06f;
-                if (!spec.Round && low1 - low0 > 0.05f) Face(m, true, low0, low1, wide * 0.72f, wide * 0.58f, 0.004f, Grille, Black, true);
-                if (fine && !spec.Boxy && !spec.Round && low1 - low0 > 0.08f)
+                if (!nosed.Round && low1 - low0 > 0.05f) Face(m, true, low0, low1, wide * 0.72f, wide * 0.58f, 0.004f, Grille, Black, true);
+                if (fine && !nosed.Boxy && !nosed.Round && low1 - low0 > 0.08f)
                     for (int side = -1; side <= 1; side += 2) Face(m, true, low0 + 0.02f, low1 - 0.005f, 0.045f, 0.055f, 0.005f, Rubber, Black, false, side * wide * 0.84f);
             }
             else { Set(m, 0f, Rubber); m.Box(P(0f, mid, Nose - 0.008f), P(wide * 1.38f, 0.13f, 0.03f), Black); }
             Set(m, 0f, Rubber);
-            if (!spec.Open && !spec.Round) Bar(m, P(0f, nose[1] - 0.004f, Nose - 0.02f), P(wide * 1.90f, 0.022f, 0.15f), Dark);
-            if (spec.Round) { Set(m, 0f, Metal); Bar(m, P(0f, nose[1] + 0.06f, Nose + 0.035f), P(wide * 1.95f, 0.055f, 0.03f), Steel); Bar(m, P(0f, back[1] + 0.07f, Tail - 0.04f), P(back[3] * 1.95f, 0.055f, 0.03f), Steel); }
+            if (!spec.Open && !nosed.Round) Bar(m, P(0f, nose[1] - 0.004f, Nose - 0.02f), P(wide * 1.90f, 0.022f, 0.15f), Dark);
+            if (nosed.Round) { Set(m, 0f, Metal); Bar(m, P(0f, nose[1] + 0.06f, Nose + 0.035f), P(wide * 1.95f, 0.055f, 0.03f), Steel); }
+            if (tailed.Round) { Set(m, 0f, Metal); Bar(m, P(0f, back[1] + 0.07f, Tail - 0.04f), P(back[3] * 1.95f, 0.055f, 0.03f), Steel); }
             Set(m, 0f, Metal);
             m.Box(P(0f, Keys[Keys.Length - 3][1] - 0.005f, Nose - 0.30f), P(wide * 1.35f, 0.03f, 0.34f), Steel);
             // Faróis auxiliares.
@@ -553,19 +559,19 @@ namespace RallyCar
                 for (int i = 0; i < 4; i++) Spot(m, (i - 1.5f) * 0.27f, y, z, 0.85f);
             }
             // Barra de proteção dos utilitários.
-            if (spec.Boxy && !spec.Clean)
+            if (nosed.Boxy && !nosed.Clean)
             {
                 Set(m, 0f, Metal);
                 for (int side = -1; side <= 1; side += 2)
                     m.Tube(new[] { P(side * 0.34f, mid - 0.24f, Nose - 0.02f), P(side * 0.34f, mid - 0.10f, Nose + 0.09f), P(side * 0.32f, brow + 0.03f, Nose + 0.08f), P(0f, brow + 0.05f, Nose + 0.09f) }, 0.026f, 8, Dark, false);
             }
             // Placa, friso escuro entre as lanternas e defletor de baixo.
-            float plate = spec.Open || spec.Boxy || spec.Round ? high : high - 0.005f;
-            if (!spec.Open && !spec.Round && !spec.Boxy) Face(m, false, high - 0.050f, high + 0.050f, back[3] * 0.40f, back[3] * 0.40f, 0.004f, Rubber, Black, false);
-            if (!spec.Open && !spec.Round)
+            float plate = spec.Open || tailed.Boxy || tailed.Round ? high : high - 0.005f;
+            if (!spec.Open && !tailed.Round && !tailed.Boxy) Face(m, false, high - 0.050f, high + 0.050f, back[3] * 0.40f, back[3] * 0.40f, 0.004f, Rubber, Black, false);
+            if (!spec.Open && !tailed.Round)
             {
                 // Para-choque de trás: base preta, emenda e refletores.
-                float bottom = Height(Tail, 0.02f), seam = Height(Tail, spec.Boxy ? 0.40f : 0.47f);
+                float bottom = Height(Tail, 0.02f), seam = Height(Tail, tailed.Boxy ? 0.40f : 0.47f);
                 Face(m, false, bottom, Height(Tail, 0.27f), back[3] * 0.80f, back[3] * 0.66f, 0.005f, Rubber, Dark, false);
                 Face(m, false, seam, seam + 0.005f, back[3] * 0.86f, back[3] * 0.86f, 0.0025f, Rubber, Black, false);
                 for (int side = -1; side <= 1; side += 2)
@@ -575,7 +581,7 @@ namespace RallyCar
                 }
             }
             // Filete aceso ligando as duas lanternas.
-            if (!spec.Open && !spec.Round && !spec.Boxy) Face(m, false, high + 0.052f, high + 0.066f, back[3] * 0.44f, back[3] * 0.44f, 0.008f, BrakeLight, new Color(0.5f, 0.17f, 0f, 1f), false);
+            if (!spec.Open && !tailed.Round && !tailed.Boxy) Face(m, false, high + 0.052f, high + 0.066f, back[3] * 0.44f, back[3] * 0.44f, 0.008f, BrakeLight, new Color(0.5f, 0.17f, 0f, 1f), false);
             Vector3 at = End(0f, plate, false);
             Set(m, 0f, Paint);
             m.Box(at - P(0f, 0f, 0.012f), P(0.40f, 0.105f, 0.012f), White);
@@ -590,7 +596,7 @@ namespace RallyCar
         /// <summary>Grade e para-choque dos carros de rua, conforme a ficha.</summary>
         void Mouth(MeshBuilder m, Front f)
         {
-            float wide = Keys[Keys.Length - 1][3], y0 = Height(Nose, f.Low), y1 = Height(Nose, f.High), full = WidthAt(Nose, y1) - (spec.Round4 > 0f ? spec.Round4 * 2f + 0.09f : spec.Boxy ? 0.225f : 0.175f);
+            float wide = Keys[Keys.Length - 1][3], y0 = Height(Nose, f.Low), y1 = Height(Nose, f.High), full = WidthAt(Nose, y1) - (nosed.Round4 > 0f ? nosed.Round4 * 2f + 0.09f : nosed.Boxy ? 0.225f : 0.175f);
             float a = full * f.WideLow, b = full * f.WideHigh;
             Color edge = f.Frame == 2 ? new Color(0.72f, 0.03f, 0.03f, 1f) : f.Frame == 3 ? Black : Steel;
             if (y1 - y0 > 0.02f && f.Style == Front.Fill.Twin)
@@ -619,7 +625,7 @@ namespace RallyCar
                 if (f.Frame > 0) Face(m, true, y0 - 0.016f, y1 + 0.014f, a + 0.020f, b + 0.020f, 0.005f, f.Frame == 1 ? Metal : Rubber, edge, false);
                 bool mesh = f.Style == Front.Fill.Mesh || f.Style == Front.Fill.Block;
                 Face(m, true, y0, y1, a, b, 0.010f, mesh ? Grille : Rubber, Black, mesh);
-                int bars = f.Style == Front.Fill.Bars ? 15 : 0, slats = f.Style == Front.Fill.Slats ? (spec.Round4 > 0f ? 5 : 3) : 0;
+                int bars = f.Style == Front.Fill.Bars ? 15 : 0, slats = f.Style == Front.Fill.Slats ? (nosed.Round4 > 0f ? 5 : 3) : 0;
                 for (int i = 0; i < bars && fine; i++)
                 {
                     float u = (i + 0.5f) / bars * 2f - 1f;
@@ -628,7 +634,7 @@ namespace RallyCar
                 for (int i = 0; i < slats; i++)
                 {
                     float t = (i + 0.5f) / slats, y = Mathf.Lerp(y0, y1, t), w = Mathf.Lerp(a, b, t) * 0.975f;
-                    Face(m, true, y - 0.011f, y + 0.011f, w, w, 0.018f, spec.Round4 > 0f ? Rubber : Metal, spec.Round4 > 0f ? Dark : Steel, false);
+                    Face(m, true, y - 0.011f, y + 0.011f, w, w, 0.018f, nosed.Round4 > 0f ? Rubber : Metal, nosed.Round4 > 0f ? Dark : Steel, false);
                 }
                 if (f.Style == Front.Fill.Block)
                 {
@@ -638,7 +644,7 @@ namespace RallyCar
                     Set(m, 0f, Metal);
                     if (fine) StrokeText.Write(m, Nicknames.Plate(spec.Name), (x, h) => End(-x, y + h, true) + P(0f, 0f, 0.0245f), 0.0075f, Steel, 2.2f, 4);
                 }
-                else if (!spec.Low && f.Style != Front.Fill.Bars)
+                else if (!nosed.Low && f.Style != Front.Fill.Bars)
                 {
                     // Emblema liso, sem marca.
                     Set(m, 0f, Metal);
@@ -651,7 +657,7 @@ namespace RallyCar
             if (f.Corners && fine)
                 for (int side = -1; side <= 1; side += 2)
                 {
-                    float c0 = Height(Nose, 0.12f), c1 = Height(Nose, spec.Boxy ? 0.40f : 0.46f);
+                    float c0 = Height(Nose, 0.12f), c1 = Height(Nose, nosed.Boxy ? 0.40f : 0.46f);
                     Face(m, true, c0, c1, 0.070f, 0.046f, 0.006f, Rubber, Black, false, side * wide * 0.83f, 4);
                     // Farolete de neblina.
                     Set(m, 0f, Metal);
@@ -661,15 +667,15 @@ namespace RallyCar
             Set(m, 0f, Rubber);
             Bar(m, P(0f, Keys[Keys.Length - 1][1] - 0.004f, Nose - 0.03f), P(wide * 1.86f, 0.026f, 0.17f), Dark);
             if (f.RedLip) { Set(m, 0f, Paint); Bar(m, P(0f, Keys[Keys.Length - 1][1] - 0.010f, Nose + 0.050f), P(wide * 1.80f, 0.010f, 0.012f), new Color(0.72f, 0.03f, 0.03f, 1f)); Set(m, 0f, Rubber); }
-            if (spec.Bumper)
+            if (nosed.Bumper)
             {
                 // Para-choque preto saliente, na frente e atrás.
-                float tall = spec.Boxy ? 0.15f : 0.085f, fy = Height(Nose, spec.Boxy ? 0.20f : 0.36f), ry = Height(Tail, spec.Boxy ? 0.16f : 0.30f);
+                float tall = nosed.Boxy ? 0.15f : 0.085f, fy = Height(Nose, nosed.Boxy ? 0.20f : 0.36f), ry = Height(Tail, nosed.Boxy ? 0.16f : 0.30f);
                 Bar(m, P(0f, fy, Nose + 0.045f), P(wide * 2.02f, tall, 0.13f), Dark);
-                Bar(m, P(0f, ry, Tail - 0.045f), P(Keys[0][3] * 2.02f, tall, 0.13f), Dark);
+                if (tailed.Bumper) Bar(m, P(0f, ry, Tail - 0.045f), P(Keys[0][3] * 2.02f, tall, 0.13f), Dark);
             }
             // Placa preta com o nome sorteado.
-            Vector3 at = End(0f, Height(Nose, f.Plate), true) + P(0f, 0f, spec.Bumper ? 0.122f : 0.030f);
+            Vector3 at = End(0f, Height(Nose, f.Plate), true) + P(0f, 0f, nosed.Bumper ? 0.122f : 0.030f);
             Set(m, 0f, Rubber);
             m.Box(at, P(0.38f, 0.092f, 0.014f), Black);
             Set(m, 0f, Paint);
@@ -1112,6 +1118,7 @@ namespace RallyCar
             // O desenho base tem raio 0,331 e largura 0,23: estica para as medidas do carro.
             float radial = spec.WheelRadius / 0.331f, wide = spec.TyreWidth / 0.23f;
             for (int i = 0; i < m.Vertices.Count; i++) { Vector3 v = m.Vertices[i]; m.Vertices[i] = P(v.x * wide, v.y * radial, v.z * radial); }
+            Thorns(m, side);
             return m.Smoothed(40f);
         }
 

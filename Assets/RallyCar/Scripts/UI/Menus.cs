@@ -9,7 +9,7 @@ namespace RallyCar
     /// <summary>Menu principal, garagem com loja e personalização, escolha de mapa, opções, editor de controles, pausa e resultado.</summary>
     public class Menus : MonoBehaviour
     {
-        enum Page { None, Home, Garage, Workshop, Parts, Maps, Options, Layout, Install, Pause, Finish, World }
+        enum Page { None, Home, Garage, Workshop, Parts, Creator, Maps, Options, Layout, Install, Pause, Finish, World }
 
         public static readonly string[] TierNames = { "BAIXA", "MÉDIA", "ALTA" };
         static readonly string[] LevelNames = { "FÁCIL", "MÉDIA", "DIFÍCIL" };
@@ -42,7 +42,8 @@ namespace RallyCar
         readonly Text[] partValues = new Text[10];
         readonly Image[] partSwatches = new Image[10];
         int shownCar;
-        GameObject partsButton;
+        GameObject partsButton, creatorButton;
+        RectTransform leaveGarage;
         // Peças: nível que está sendo olhado em cada uma, que pode ainda não ser do jogador.
         CarParts viewed = new CarParts();
         readonly Text[] tuneValues = new Text[CarParts.Count], tuneEffects = new Text[CarParts.Count];
@@ -77,6 +78,7 @@ namespace RallyCar
             BuildGarage();
             BuildWorkshop();
             BuildParts();
+            BuildCreator();
             BuildMaps();
             BuildPause();
             BuildFinish();
@@ -108,7 +110,7 @@ namespace RallyCar
         {
             shownCar = Profile.Car;
             shownMap = Profile.Map;
-            if (page != Page.None) Go(page == Page.Garage || page == Page.Workshop || page == Page.Parts ? Page.Home : page);
+            if (page != Page.None) Go(page == Page.Garage || page == Page.Workshop || page == Page.Parts || page == Page.Creator ? Page.Home : page);
         }
 
         void OnResults() { if (page == Page.Finish) RefreshFinish(); }
@@ -130,13 +132,14 @@ namespace RallyCar
             wallet.gameObject.SetActive(next == Page.Home || next == Page.Garage || next == Page.Parts || next == Page.Maps || next == Page.Finish);
             if (coins != null) coins.text = CoinText;
             // O carro vai para o lado livre da tela.
-            race.CameraRig.Shift = next == Page.Home || next == Page.Garage || next == Page.Workshop || next == Page.Finish ? 0.36f : next == Page.Parts ? 0.46f : 0f;
+            race.CameraRig.Shift = next == Page.Home || next == Page.Garage || next == Page.Workshop || next == Page.Finish ? 0.36f : next == Page.Parts || next == Page.Creator ? 0.46f : 0f;
             switch (next)
             {
                 case Page.Home: RefreshHome(); break;
                 case Page.Garage: RefreshGarage(); break;
                 case Page.Workshop: RefreshWorkshop(); break;
                 case Page.Parts: OpenParts(); break;
+                case Page.Creator: RefreshCreator(); break;
                 case Page.Maps: RefreshMaps(); StartCoroutine(DrawRoutes()); break;
                 case Page.Options: RefreshOptions(); break;
                 case Page.World: OpenWorld(); break;
@@ -157,7 +160,7 @@ namespace RallyCar
             if (page == Page.World && k.mKey.wasPressedThisFrame && Time.frameCount > openedAt) { CloseWorld(); return; }
             if (!k.escapeKey.wasPressedThisFrame) return;
             if (page == Page.Garage || page == Page.Maps) Home();
-            else if (page == Page.Workshop) Go(Page.Garage);
+            else if (page == Page.Workshop || page == Page.Creator) Go(Page.Garage);
             else if (page == Page.Parts) CloseParts();
             else if (page == Page.World) CloseWorld();
             else if (page == Page.Options || page == Page.Install) Go(before);
@@ -267,7 +270,8 @@ namespace RallyCar
             workButton = workLabel.transform.parent.gameObject;
             buyLabel = Press(c, TopLeft, 40f, -630f, 540f, 110f, "COMPRAR", 50, UiKit.Red, BuyCar);
             buyButton = buyLabel.transform.parent.gameObject;
-            Press(c, TopLeft, 40f, -756f, 540f, 100f, "VOLTAR", 42, Quiet, Home);
+            creatorButton = Press(c, TopLeft, 40f, -756f, 262f, 100f, "CRIADOR", 46, UiKit.Red, delegate { Go(Page.Creator); }).transform.parent.gameObject;
+            leaveGarage = (RectTransform)Press(c, TopLeft, 318f, -756f, 262f, 100f, "VOLTAR", 42, Quiet, Home).transform.parent;
             // Setas grandes dos dois lados do carro.
             Press(m, BottomRight, -760f, 60f, 130f, 130f, "‹", 110, UiKit.Solid, delegate { TurnCar(-1); });
             Press(m, BottomRight, -70f, 60f, 130f, 130f, "›", 110, UiKit.Solid, delegate { TurnCar(1); });
@@ -316,6 +320,9 @@ namespace RallyCar
             for (int i = 0; i < bars.Length; i++) bars[i].anchorMax = new Vector2(0.08f + 0.92f * notes[i], 1f);
             workButton.SetActive(mine);
             partsButton.SetActive(mine);
+            creatorButton.SetActive(mine);
+            leaveGarage.anchoredPosition = new Vector2(mine ? 318f : 40f, -756f);
+            leaveGarage.sizeDelta = new Vector2(mine ? 262f : 540f, 100f);
             buyButton.SetActive(!mine);
             bool enough = Profile.CanPay(s.Price);
             buyLabel.text = enough ? "COMPRAR  " + s.Price : "FALTAM " + (s.Price - Profile.Coins) + " MOEDAS";
@@ -449,7 +456,7 @@ namespace RallyCar
                 tuneValues[i].text = CarParts.LevelName(CarSpec.All[shownCar], i, level) + "\n" + (owned ? "MONTADO" : CarParts.Price(CarSpec.All[shownCar], i, level) + " MOEDAS");
                 tuneValues[i].color = owned ? UiKit.Paper : UiKit.Amber;
             }
-            CarSpec now = Profile.Spec(shownCar), next = viewed.Apply(CarSpec.All[shownCar]);
+            CarSpec now = Profile.Spec(shownCar), next = CarBuild.Apply(viewed.Apply(CarSpec.All[shownCar]), Profile.Look(shownCar));
             tuneSheet.text = now.Name + "   " + Swap(now.Horsepower, next.Horsepower) + " cv   " + Swap(Mathf.RoundToInt(now.Mass), Mathf.RoundToInt(next.Mass)) + " kg   "
                 + Swap(Mathf.RoundToInt(now.TopSpeedKmh), Mathf.RoundToInt(next.TopSpeedKmh)) + " km/h";
             int cost = PartsCost();
@@ -459,6 +466,82 @@ namespace RallyCar
         }
 
         static string Swap(int now, int next) { return now == next ? now.ToString() : now + " > " + next; }
+
+        // ------------------------------------------------------------ criador de carros
+        static readonly string[] BuildNames = { "FRENTE", "TRASEIRA", "CABINE", "KIT DO CARRO", "BLINDAGEM", "ESPINHOS NA RODA" };
+        readonly Text[] buildValues = new Text[6], buildEffects = new Text[6];
+        Text buildSheet;
+
+        void BuildCreator()
+        {
+            RectTransform m = New(Page.Creator, false);
+            Swipe(m);
+            RectTransform c = UiKit.Rect("Criador", m, Left, 40f, 0f, 1000f, 860f);
+            ui.Box(c, ui.Panel, UiKit.Solid, true);
+            buildSheet = ui.Label(UiKit.Rect("Ficha", c, TopLeft, 34f, -18f, 940f, 60f), "", 40, UiKit.Amber, TextAnchor.MiddleLeft, true);
+            for (int i = 0; i < BuildNames.Length; i++)
+            {
+                int part = i;
+                RectTransform r = UiKit.Rect(BuildNames[i], c, TopLeft, 30f, -92f - i * 104f, 940f, 96f);
+                ui.Box(r, ui.Panel, Quiet, false);
+                ui.Label(UiKit.Rect("Nome", r, TopLeft, 22f, -8f, 420f, 42f), BuildNames[i], 36, UiKit.Paper, TextAnchor.MiddleLeft, true);
+                buildEffects[i] = ui.Label(UiKit.Rect("Efeito", r, TopLeft, 22f, -52f, 510f, 36f), "", 24, UiKit.Soft, TextAnchor.MiddleLeft, false);
+                Press(r, Right, -324f, 0f, 80f, 96f, "‹", 64, Quiet, delegate { Rebuild(part, -1); });
+                buildValues[i] = ui.Label(UiKit.Rect("Valor", r, TopRight, -82f, -9f, 240f, 78f), "", 32, UiKit.Paper, TextAnchor.MiddleCenter, true);
+                Press(r, Right, 0f, 0f, 80f, 96f, "›", 64, Quiet, delegate { Rebuild(part, 1); });
+            }
+            Press(c, TopLeft, 30f, -732f, 300f, 104f, "PRONTO", 48, UiKit.Red, delegate { Go(Page.Garage); });
+            Press(c, TopLeft, 346f, -732f, 300f, 104f, "MISTURAR", 46, Quiet, Mix);
+            Press(c, TopLeft, 662f, -732f, 308f, 104f, "ORIGINAL", 42, Quiet, delegate
+            {
+                CarLook l = Profile.Look(shownCar);
+                l.Nose = l.Tail = l.Cab = l.Kit = l.Armor = l.Spikes = 0;
+                Rebuilt();
+            });
+        }
+
+        void Rebuild(int part, int way)
+        {
+            Profile.Look(shownCar).Step(10 + part, way, CarSpec.All[shownCar]);
+            Rebuilt();
+        }
+
+        /// <summary>Sorteia uma mistura inteira.</summary>
+        void Mix()
+        {
+            CarLook l = Profile.Look(shownCar);
+            for (int part = 10; part < 16; part++)
+                for (int k = Random.Range(0, 15); k > 0; k--) l.Step(part, 1, CarSpec.All[shownCar]);
+            Rebuilt();
+        }
+
+        void Rebuilt()
+        {
+            Profile.SaveLook(shownCar);
+            race.Refit();
+            RefreshCreator();
+        }
+
+        void RefreshCreator()
+        {
+            CarLook l = Profile.Look(shownCar);
+            CarSpec own = CarSpec.All[shownCar], now = Profile.Spec(shownCar);
+            Kit kit = Kit.Of(own);
+            int[] from = { l.Nose, l.Tail, l.Cab };
+            for (int i = 0; i < 3; i++)
+            {
+                CarSpec d = Kit.Donor(from[i]);
+                buildValues[i].text = d == null ? "ORIGINAL" : d.Name;
+                buildEffects[i].text = own.Open ? "Carro de tubos não troca a lataria" : d == null ? "A peça deste carro" : "Veio de outro carro: " + d.Kind;
+            }
+            buildValues[3].text = l.Kit > 0 ? kit.Name : "SEM KIT";
+            buildEffects[3].text = l.Kit > 0 ? kit.Effect : "Só este carro tem: " + kit.Name;
+            buildValues[4].text = CarBuild.Armors[l.Armor];
+            buildEffects[4].text = l.Armor > 0 ? CarBuild.ArmorEffects[l.Armor] : "Protege das batidas e empurra a terra";
+            buildValues[5].text = CarBuild.Spikes[l.Spikes];
+            buildEffects[5].text = l.Spikes > 0 ? CarBuild.SpikeEffects[l.Spikes] : "Para furar o pneu dos outros";
+            buildSheet.text = now.Name + "   " + now.Horsepower + " cv   " + Mathf.RoundToInt(now.Mass) + " kg   " + Mathf.RoundToInt(now.TopSpeedKmh) + " km/h";
+        }
 
         // ------------------------------------------------------------ mapas
         void BuildMaps()

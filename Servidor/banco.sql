@@ -163,7 +163,7 @@ create or replace function interno.ver_sala(p_codigo text, c interno.contas) ret
 $$;
 
 create or replace function interno.carro_ok(p_carro text, p_visual text) returns boolean language sql immutable set search_path = '' as
-$$ select p_carro ~ '^[a-z]{2,20}$' and p_visual ~ '^[0-9]{1,2}(,[0-9]{1,2}){9}$' $$;
+$$ select p_carro ~ '^[a-z]{2,20}$' and p_visual ~ '^[0-9]{1,2}(,[0-9]{1,2}){9}((,[0-9]{1,2}){6})?$' $$;
 
 create or replace function interno.mapa_ok(p_mapa text) returns boolean language sql immutable set search_path = '' as
 $$ select p_mapa in ('neve', 'serra', 'terra', 'aberto', 'litoral', 'canion', 'outono', 'neon', 'mundo') $$;

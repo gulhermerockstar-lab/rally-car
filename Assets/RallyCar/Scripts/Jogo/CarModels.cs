@@ -24,7 +24,7 @@ namespace RallyCar
 
         public static Set Take(CarSpec spec, CarLook look)
         {
-            string key = spec.Key + "/" + look.Wing + "/" + look.Number + "/" + look.Wheel + "/" + spec.PipeSize.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + (spec.Cylinders >= 6 ? "d" : "") + (spec.Clean ? spec.Name : "");
+            string key = spec.Key + "/" + look.Wing + "/" + look.Shape + "/" + look.Number + "/" + look.Wheel + "/" + spec.PipeSize.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + (spec.Cylinders >= 6 ? "d" : "") + (spec.Clean ? spec.Name : "");
             for (int i = 0; i < sets.Count; i++)
                 if (sets[i].Key == key && sets[i].Body != null)
                 {

@@ -170,19 +170,48 @@ namespace RallyCar
 
         float frontBrake, rearBrake, handbrake;
 
+        /// <summary>O jeito de andar deste carro.</summary>
+        Kit way;
+
+        /// <summary>Segundos desde o último conserto em que os espinhos dos outros ainda não furam.</summary>
+        public float Grace { get; private set; }
+
+        /// <summary>Espinho de outro carro na roda "i": o pneu estoura.</summary>
+        public bool Pierce(int i)
+        {
+            if (Puppet || Wrecked || Grace > 0f || Tyres[i] != Tyre.Fine) return false;
+            worn[i] = Mathf.Max(worn[i], 0.5f);
+            SetTyre(i, Tyre.Burst);
+            return true;
+        }
+
+        /// <summary>Resistência do carro a girar: a das duas caixas da carroceria, vezes o temperamento dele. Não muda com os amassados.</summary>
+        void Inertia(CarSpec spec)
+        {
+            float length = (spec.Keys[spec.Keys.Length - 1][0] - spec.Keys[0][0]) * 0.95f, wide = spec.HalfTrack * 2.05f, low = Mathf.Max(0.3f, spec.Cabin[6] - 0.44f), high = spec.Cabin[7] - spec.Cabin[6] + 0.15f, deep = Mathf.Max(0.8f, spec.Cabin[3] - spec.Cabin[4] + 0.5f), cab = spec.Cabin[5] * 2.1f;
+            float v1 = length * wide * low, v2 = deep * cab * high, m1 = spec.Mass * v1 / (v1 + v2), m2 = spec.Mass - m1;
+            float y1 = 0.36f + low * 0.5f - spec.MassHeight, y2 = spec.Cabin[6] + high * 0.5f - spec.MassHeight;
+            Body.inertiaTensorRotation = Quaternion.identity;
+            Body.inertiaTensor = new Vector3(
+                m1 * ((length * length + low * low) / 12f + y1 * y1) + m2 * ((deep * deep + high * high) / 12f + y2 * y2),
+                (m1 * (length * length + wide * wide) + m2 * (deep * deep + cab * cab)) / 12f * way.Inertia,
+                m1 * ((wide * wide + low * low) / 12f + y1 * y1) + m2 * ((cab * cab + high * high) / 12f + y2 * y2));
+        }
+
         /// <summary>Aplica a ficha do carro ao Rigidbody, às rodas e ao motor.</summary>
         public void Configure(CarSpec spec, float raise)
         {
             Spec = spec;
+            way = Kit.Of(spec);
             Raise = raise;
             Body = GetComponent<Rigidbody>();
             Body.mass = spec.Mass;
-            Body.centerOfMass = new Vector3(0f, spec.MassHeight, (spec.FrontAxle + spec.RearAxle) * 0.5f + 0.06f);
-            Body.ResetInertiaTensor();
+            Body.centerOfMass = new Vector3(0f, spec.MassHeight, (spec.FrontAxle + spec.RearAxle) * 0.5f + way.Balance);
+            Inertia(spec);
             Drivetrain.Configure(spec);
             float heavy = spec.Mass / 1250f * spec.Brakes;
-            frontBrake = 2300f * heavy;
-            rearBrake = 1500f * heavy;
+            frontBrake = 3800f * way.BrakeFront * heavy;
+            rearBrake = 3800f * (1f - way.BrakeFront) * heavy;
             handbrake = 4200f * spec.Mass / 1250f;
             Shape(spec);
             for (int i = 0; i < 4; i++)
@@ -193,8 +222,9 @@ namespace RallyCar
                 w.suspensionDistance = spec.Travel;
                 JointSpring s = w.suspensionSpring;
                 // Mola mais macia: a carroceria mergulha na freada, senta na arrancada e inclina na curva.
-                s.spring = spec.Spring * Soft;
-                s.damper = spec.Damper * 0.86f;
+                float stiff = i < 2 ? way.Nose : 2f - way.Nose;
+                s.spring = spec.Spring * Soft * stiff;
+                s.damper = spec.Damper * 0.86f * Mathf.Sqrt(stiff);
                 s.targetPosition = 0.5f;
                 w.suspensionSpring = s;
                 w.forceAppPointDistance = 0.12f;
@@ -220,6 +250,7 @@ namespace RallyCar
         public void Mend()
         {
             Health = 1f;
+            Grace = 3f;
             Wrecked = false;
             stalled = Draft = 0f;
             for (int i = 0; i < 4; i++) { worn[i] = 0f; SetTyre(i, Tyre.Fine); }
@@ -239,6 +270,7 @@ namespace RallyCar
         /// <param name="into">Direção em que a lataria foi empurrada.</param>
         void Hurt(Vector3 point, Vector3 into, float change)
         {
+            change *= 1f - Mathf.Min(0.7f, Spec.Tough); // a blindagem segura a pancada
             if (change < Scratch) return;
             // A lataria cede fácil e absorve a pancada; a mecânica, protegida atrás dela, só sofre nas batidas fortes.
             if (!Puppet && change > 13f) stalled = Mathf.Max(stalled, Mathf.Min(0.8f, change * 0.03f));
@@ -270,9 +302,9 @@ namespace RallyCar
             if (LowerBox == null || CabinBox == null) return;
             // Acima do chão, para as rodas cuidarem do contato com a pista.
             float[] tail = spec.Keys[0], nose = spec.Keys[spec.Keys.Length - 1];
-            float length = nose[0] - tail[0], low = 0.36f + spec.Lift, belt = spec.Cabin[6] + spec.Lift, roof = spec.Cabin[7] + spec.Lift;
-            LowerBox.center = new Vector3(0f, (low + belt - 0.08f) * 0.5f, (nose[0] + tail[0] + crushRear - crushFront) * 0.5f);
-            LowerBox.size = new Vector3(spec.Open ? 1.3f : spec.HalfTrack * 2.05f, belt - 0.08f - low, length * 0.95f - crushFront - crushRear);
+            float length = nose[0] - tail[0], plough = spec.Armor > 2 ? 0.42f : 0f, low = 0.36f + spec.Lift, belt = spec.Cabin[6] + spec.Lift, roof = spec.Cabin[7] + spec.Lift;
+            LowerBox.center = new Vector3(0f, (low + belt - 0.08f) * 0.5f, (nose[0] + tail[0] + crushRear - crushFront + plough) * 0.5f);
+            LowerBox.size = new Vector3(spec.Open ? 1.3f : spec.HalfTrack * 2.05f, belt - 0.08f - low, length * 0.95f - crushFront - crushRear + plough);
             CabinBox.center = new Vector3(0f, (belt - 0.15f + roof) * 0.5f, (spec.Cabin[3] + spec.Cabin[4]) * 0.5f);
             CabinBox.size = new Vector3(spec.Cabin[5] * 2.1f, roof - belt + 0.15f, Mathf.Max(0.8f, spec.Cabin[3] - spec.Cabin[4] + 0.5f));
         }
@@ -323,6 +355,7 @@ namespace RallyCar
 
         public void Simulate(float dt)
         {
+            if (Engaged) Grace -= dt;
             Vector3 position = Body.position, velocity = Body.linearVelocity;
             Quaternion rotation = Body.rotation;
             Vector3 forward = rotation * Vector3.forward, right = rotation * Vector3.right, up = rotation * Vector3.up;
@@ -392,6 +425,10 @@ namespace RallyCar
             if (TrackLayout.Soft(surface) || surface == Surface.Grass) g = Mathf.Lerp(g, 0.95f, Spec.OffRoad * 0.6f);
             g *= Spec.Grip * (Tyres[i] == Tyre.Fine ? 1f : Tyres[i] == Tyre.Burst ? 0.62f : 0.42f);
             WheelFrictionCurve f = Wheels[i].forwardFriction, s = Wheels[i].sidewaysFriction;
+            // Cada carro avisa do seu jeito: uns agarram cedo e soltam de vez, outros escorregam macio.
+            s.extremumSlip = way.Bite;
+            s.asymptoteSlip = way.Bite * 2.9f;
+            s.asymptoteValue = way.Slide * s.extremumValue;
             f.stiffness = g * 1.05f;
             s.stiffness = g * (rear ? 1.0f - 0.10f * hand : 0.98f);
             Wheels[i].forwardFriction = f;

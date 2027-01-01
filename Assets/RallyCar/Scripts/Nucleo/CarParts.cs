@@ -40,8 +40,22 @@ namespace RallyCar
             new[] { 0, 300, 700, 1500 }, new[] { 0, 250, 700 }, new[] { 0, 300, 800 }, new[] { 0, 500, 1300 }
         };
 
-        public static string LevelName(CarSpec car, int part, int level) { return Levels[part][level]; }
-        public static string Effect(CarSpec car, int part, int level) { return Effects[part][level]; }
+        public static string LevelName(CarSpec car, int part, int level) { return part == Engine && level > 2 ? level == 3 ? Kit.Of(car).Swap1 : Kit.Of(car).Swap2 : Levels[part][level]; }
+        public static string Effect(CarSpec car, int part, int level) 
+        {
+            if (level == 0) return "";
+            Kit k = Kit.Of(car);
+            // A mesma peça rende diferente em cada carro: a ficha mostra o ganho deste aqui.
+            if (part == Engine) return "+" + Percent(EngineGain(k, level)) + "% de força" + (level == 2 ? ", gira mais alto" : level > 2 ? ", ronco de " + (level == 3 ? k.Cyl1 : k.Cyl2) + " cilindros" : "");
+            if (part == Turbo) return "+" + Percent(Gain(TurboForce[level], k.Turbo)) + "% de força" + (level == 1 ? ", assobio" : level == 2 ? ", enche mais devagar" : ", enche rápido");
+            if (part == Tyres) return "+" + Percent(Gain(TyreGrip[level], k.Tyres)) + "% de aderência" + (level == 2 ? ", melhor na lama" : "");
+            if (part == Weight) return Mathf.RoundToInt(6f * level * k.Weight) + "% mais leve";
+            return Effects[part][level];
+        }
+
+        static int Percent(float gain) { return Mathf.RoundToInt((gain - 1f) * 100f); }
+        static float Gain(float force, float yield) { return 1f + (force - 1f) * yield; }
+        static float EngineGain(Kit k, int level) { return level == 3 ? k.Force1 : level == 4 ? k.Force2 : Gain(EngineForce[level], k.Engine); }
 
         public readonly int[] Owned = new int[Count], Fitted = new int[Count];
 
@@ -101,18 +115,19 @@ namespace RallyCar
         }
 
         // ------------------------------------------------------------ efeito no carro
-        static readonly float[] EngineForce = { 1f, 1.12f, 1.22f, 1.36f, 1.50f }, TurboForce = { 1f, 1.08f, 1.17f, 1.26f }, ExhaustForce = { 1f, 1.03f, 1.06f, 1.08f };
+        static readonly float[] EngineForce = { 1f, 1.12f, 1.22f, 1.36f, 1.50f }, TurboForce = { 1f, 1.08f, 1.17f, 1.26f }, ExhaustForce = { 1f, 1.03f, 1.06f, 1.08f }, TyreGrip = { 1f, 1.04f, 1.08f, 1.13f };
 
         /// <summary>Ficha do carro com as peças montadas.</summary>
         public CarSpec Apply(CarSpec stock)
         {
             CarSpec s = stock.Copy();
             int e = Fitted[Engine], t = Fitted[Turbo], x = Fitted[Exhaust], g = Fitted[Gearbox], w = Fitted[Weight], b = Fitted[Suspension];
-            s.Torque *= EngineForce[e] * TurboForce[t] * ExhaustForce[x];
+            Kit k = Kit.Of(stock);
+            s.Torque *= EngineGain(k, e) * Gain(TurboForce[t], k.Turbo) * ExhaustForce[x];
             s.Redline += e == 1 ? 200f : e == 2 ? 600f : e == 3 ? 400f : 0f;
             // Troca de motor: muda o número de cilindros, o ronco e um pouco do peso.
-            if (e == 3) { s.Cylinders = 6; s.Depth = Mathf.Max(stock.Depth, 1.05f); s.Rough = 0.22f; s.Mass += 25f; }
-            else if (e == 4) { s.Cylinders = 8; s.Depth = Mathf.Max(stock.Depth, 1.45f); s.Rough = 0.95f; s.Mass += 60f; }
+            if (e == 3) { s.Cylinders = k.Cyl1; s.Depth = Mathf.Max(stock.Depth, 1.05f); s.Rough = k.Cyl1 == 8 ? 0.8f : 0.22f; s.Mass += 25f; }
+            else if (e == 4) { s.Cylinders = k.Cyl2; s.Depth = Mathf.Max(stock.Depth, k.Cyl2 == 8 ? 1.45f : 1.2f); s.Rough = k.Cyl2 == 8 ? 0.95f : 0.35f; s.Mass += 60f; }
             s.Turbo = t == 0 ? stock.Turbo : Mathf.Max(stock.Turbo, 0.6f) + 0.35f * t;
             s.Spool = t == 2 ? 0.95f : t == 3 ? 2.6f : 1.6f;
             s.Loud = x == 0 ? 0f : 0.25f + 0.25f * x;
@@ -123,13 +138,13 @@ namespace RallyCar
             s.ShiftTime = g == 0 ? stock.ShiftTime : g == 1 ? 0.11f : g == 2 ? 0.07f : 0.035f;
             // Câmbio melhor aproveita a força extra na velocidade final.
             s.FinalDrive *= g == 2 ? 0.96f : g == 3 ? 0.92f : 1f;
-            s.Grip *= 1f + (Fitted[Tyres] == 1 ? 0.04f : Fitted[Tyres] == 2 ? 0.08f : Fitted[Tyres] == 3 ? 0.13f : 0f);
+            s.Grip *= Gain(TyreGrip[Fitted[Tyres]], k.Tyres);
             if (Fitted[Tyres] == 2) s.OffRoad = Mathf.Min(0.8f, s.OffRoad + 0.18f);
             s.Brakes *= 1f + 0.15f * Fitted[Brakes];
             s.AntiRoll *= 1f + 0.22f * b;
             s.Damper *= 1f + 0.12f * b;
             s.MassHeight -= 0.02f * b;
-            s.Mass *= 1f - 0.06f * w;
+            s.Mass *= 1f - 0.06f * w * k.Weight;
             // Tudo que muda o som do motor; carros iguais dividem a mesma voz.
             s.Voice = stock.Key + "." + e + "." + x;
             return s;

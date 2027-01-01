@@ -38,6 +38,16 @@ namespace RallyCar
         /// <summary>Grossura da ponteira do escapamento.</summary>
         public float PipeSize = 1f;
 
+        // Criador de carros: quem preenche é CarBuild.Apply.
+        /// <summary>Carros que doaram a frente e a traseira (null = as próprias).</summary>
+        public CarSpec NoseOf, TailOf;
+        /// <summary>Peças de kit no desenho: para-lamas largos, compressor no capô, escape lateral e por aí vai.</summary>
+        public float Wide;
+        public bool Blower, SidePipes, Snorkel, Splitter, Rack, Louvers, Fin;
+        public int Armor, Spikes;
+        /// <summary>Parte da pancada que a blindagem segura, de 0 a 1.</summary>
+        public float Tough;
+
         public CarSpec Copy() { return (CarSpec)MemberwiseClone(); }
 
         /// <summary>Saídas do escapamento, no espaço do carro; "exit" é para onde o fogo sai.</summary>
@@ -241,6 +251,11 @@ namespace RallyCar
     public class CarLook
     {
         public int Paint, Finish, Wheel, Rim, Wing, Decal, DecalColor, Number = 7, Light, Height = 1;
+        /// <summary>Criador: carro que doa a frente, a traseira e a cabine (0 = original, senão a posição em Kit.All mais um), kit próprio, blindagem e espinhos.</summary>
+        public int Nose, Tail, Cab, Kit, Armor, Spikes;
+        public bool Modified { get { return Nose + Tail + Cab + Kit + Armor + Spikes > 0; } }
+        /// <summary>O que muda a malha, para carros iguais dividirem a mesma.</summary>
+        public string Shape { get { return Nose + "." + Tail + "." + Cab + "." + Kit + "." + Armor + "." + Spikes; } }
 
         public static readonly string[] Finishes = { "BRILHANTE", "METÁLICA", "FOSCA", "PEROLADA", "CROMADA" };
         public static readonly string[] Wheels = { "SEIS RAIOS", "CINCO RAIOS", "MULTIRRAIOS", "FECHADA", "AÇO" };
@@ -270,7 +285,7 @@ namespace RallyCar
         }
 
         /// <summary>Muda uma parte e dá a volta no fim da lista.</summary>
-        public void Step(int part, int way)
+        public void Step(int part, int way, CarSpec own = null)
         {
             switch (part)
             {
@@ -284,7 +299,22 @@ namespace RallyCar
                 case 7: Number = Turn(Number, way, 100); break;
                 case 8: Light = Turn(Light, way, Lights.Length); break;
                 case 9: Height = Turn(Height, way, Heights.Length); break;
+                case 10: Nose = Donate(Nose, way, own); break;
+                case 11: Tail = Donate(Tail, way, own); break;
+                case 12: Cab = Donate(Cab, way, own); break;
+                case 13: Kit = 1 - Kit; break;
+                case 14: Armor = Turn(Armor, way, CarBuild.Armors.Length); break;
+                case 15: Spikes = Turn(Spikes, way, CarBuild.Spikes.Length); break;
             }
+        }
+
+        /// <summary>Próximo doador: pula o próprio carro e os de tubo, que não têm lataria para doar. Carro de tubo também não recebe.</summary>
+        static int Donate(int v, int way, CarSpec own)
+        {
+            if (own == null || own.Open) return 0;
+            CarSpec d;
+            do { v = Turn(v, way, RallyCar.Kit.All.Length + 1); d = RallyCar.Kit.Donor(v); } while (d != null && (d.Open || d.Key == own.Key));
+            return v;
         }
 
         static int Turn(int v, int way, int count) { return ((v + way) % count + count) % count; }
@@ -294,7 +324,7 @@ namespace RallyCar
 
         public string Save()
         {
-            return Paint + "," + Finish + "," + Wheel + "," + Rim + "," + Wing + "," + Decal + "," + DecalColor + "," + Number + "," + Light + "," + Height;
+            return Paint + "," + Finish + "," + Wheel + "," + Rim + "," + Wing + "," + Decal + "," + DecalColor + "," + Number + "," + Light + "," + Height + "," + Nose + "," + Tail + "," + Cab + "," + Kit + "," + Armor + "," + Spikes;
         }
 
         /// <summary>Lê o texto salvo; valores fora da lista (versão antiga ou arquivo estragado) voltam ao padrão.</summary>
@@ -302,11 +332,12 @@ namespace RallyCar
         {
             CarLook look = For(spec);
             string[] p = (text ?? "").Split(',');
-            if (p.Length != 10) return look;
-            int[] v = new int[10], count = { Paints.Length, Finishes.Length, Wheels.Length, Rims.Length, Wings.Length, Decals.Length, Paints.Length, 100, Lights.Length, Heights.Length };
-            for (int i = 0; i < 10; i++) if (!int.TryParse(p[i], out v[i]) || v[i] < 0 || v[i] >= count[i]) return look;
+            if (p.Length != 10 && p.Length != 16) return look; // 10: visual gravado antes do criador de carros
+            int[] v = new int[16], count = { Paints.Length, Finishes.Length, Wheels.Length, Rims.Length, Wings.Length, Decals.Length, Paints.Length, 100, Lights.Length, Heights.Length, RallyCar.Kit.All.Length + 1, RallyCar.Kit.All.Length + 1, RallyCar.Kit.All.Length + 1, 2, CarBuild.Armors.Length, CarBuild.Spikes.Length };
+            for (int i = 0; i < p.Length; i++) if (!int.TryParse(p[i], out v[i]) || v[i] < 0 || v[i] >= count[i]) return look;
             look.Paint = v[0]; look.Finish = v[1]; look.Wheel = v[2]; look.Rim = v[3]; look.Wing = v[4];
             look.Decal = v[5]; look.DecalColor = v[6]; look.Number = v[7]; look.Light = v[8]; look.Height = v[9];
+            look.Nose = v[10]; look.Tail = v[11]; look.Cab = v[12]; look.Kit = v[13]; look.Armor = v[14]; look.Spikes = v[15];
             return look;
         }
     }

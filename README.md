@@ -122,8 +122,10 @@ Os nomes são zoados e sorteados ("Vespa Pernilonga", "Jegue Turbinado"): cada a
 - **Estragos na mecânica:** a lataria cede fácil e protege a mecânica, então o carro amassado continua andando. Batida forte entorta a suspensão daquele lado, que fica arriada e puxa a direção; só as muito fortes estouram o pneu ou soltam a roda. Com um pneu furado o carro anda até uns 65 km/h, com dois uns 45, sem uma roda uns 30; sem duas rodas ou depois de explodir, ele para. O motor batido perde força e solta fumaça. O botão **RESTAURAR** devolve o carro inteiro no último checkpoint. Os rivais também quebram e voltam sozinhos (`CarController.cs`).
 - **Suspensão:** molas macias com batente no fim do curso: mergulha na freada, inclina na curva e absorve o pouso dos saltos.
 - **Garagem:** troque de carro com as setas ou deslizando o dedo. Pintura, rodas, aerofólio, adesivos, número e suspensão são grátis.
+- **Criador de carros:** na garagem, **CRIADOR** monta a frente, a traseira e a cabine de outros carros no seu, veste o kit que só aquele carro tem, a blindagem de apocalipse (grades, chapas, limpa-trilhos) e os espinhos nas rodas. É grátis e aparece para os outros na sala. Blindagem segura a pancada e empurra a terra, mas pesa; espinhos furam o pneu de quem encostar do lado (só com as batidas entre carros ligadas; 3 segundos de proteção depois da largada ou de voltar à pista). Contra o computador, os rivais só vêm armados se você também estiver.
+- **Jeito de cada carro:** equilíbrio de peso, inércia, freio, molas e a hora em que o pneu escapa são próprios de cada um, e as peças da oficina rendem diferente (cada carro tem as suas duas trocas de motor). Uma linha por carro em `Scripts/Nucleo/Kits.cs`.
 - **Mundo aberto (Grande Rota):** liga todos os lugares do jogo por rodovia, sem corrida. Toque no mapinha (ou M) para abrir o mapa inteiro, escolha um lugar e toque em **IR PARA LÁ**. Dá para andar sozinho ou com amigos pela internet. Regiões e estradas em `Scripts/Nucleo/Biomes.cs`.
-- **Peças:** motor (até troca por 6 cilindros ou V8), turbo, escapamento, câmbio, pneus, freios, suspensão e peso, pagos com moedas e guardados por carro. Mudam força, peso, trocas de marcha e aderência; motor e escapamento mudam o ronco. Dá para ver e ouvir antes de comprar. Regras e preços em `Scripts/Nucleo/CarParts.cs`.
+- **Peças:** motor (com duas trocas próprias de cada carro), turbo, escapamento, câmbio, pneus, freios, suspensão e peso, pagos com moedas e guardados por carro. Mudam força, peso, trocas de marcha e aderência; motor e escapamento mudam o ronco. Dá para ver e ouvir antes de comprar. Regras e preços em `Scripts/Nucleo/CarParts.cs`.
 - **Fogo no escapamento:** sai ao tirar o pé, na troca de marcha e no corte de giro; quanto melhor o escapamento, mais fogo (`Backfire.cs`).
 - **Voltas:** 1, 2, 3, 5 ou 10, na tela de mapas. O prêmio acompanha o número de voltas e cada número tem o seu recorde.
 - **Adversários:** de 0 a 7, na tela de mapas.
@@ -195,6 +197,7 @@ A qualidade é escolhida pelo tipo de aparelho e pode ser trocada no menu. No mo
 |---|---|
 | Ficha e física de cada carro, preços | `Scripts/Nucleo/CarSpec.cs` |
 | Carros de rua, SUVs e picapes | `Scripts/Nucleo/Fleet.cs` |
+| Jeito de andar, kit e trocas de motor de cada carro; mistura de peças, blindagem e espinhos | `Scripts/Nucleo/Kits.cs`, `CarMods.cs` (desenho) |
 | Nomes sorteados | `Scripts/Nucleo/Nicknames.cs` |
 | O que quebra, com que força e em quantos pedaços | `Scripts/Nucleo/Breakage.cs` |
 | Mapas, superfícies, clima e preços | `Scripts/Nucleo/MapInfo.cs` |
