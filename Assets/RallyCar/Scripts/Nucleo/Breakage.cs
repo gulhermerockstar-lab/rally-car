@@ -83,6 +83,8 @@ namespace RallyCar
                 case Props.Kind.Bin: case Props.Kind.StreetSign: b.Set(Way.Fling, 0f, 9f); break;
                 case Props.Kind.Hydrant: b.Set(Way.Fling, 2f, 45f); break;
                 case Props.Kind.Planter: b.Set(Way.Shatter, 4f, 190f, 7); break;
+                case Props.Kind.Phone: b.Set(Way.Topple, 3f, 70f); break;
+                case Props.Kind.Newsstand: b.Set(Way.Shatter, 7f, 380f, 12); break;
                 default: return null;
             }
             if (b.Boxes.Count == 0) Props.Solids(o, b.Boxes);

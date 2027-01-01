@@ -2,6 +2,7 @@ Shader "RallyCar/Predio"
 {
     // Cidade: paredes com janelas calculadas (sem textura), calçadas, postes e casas em uma malha só.
     // UV.x = janelas ao longo da parede, UV.y = andares; UV negativo = superfície lisa.
+    // Na superfície lisa (UV.x = -1), UV.y de -1 a -2 é o polimento (vidro, lataria) e -3 é telhado de telhas.
     Properties
     {
         [NoScaleOffset] _Parede ("Foto de parede: relevo e manchas", 2D) = "grey" {}
@@ -78,7 +79,26 @@ Shader "RallyCar/Predio"
                 {
                     // Parede com armários e quadros em casa; na loja, prateleiras cheias de coisas miúdas.
                     float2 o = float2(perto == t.z ? h.x : h.z, h.y);
-                    if (loja > 0.5)
+                    if (loja > 0.5 && s1 > 0.72)
+                    {
+                        // Café ou padaria: azulejo até meia altura, lousa com o cardápio e prateleira de garrafas.
+                        float2 g = float2(o.x / 0.2, o.y / 0.1), k = floor(g), e = g - k;
+                        c = lerp(half3(0.60, 0.58, 0.52), half3(0.16, 0.26, 0.24), step(0.5, s2)) * (0.82 + 0.18 * step(0.07, e.x) * step(0.1, e.y));
+                        float2 b = float2(o.x / 1.7 + s2 * 5.0, o.y), d = float2(frac(b.x), b.y);
+                        half lousa = step(0.10, d.x) * step(d.x, 0.70) * step(0.45, Aleatorio(float2(floor(b.x), 3.0 + floor(s2 * 50.0)))) * step(1.5, d.y) * step(d.y, 2.25);
+                        half giz = step(frac(d.y * 9.0), 0.35) * step(0.2, d.x) * step(d.x, 0.35 + 0.28 * Aleatorio(float2(floor(d.y * 9.0), floor(b.x))));
+                        c = lerp(lerp(half3(0.34, 0.20, 0.11), c, step(0.9, o.y)), lerp(half3(0.035, 0.04, 0.04), half3(0.6, 0.6, 0.56), giz * 0.7), lousa);
+                    }
+                    else if (loja > 0.5 && s1 > 0.50)
+                    {
+                        // Roupas: cabides em araras, de alturas diferentes, sobre parede clara.
+                        float2 g = float2(o.x / 0.11 + s1 * 7.0, o.y / 1.15), k = floor(g), e = g - k;
+                        half n = Aleatorio(k + floor(s2 * 91.0));
+                        half3 pano = lerp(half3(0.10, 0.10, 0.12), half3(0.55, 0.50, 0.44), n) * lerp(1.0, half3(1.2, 0.75, 0.65), step(0.7, frac(n * 9.0)));
+                        c = lerp(half3(0.62, 0.60, 0.57), pano, step(0.10, e.x) * step(0.95 - 0.35 - 0.35 * frac(n * 5.0), e.y) * step(e.y, 0.88) * step(o.y, 2.2));
+                        c = lerp(c, half3(0.25, 0.25, 0.26), step(abs(e.y - 0.90), 0.012) * step(o.y, 2.2));
+                    }
+                    else if (loja > 0.5)
                     {
                         float2 g = float2(o.x / 0.15 + s1 * 7.0, o.y / 0.44), k = floor(g), e = g - k;
                         half n = Aleatorio(k + floor(s2 * 91.0)), n2 = frac(n * 17.0);
@@ -104,7 +124,7 @@ Shader "RallyCar/Predio"
                 half3 V = normalize(_WorldSpaceCameraPos - i.positionWS), N0 = normalize(i.normalWS), N = N0;
                 half3 albedo = CorVertice(i.cor.rgb);
                 float2 celula = floor(i.uv), f = i.uv - celula, w = fwidth(i.uv) + 0.001;
-                half proprio = step(i.uv.x, -1.5), parede = step(-0.5, i.uv.x), terreo = step(i.uv.y, 1.0);
+                half proprio = step(i.uv.x, -1.5), parede = step(-0.5, i.uv.x), terreo = step(i.uv.y, 1.0) * step(i.positionWS.y, _Noite.y + 4.2); // torre recuada não tem loja no alto
                 half oclusao = i.cor.a, liso = _Liso;
                 half3 corVidro = 0.0;
                 half vidro = 0.0;
@@ -144,7 +164,12 @@ Shader "RallyCar/Predio"
                         half2 d = abs(half2(f.x, f.y - 0.06)) * E, linha = saturate((0.012 - d) / (w * E) + 0.5) * saturate(0.03 / (w * E));
                         albedo *= 1.0 - 0.45 * max(linha.x * alta, linha.y) * perto;
                     }
-                    albedo = lerp(dot(albedo, half3(0.3, 0.55, 0.15)).xxx, albedo, 0.78); // tinta de fachada desbota no sol
+                    half claro = dot(albedo, half3(0.3, 0.55, 0.15));
+                    albedo = lerp(claro.xxx, albedo, 0.78); // tinta de fachada desbota no sol
+                    albedo = lerp(albedo + (0.10 + 0.20 * saturate(0.25 - claro)) * half3(1.0, 0.97, 0.90) * (1.0 - claro), albedo, tijolo);
+                    // Moldura de reboco em volta das janelas recortadas e altas, com peitoril mais largo.
+                    half moldura = (1.0 - fita) * (1.0 - terreo) * perto * (Caixa(f, meio, metade + float2(0.045, 0.034), w) + Caixa(f, float2(0.5, meio.y - metade.y - 0.026), float2(metade.x + 0.085, 0.018), w));
+                    albedo = lerp(albedo, half3(0.50, 0.48, 0.44), saturate(moldura) * 0.85);
                     half gasto = saturate(1.0 - i.uv.y * 1.3);
                     albedo *= (0.80 + 0.30 * manchaG) * lerp(1.0, muro.b * 2.0, 0.75) * lerp(1.0, 0.78 + 0.30 * escorre, 0.5 + 0.5 * gasto);
                     albedo = lerp(albedo, albedo * half3(0.42, 0.39, 0.35), gasto * gasto * (0.35 + 0.65 * reboco));
@@ -168,10 +193,14 @@ Shader "RallyCar/Predio"
 
                     // ---- vão da janela: vidro recuado, com o lado de dentro da parede aparecendo
                     half3 D = half3(dot(-V, half3(-N0.z, 0.0, N0.x)), -V.y, max(dot(V, N0), 0.10));
-                    half acesa = step(lerp(0.93, 0.55, _Noite.x), s3), porta = terreo * (1.0 - aberta);
+                    // Cada prédio tem mais ou menos gente em casa; nos escritórios (fita) acende o andar quase todo.
+                    half gente = Aleatorio(float2(floor(i.uv.x / 16.0), 7.0)), andar = Aleatorio(float2(floor(i.uv.x / 16.0), celula.y + 31.0));
+                    half limiar = lerp(0.80 - 0.45 * gente, lerp(0.90, 0.22, step(0.62, andar)), fita);
+                    half acesa = step(lerp(0.93, limiar, _Noite.x), s3), porta = terreo * (1.0 - aberta);
                     acesa = lerp(acesa, step(lerp(0.35, 0.22, _Noite.x), s3), terreo);
-                    half3 lampada = s2 < 0.16 ? half3(0.50, 0.72, 1.0) : s2 > 0.95 ? half3(1.0, 0.35, 0.65) : lerp(half3(1.0, 0.62, 0.30), half3(1.0, 0.80, 0.58), frac(s2 * 7.0));
+                    half3 lampada = fita > 0.5 && terreo < 0.5 ? half3(0.86, 0.94, 1.0) : s2 < 0.12 ? half3(0.42, 0.62, 1.0) * (0.55 + 0.25 * sin(_Time.y * 2.3 + s1 * 40.0) + 0.2 * sin(_Time.y * 5.1 + s3 * 90.0)) : s2 > 0.96 ? half3(1.0, 0.48, 0.38) : lerp(half3(1.0, 0.62, 0.30), half3(1.0, 0.80, 0.58), frac(s2 * 7.0));
                     lampada = lerp(lampada, lerp(half3(1.0, 0.90, 0.76), half3(0.80, 0.90, 1.0), step(0.6, s2)), terreo);
+                    lampada *= 0.55 + 0.75 * frac(s1 * 13.0 + s3 * 5.0); // nem toda lâmpada tem a mesma força
                     half media = lerp(0.07, 0.45, _Noite.x); // de longe, a parte que está acesa
                 #if defined(RALLY_LEVE)
                     half2 dentro = (f - meio) / metade;
@@ -244,8 +273,19 @@ Shader "RallyCar/Predio"
                 {
                     // Superfície lisa: calçada com placas e concreto com grão. Nada na rua é de uma cor só.
                     half junto = saturate(1.4 - length(_WorldSpaceCameraPos - i.positionWS) * 0.012);
+                    half telha = step(i.uv.y, -2.5), brilho = saturate(-1.0 - i.uv.y) * (1.0 - telha);
+                    liso = lerp(liso, 0.90, brilho);
+                    if (telha > 0.5)
+                    {
+                        // Telhas de barro: canais que descem a água e fiadas que fazem sombra uma na outra.
+                        half3 desce = normalize(half3(N0.x, 0.0, N0.z) + 1e-4);
+                        float2 g = float2(dot(i.positionWS.xz, float2(-desce.z, desce.x)) / 0.24, dot(i.positionWS.xz, desce.xz) / 0.34), k = floor(g), e = g - k, wg = fwidth(g);
+                        half nitida = saturate(1.5 - max(wg.x, wg.y) * 2.2), onda = sin(e.x * 6.2832);
+                        albedo *= lerp(0.86, (0.66 + 0.30 * Aleatorio(k) + 0.22 * onda) * lerp(0.45, 1.0, smoothstep(0.0, 0.16, e.y)), nitida) * (0.75 + 0.5 * Mancha(i.positionWS.xz * 0.7));
+                        N = normalize(N + half3(-desce.z, 0.0, desce.x) * (cos(e.x * 6.2832) * -0.55 * nitida));
+                    }
                     half passeio = step(0.95, N0.y) * step(abs(i.cor.r - 0.55) + abs(i.cor.g - 0.54) + abs(i.cor.b - 0.52), 0.02);
-                    albedo *= lerp(1.0, muro.b * 2.0, 0.35 + 0.45 * passeio) * (0.90 + 0.20 * Mancha(q * 0.5 + i.positionWS.z * 0.37));
+                    albedo *= lerp(1.0, muro.b * 2.0, (0.35 + 0.45 * passeio) * (1.0 - brilho)) * (0.90 + 0.20 * Mancha(q * 0.5 + i.positionWS.z * 0.37));
                     if (passeio > 0.5)
                     {
                         float2 g = i.positionWS.xz / 1.2, k = floor(g), r = abs(g - k - 0.5), wg = fwidth(g) + 0.004;
