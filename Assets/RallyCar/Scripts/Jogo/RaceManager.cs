@@ -592,7 +592,7 @@ namespace RallyCar
         }
 
         const string ClockKey = "rally.hora";
-        public static readonly string[] ClockNames = { "AUTOMÁTICO", "MANHÃ", "DIA", "ENTARDECER", "NOITE" };
+        public static readonly string[] ClockNames = { "AUTOMÁTICO", "MANHÃ", "DIA", "ENTARDECER", "NOITE", "CICLO" };
         public Weather Weather { get; private set; }
         public void StepClock(int way)
         {

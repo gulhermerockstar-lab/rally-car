@@ -346,12 +346,21 @@ namespace RallyCar
 
         Texture2D shade;
         Coroutine shading;
+        Vector3 casting;
+        bool behind;
 
         /// <summary>O sol mudou de lugar: refaz a sombra do cenário aos poucos, sem travar.</summary>
         public void MoveSun()
         {
             if (Tiles == null || shade == null) return;
-            if (shading != null) StopCoroutine(shading);
+            if (shading != null)
+            {
+                // O sol anda devagar: termina a conta que já começou e só depois faz a próxima.
+                if (Vector3.Angle(casting, SkyModel.SunDirection) < 15f) { behind = true; return; }
+                StopCoroutine(shading);
+            }
+            behind = false;
+            casting = SkyModel.SunDirection;
             shading = StartCoroutine(Shading(Tiles, shade));
         }
 
@@ -364,13 +373,14 @@ namespace RallyCar
                 float stop = Time.realtimeSinceStartup + 0.004f;
                 bool more = true;
                 while (more && Time.realtimeSinceStartup < stop) more = work.MoveNext();
-                if (into == null || tiles != Tiles) yield break; // trocou de mapa no meio
+                if (into == null || tiles != Tiles) { shading = null; yield break; } // trocou de mapa no meio
                 if (!more) break;
                 yield return null;
             }
             into.LoadRawTextureData(map);
             into.Apply(false, false);
             shading = null;
+            if (behind) MoveSun();
         }
 
         /// <summary>Sombra do cenário fixo, calculada no carregamento: um byte por ponto de 1,2 m.</summary>

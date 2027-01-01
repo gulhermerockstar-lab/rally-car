@@ -22,8 +22,14 @@ namespace RallyCar
 
         /// <summary>Quanto é noite agora, de 0 a 1.</summary>
         public float Night { get; private set; }
-        /// <summary>Hora escolhida nas opções: 0 = a do mapa (no mundo aberto o tempo passa), 1 manhã, 2 dia, 3 entardecer, 4 noite.</summary>
+        /// <summary>Hora escolhida nas opções: 0 = a do mapa (no mundo aberto o tempo passa), 1 manhã, 2 dia, 3 entardecer, 4 noite, 5 = o dia passa sozinho.</summary>
         public int Clock;
+        /// <summary>Opção em que o tempo passa em qualquer mapa: um dia a cada 20 minutos.</summary>
+        public const int Running = 5;
+        /// <summary>Segundos que o céu leva para mudar com o clima: depressa no menu, aos poucos no automático.</summary>
+        public float Fade = 2.5f;
+        /// <summary>O céu já fechou (ou já abriu) para o clima de agora.</summary>
+        public bool Arrived { get { return sky.Mix > 0.55f || sky.From == sky.To; } }
         /// <summary>Clima de agora, que escolhe entre o céu da hora e um fechado. Quem decide é Weather.</summary>
         public Weather.Kind Kind;
         /// <summary>Clarão de um raio, de 0 a 1.</summary>
@@ -34,36 +40,37 @@ namespace RallyCar
         MapInfo map;
         readonly Texture2D[] photos = new Texture2D[6];
         readonly bool[] asked = new bool[6];
-        int from = -1, to = -1, tintHour;
-        float mix = 1f, fade = 2.5f, next, white = 1f, dense = 0.00125f, level;
+        readonly bool[] have = new bool[6];
+        readonly SkyClock sky = new SkyClock();
+        float own = -1f, next, white = 1f, dense = 0.00125f, level;
         float[] share;
         Color dust = Color.white;
-        SkyModel.Look now;
         bool ready;
 
-        void OnEnable() { if (!Application.isPlaying) { Jump(3, 3); Push(); } }
+        void OnEnable() { if (!Application.isPlaying) { sky.Jump(0f, 3, 4); ready = true; Push(); } }
 
         void OnDestroy() { if (Application.isPlaying) foreach (Texture2D t in photos) if (t != null) Destroy(t); }
 
         /// <summary>Dia de 16 minutos. Vem do relógio mundial: quem está na mesma sala vê a mesma hora.</summary>
         const double Day = 960.0;
 
-        int Hour()
-        {
-            if (Clock > 0) return Clock;
-            if (!map.Cycle) return map.Hour;
-            float t = (float)((System.DateTime.UtcNow - new System.DateTime(2024, 1, 1)).TotalSeconds % Day / Day);
-            return t < 0.14f ? 1 : t < 0.50f ? 2 : t < 0.66f ? 3 : t < 0.94f ? 4 : 1;
-        }
+        /// <summary>Hora parada; 0 quando o tempo passa.</summary>
+        int Hour { get { return Clock == Running || Clock == 0 && map.Cycle ? 0 : Clock > 0 ? Clock : map.Hour; } }
 
-        /// <summary>Céu da hora com o clima de agora.</summary>
-        int Wanted(int hour)
+        /// <summary>Momento do dia, de 0 a 1.</summary>
+        float Moment { get { return Clock == Running ? own : (float)((System.DateTime.UtcNow - new System.DateTime(2024, 1, 1)).TotalSeconds % Day / Day); } }
+
+        /// <summary>Céu que o clima pede: 0 aberto, 4 nublado, 5 fechado.</summary>
+        int Cover
         {
-            switch (Kind)
+            get
             {
-                case Weather.Kind.Rain: case Weather.Kind.Storm: return 5;
-                case Weather.Kind.Cloudy: case Weather.Kind.Fog: case Weather.Kind.Snow: return 4;
-                default: return hour - 1;
+                switch (Kind)
+                {
+                    case Weather.Kind.Rain: case Weather.Kind.Storm: return 5;
+                    case Weather.Kind.Cloudy: case Weather.Kind.Fog: case Weather.Kind.Snow: return 4;
+                    default: return 0;
+                }
             }
         }
 
@@ -72,12 +79,11 @@ namespace RallyCar
         {
             map = info;
             Kind = kind;
-            int hour = Hour();
-            Jump(Wanted(hour), hour);
-            SkyModel.SunDirection = now.Direction;
+            own = SkyClock.At(info.Hour); // o dia começa pela hora do mapa
+            sky.Jump(Moment, Hour, Cover);
+            ready = true;
+            SkyModel.SunDirection = sky.Now.Direction;
         }
-
-        void Jump(int sky, int hour) { from = to = sky; tintHour = hour; mix = 1f; ready = true; now = SkyModel.Of(sky, hour); }
 
         /// <summary>Usa as cores do mapa, já com o cenário pronto.</summary>
         public void Apply(MapInfo info)
@@ -102,32 +108,23 @@ namespace RallyCar
         {
             if (map == null || !ready) return;
             level = cityLevel;
-            int hour = Hour(), want = Wanted(hour);
-            bool moving = mix < 1f || Flash > 0f;
-            if (mix >= 1f && (want != to || hour != tintHour))
+            float dt = Time.unscaledDeltaTime;
+            if (own < 0f) own = SkyClock.At(map.Hour);
+            if (Clock == Running) own = Mathf.Repeat(own + Time.deltaTime / SkyClock.Day, 1f);
+            for (int i = 0; i < have.Length; i++) have[i] = photos[i] != null || asked[i] && failed;
+            bool was = sky.Fading, moving = Flash > 0f;
+            Vector3 before = sky.Now.Direction;
+            float mix = sky.Mix;
+            sky.Step(Moment, Hour, Cover, have, Clock == 0 && map.Cycle ? Mathf.Max(Fade, 9f) : Fade, dt);
+            if (sky.Missing >= 0) Ask(sky.Missing); else { Ask(sky.To); if (sky.From != sky.To) Ask(sky.From); }
+            moving |= was || sky.Fading || sky.Mix != mix && Mathf.Abs(sky.Mix - mix) > dt * 0.02f;
+            Forget(dt);
+            // As sombras prontas do cenário acompanham o sol em passos; cada passo é refeito aos poucos, sem travar.
+            float off = Vector3.Angle(sky.Now.Direction, SkyModel.SunDirection);
+            if (off > (GraphicsQuality.IsMobile ? 12f : 6f) && !was || off > 1.5f && !sky.Fading && before == sky.Now.Direction)
             {
-                Ask(want);
-                if (photos[want] != null || asked[want] && failed)
-                {
-                    from = to;
-                    to = want;
-                    last = now;
-                    tintHour = hour;
-                    mix = 0f;
-                    fade = Clock == 0 && map.Cycle ? 9f : 2.5f;
-                }
-            }
-            else Ask(to);
-            if (mix < 1f)
-            {
-                mix = Mathf.Min(1f, mix + Time.unscaledDeltaTime / fade);
-                float k = Noise.SmoothStep(0f, 1f, mix);
-                now = SkyModel.Mix(last, SkyModel.Of(to, tintHour), k);
-                if (mix >= 1f && Vector3.Angle(now.Direction, SkyModel.SunDirection) > 2f)
-                {
-                    SkyModel.SunDirection = now.Direction;
-                    if (SunMoved != null) SunMoved();
-                }
+                SkyModel.SunDirection = sky.Now.Direction;
+                if (SunMoved != null) SunMoved();
             }
             if (!moving && Time.unscaledTime < next) return;
             next = Time.unscaledTime + 0.2f;
@@ -149,8 +146,18 @@ namespace RallyCar
             Push();
         }
 
-        SkyModel.Look last;
         bool failed;
+        float idle;
+
+        /// <summary>No celular só ficam na memória as fotos em uso; no computador, todas as que já apareceram.</summary>
+        void Forget(float dt)
+        {
+            idle = sky.From == sky.To && !sky.Fading ? idle + dt : 0f;
+            if (idle < 12f || !GraphicsQuality.IsMobile) return;
+            idle = 0f;
+            for (int i = 0; i < photos.Length; i++)
+                if (i != sky.To && photos[i] != null) { Destroy(photos[i]); photos[i] = null; asked[i] = false; }
+        }
 
         /// <summary>Baixa a foto de um céu na primeira vez em que ela é precisa.</summary>
         void Ask(int i)
@@ -187,7 +194,9 @@ namespace RallyCar
         /// <summary>Espera a foto do céu atual por alguns segundos, atrás da tela de carregamento.</summary>
         public IEnumerator Wait()
         {
+            int to = sky.To, from = sky.From;
             Ask(to);
+            if (from != to) Ask(from);
             for (float t = 0f; t < 6f && photos[to] == null && !failed; t += Time.unscaledDeltaTime) yield return null;
             // Só duas fotos ficam na memória.
             for (int i = 0; i < photos.Length; i++)
@@ -200,11 +209,17 @@ namespace RallyCar
         void Push()
         {
             if (!ready) return;
-            SkyModel.Look l = now;
+            SkyModel.Look l = sky.Now;
+            int from = sky.From, to = sky.To;
+            float mix = sky.Mix;
             float bolt = Flash;
             Night = l.Night;
             float extra = Kind == Weather.Kind.Fog ? 5.5f : Kind == Weather.Kind.Storm ? 2.1f : Kind == Weather.Kind.Rain ? 1.8f : Kind == Weather.Kind.Snow ? 1.9f : Kind == Weather.Kind.Cloudy ? 1.15f : 1f;
-            thick = Application.isPlaying ? Mathf.Lerp(thick, extra, 1f - Mathf.Exp(-(mix < 1f ? 0.02f : 0.12f) * 5f)) : extra;
+            // Neblina de madrugada: aparece antes de o sol nascer e some com ele, quando o tempo passa sozinho.
+            if (Application.isPlaying && map != null && Hour == 0 && (Kind == Weather.Kind.Clear || Kind == Weather.Kind.Cloudy)) { float m = Mathf.Repeat(Moment + 0.12f, 1f); extra *= 1f + 1.1f * Noise.SmoothStep(0.02f, 0.10f, m) * (1f - Noise.SmoothStep(0.15f, 0.25f, m)); }
+            float passed = Mathf.Min(Time.unscaledTime - pushed, 0.5f);
+            pushed = Time.unscaledTime;
+            thick = Application.isPlaying ? Mathf.Lerp(thick, extra, 1f - Mathf.Exp(-passed / (Fade > 5f ? 9f : 1.7f))) : extra;
             Color fog = l.Fog * dust + new Color(0.30f, 0.33f, 0.42f) * (bolt * 0.5f), near = l.Near * dust;
             Shader.SetGlobalVector(NevoaCor, new Vector4(fog.r, fog.g, fog.b, dense * thick));
             Shader.SetGlobalVector(NevoaSolCor, new Vector4(near.r, near.g, near.b, 1f));
@@ -256,6 +271,6 @@ namespace RallyCar
             RenderSettings.reflectionIntensity = Mathf.Clamp((l.Sky.r + l.Sky.g + l.Sky.b) / 3f, 0.05f, 1f);
         }
 
-        float thick = 1f;
+        float thick = 1f, pushed;
     }
 }
