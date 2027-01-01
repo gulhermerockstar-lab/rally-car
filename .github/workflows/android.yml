@@ -104,7 +104,8 @@ jobs:
   testar:
     name: Testar em um celular virtual
     needs: gerar
-    runs-on: ubuntu-latest
+    # Fixo: o navegador do teste ainda não tem pacotes para o Ubuntu mais novo.
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v6

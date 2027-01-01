@@ -16,3 +16,4 @@ vivo=$(adb shell pidof $P)
 grep -E "FATAL|CRASH|Exception|RallyWeb|signal [0-9]+" fotos/registro.txt | tail -60
 echo "processo: ${vivo:-FECHOU}   online: $saida"
 [ -n "$vivo" ] && [ $saida -eq 0 ]
+
