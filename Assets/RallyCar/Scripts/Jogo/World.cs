@@ -118,6 +118,9 @@ namespace RallyCar
         {
             bool low = tier == QualityTier.Low, high = tier == QualityTier.High;
             int detail = low ? 1 : 2;
+            level = tier;
+            if (Traffic != null) Traffic.SetQuality(tier);
+            if (Life != null) Life.SetQuality(tier);
             treeNear = low ? 32f : high ? 60f : 45f;
             treeFar = (low ? 75f : high ? 150f : 110f) * Sight;
             treeShadow = low ? 0f : high ? 105f : 75f;
@@ -195,8 +198,23 @@ namespace RallyCar
             }
             foreach (WorldTiles.Tile t in Tiles.Tiles)
             {
-                MeshBuilder props = RallyCar.Props.Build(Tiles, t, weak);
+                MeshBuilder small = RallyCar.Props.Build(Tiles, t, weak, 2);
+                if (small != null)
+                {
+                    Piece s = Fixed("Mobília das ruas", small, City, false);
+                    s.Range = 260f;
+                    s.Renderer.shadowCastingMode = ShadowCastingMode.On;
+                }
+                MeshBuilder props = RallyCar.Props.Build(Tiles, t, weak, 1);
                 foreach (RallyCar.Props.Item item in t.Items) if (Breakable.For(item) == null) RallyCar.Props.Solids(item, solids);
+                // No nível baixo os prédios ficam lisos.
+                MeshBuilder trim = level == QualityTier.Low ? null : RallyCar.Props.Trim(Tiles, t);
+                if (trim != null)
+                {
+                    Piece d = Fixed("Detalhes dos prédios", trim, City, false);
+                    d.Range = 270f;
+                    d.Renderer.shadowCastingMode = ShadowCastingMode.On;
+                }
                 if (props == null) continue;
                 Piece p = Fixed("Enfeites", props, City, false);
                 p.Range = map.Explore ? 1100f : map.Neon ? 900f : map.Sea ? 620f : 430f;
@@ -209,6 +227,18 @@ namespace RallyCar
                 if (Wreck == null) Wreck = new GameObject("Destrocos").AddComponent<Wreckage>();
                 Wreck.Setup(this, weak, root, City, Ground);
                 foreach (int k in Wreck.Prepare()) if (k % 6 == 0) yield return Report(progress, 0.63f);
+                if (TrafficNet.Fits(map))
+                {
+                    Traffic = new GameObject("Transito").AddComponent<Traffic>();
+                    Traffic.transform.SetParent(root, false);
+                    Traffic.Setup(this);
+                    Traffic.SetQuality(level);
+                }
+                Life = new GameObject("Vida").AddComponent<CityLife>();
+                Life.transform.SetParent(root, false);
+                Snowfall flakes = FindAnyObjectByType<Snowfall>(FindObjectsInactive.Include);
+                Life.Setup(this, weak, flakes != null ? flakes.Flake : null);
+                Life.SetQuality(level);
             }
             else Wreckage.Blank();
             yield return Report(progress, 0.65f);
@@ -227,6 +257,11 @@ namespace RallyCar
         readonly List<Breakable> weak = new List<Breakable>();
         /// <summary>Quem cuida do que quebra; nulo fora do jogo.</summary>
         public Wreckage Wreck { get; private set; }
+        /// <summary>Carros de rua do passeio livre; nulo nos mapas sem cidade nem asfalto e fora do jogo.</summary>
+        public Traffic Traffic { get; private set; }
+        /// <summary>Semáforos, pássaros, folhas e fumaça em volta da câmera; nulo fora do jogo.</summary>
+        public CityLife Life { get; private set; }
+        QualityTier level = QualityTier.Medium;
         readonly List<RallyCar.Props.Solid> solids = new List<RallyCar.Props.Solid>();
 
         /// <summary>Caixas dos objetos em que o carro bate.</summary>
@@ -336,12 +371,21 @@ namespace RallyCar
 
         Texture2D shade;
         Coroutine shading;
+        Vector3 casting;
+        bool behind;
 
         /// <summary>O sol mudou de lugar: refaz a sombra do cenário aos poucos, sem travar.</summary>
         public void MoveSun()
         {
             if (Tiles == null || shade == null) return;
-            if (shading != null) StopCoroutine(shading);
+            if (shading != null)
+            {
+                // O sol anda devagar: termina a conta que já começou e só depois faz a próxima.
+                if (Vector3.Angle(casting, SkyModel.SunDirection) < 15f) { behind = true; return; }
+                StopCoroutine(shading);
+            }
+            behind = false;
+            casting = SkyModel.SunDirection;
             shading = StartCoroutine(Shading(Tiles, shade));
         }
 
@@ -354,13 +398,14 @@ namespace RallyCar
                 float stop = Time.realtimeSinceStartup + 0.004f;
                 bool more = true;
                 while (more && Time.realtimeSinceStartup < stop) more = work.MoveNext();
-                if (into == null || tiles != Tiles) yield break; // trocou de mapa no meio
+                if (into == null || tiles != Tiles) { shading = null; yield break; } // trocou de mapa no meio
                 if (!more) break;
                 yield return null;
             }
             into.LoadRawTextureData(map);
             into.Apply(false, false);
             shading = null;
+            if (behind) MoveSun();
         }
 
         /// <summary>Sombra do cenário fixo, calculada no carregamento: um byte por ponto de 1,2 m.</summary>
@@ -828,6 +873,8 @@ namespace RallyCar
             weak.Clear();
             felled.Clear();
             if (Wreck != null) Wreck.Clear();
+            Life = null;
+            Traffic = null; // o objeto vai embora junto com o cenário
             LakeRenderer = null;
             next = 0;
             if (root != null) { root.gameObject.SetActive(false); Kill(root.gameObject); }

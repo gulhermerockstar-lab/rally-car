@@ -12,13 +12,20 @@ namespace RallyCar
 
         const string Key = "rally.clima";
         public static readonly string[] Names = { "AUTOMÁTICO", "LIMPO", "NUBLADO", "CHUVA", "TEMPESTADE", "NEBLINA", "NEVE" };
-        static readonly int Chuva = Shader.PropertyToID("_Chuva");
+        static readonly int Chuva = Shader.PropertyToID("_Chuva"), Pocas = Shader.PropertyToID("_Pocas");
 
         /// <summary>Opção do menu: 0 = automático, depois um Kind.</summary>
         public int Mode { get; private set; }
         public Kind Now { get; private set; }
         /// <summary>Quanto o chão está molhado, de 0 a 1.</summary>
         public static float Wet { get; private set; }
+
+        /// <summary>Água acumulada no chão, de 0 a 1: as poças crescem enquanto chove e demoram a secar.</summary>
+        public static float Puddles { get; private set; }
+        /// <summary>Força da chuva para quem não tem o clima à mão: pássaros, folhas.</summary>
+        public static float Rain { get; private set; }
+        /// <summary>Força da chuva agora, de 0 a 1.</summary>
+        public float Falling { get { return falling; } }
 
         Snowfall snow;
         Atmosphere air;
@@ -44,7 +51,7 @@ namespace RallyCar
             rain.playOnAwake = false;
             thunder = gameObject.AddComponent<AudioSource>();
             thunder.playOnAwake = false;
-            Wet = 0f;
+            Wet = Rain = 0f;
         }
 
         public void Step(int way)
@@ -59,18 +66,21 @@ namespace RallyCar
         public Kind Wanted(MapInfo map, bool snowing)
         {
             if (Mode > 0) return (Kind)(Mode - 1);
-            if (!map.Cycle) return Kind.Clear; // com o céu e a neve do próprio mapa
-            // A cada 5 minutos o tempo pode mudar.
-            int slot = (int)((System.DateTime.UtcNow - new System.DateTime(2024, 1, 1)).TotalMinutes / 5.0);
-            float luck = Noise.Hash(slot % 100003, 77);
-            return luck < 0.60f ? Kind.Clear : luck < 0.75f ? Kind.Cloudy : luck < 0.90f ? snowing ? Kind.Snow : Kind.Rain : Kind.Fog;
+            // Nos circuitos, com o céu e a neve do próprio mapa; quando o dia passa sozinho, o clima também muda.
+            if (!map.Cycle && air.Clock != Atmosphere.Running) return Kind.Clear;
+            // A cada 5 minutos o tempo pode mudar; antes da chuva, o céu fecha.
+            double minutes = (System.DateTime.UtcNow - new System.DateTime(2024, 1, 1)).TotalMinutes / 5.0;
+            return Forecast.At((int)(minutes % 100003), (float)(minutes - System.Math.Floor(minutes)), snowing || map.Snow > 0.5f);
         }
 
         /// <summary>Mapa novo: o clima já começa como está, sem transição.</summary>
         public void Begin(MapInfo map, bool snowing)
         {
             Now = Wanted(map, snowing);
-            falling = Now == Kind.Rain ? 0.65f : Now == Kind.Storm ? 1f : 0f;
+            falling = Strength();
+            Puddles = falling > 0f ? 0.55f : 0f;
+            air.Fade = 2.5f;
+            lastMode = Mode;
             Wet = Mathf.Max(falling > 0f ? 1f : 0f, map.Wet);
             bolt = 0f;
             nextBolt = 3f;
@@ -78,21 +88,34 @@ namespace RallyCar
 
         public void Follow(MapInfo map, bool snowing, float dt)
         {
-            Now = Wanted(map, snowing);
+            Kind wanted = Wanted(map, snowing);
+            // Escolhido no menu, muda em segundos; no automático, aos poucos: o céu fecha, a chuva começa fina e engrossa.
+            bool chosen = Mode != lastMode;
+            if (chosen) { lastMode = Mode; hurry = 6f; }
+            hurry -= dt;
+            bool slow = Mode == 0 && hurry <= 0f;
+            air.Fade = slow ? 24f : 2.5f;
+            // Parou de chover no automático: o céu só abre depois da última gota.
+            if (!(slow && falling > 0.12f && Dry(wanted) && !Dry(Now))) Now = wanted; else ending = true;
+            if (Now == wanted) ending = false;
             air.Kind = Now;
-            float target = Now == Kind.Rain ? 0.65f : Now == Kind.Storm ? 1f : 0f;
-            falling = Mathf.MoveTowards(falling, target, dt * 0.35f);
+            float target = ending || slow && falling <= 0f && !air.Arrived ? 0f : Strength();
+            falling = Mathf.MoveTowards(falling, target, dt * (slow ? 0.035f : 0.35f));
+            Rain = falling;
             // Molha em segundos e seca devagar.
-            float wet = Mathf.Max(target > 0f ? 1f : 0f, map.Wet);
-            Wet = Mathf.MoveTowards(Wet, wet, dt * (wet > Wet ? 0.25f : 0.05f));
+            float wet = Mathf.Max(falling > 0.02f ? Mathf.Clamp01(0.35f + falling * 1.4f) : 0f, map.Wet);
+            Wet = Mathf.MoveTowards(Wet, wet, dt * (wet > Wet ? slow ? 0.06f : 0.25f : 0.05f));
             Shader.SetGlobalFloat(Chuva, Mathf.Max(0f, Wet - (falling > 0f ? 0f : map.Wet)));
+            // A água junta conforme a força da chuva e vai embora em uns três minutos; com sol, mais depressa.
+            Puddles = Mathf.Clamp01(Puddles + dt * (falling > 0.05f ? falling / (slow ? 55f : 22f) : Now == Kind.Clear ? -1f / 130f : -1f / 210f));
+            Shader.SetGlobalFloat(Pocas, Puddles);
 
             bool flakes = Now == Kind.Snow || Mode == 0 && snowing && falling <= 0f;
             if (snow.gameObject.activeSelf != flakes) snow.gameObject.SetActive(flakes);
 
-            ParticleSystem.EmissionModule e = drops.emission, s = splashes.emission;
+            ParticleSystem.EmissionModule e = drops.emission;
             e.rateOverTime = 2300f * falling * amount;
-            s.rateOverTime = 420f * falling * amount;
+            if (falling > 0.01f) Splash(dt);
             ParticleSystem.EmissionModule flow = streaks.emission;
             flow.rateOverTime = Rush > 0.08f ? 70f * Rush : 0f;
             bool on = falling > 0.01f;
@@ -104,6 +127,47 @@ namespace RallyCar
 
             Lightning(dt);
         }
+
+        int lastMode;
+        float hurry, owed;
+        bool ending;
+
+        static bool Dry(Kind k) { return k != Kind.Rain && k != Kind.Storm; }
+
+        /// <summary>Força que a chuva quer ter: nunca é constante, vem em ondas de um ou dois minutos.</summary>
+        float Strength()
+        {
+            if (Dry(Now)) return 0f;
+            float wave = 0.5f + 0.5f * Noise.Smooth(Time.unscaledTime / 38f, 3.3f);
+            return Now == Kind.Storm ? 0.82f + 0.18f * wave : Mathf.Lerp(0.42f, 0.80f, wave);
+        }
+
+        /// <summary>
+        /// Pingos que batem em coisas de verdade: no chão, no teto e no capô do carro, nos prédios. Cada um é um raio de cima para baixo em
+        /// volta da câmera; debaixo de um telhado não respinga.
+        /// </summary>
+        void Splash(float dt)
+        {
+            owed = Mathf.Min(owed + 440f * falling * amount * dt, 12f);
+            Transform eye = transform.parent;
+            Vector3 ahead = eye.forward;
+            ahead.y = 0f;
+            Vector3 center = eye.position + ahead.normalized * 7f;
+            for (; owed >= 1f; owed--)
+            {
+                // Metade bem perto, onde dá para ver.
+                float a = Random.value * 6.2832f, r = Random.value;
+                r = (owed % 2f < 1f ? 6f : 15f) * Mathf.Sqrt(r);
+                RaycastHit hit;
+                if (!Physics.Raycast(new Vector3(center.x + Mathf.Sin(a) * r, eye.position.y + 9f, center.z + Mathf.Cos(a) * r), Vector3.down, out hit, 24f, ~0, QueryTriggerInteraction.Ignore)) continue;
+                drop.position = hit.point + hit.normal * 0.035f;
+                drop.velocity = hit.rigidbody != null ? hit.rigidbody.linearVelocity : Vector3.zero;
+                drop.startSize = Random.Range(0.07f, 0.15f);
+                splashes.Emit(drop, 1);
+            }
+        }
+
+        ParticleSystem.EmitParams drop;
 
         void Lightning(float dt)
         {
@@ -161,13 +225,23 @@ namespace RallyCar
             return p;
         }
 
-        /// <summary>Respingos baixos perto da câmera: dão a impressão da gota batendo no chão.</summary>
+        /// <summary>Respingo de cada gota que bate; quem escolhe o lugar é Splash.</summary>
         ParticleSystem Splashes()
         {
-            ParticleSystem p = Make("Respingos", new Vector3(0f, -1.9f, 9f), 220, 0.22f, 0.10f, new Color(0.88f, 0.91f, 0.96f, 0.32f));
+            ParticleSystem p = Make("Respingos", Vector3.zero, 220, 0.20f, 0.10f, new Color(0.88f, 0.91f, 0.96f, 0.34f));
+            ParticleSystem.EmissionModule emission = p.emission;
+            emission.enabled = false; // emitidos à mão, onde a gota bate
             ParticleSystem.ShapeModule shape = p.shape;
-            shape.shapeType = ParticleSystemShapeType.Box;
-            shape.scale = new Vector3(18f, 0.25f, 20f);
+            shape.enabled = false;
+            // Abre e some, como uma coroa de água.
+            ParticleSystem.SizeOverLifetimeModule size = p.sizeOverLifetime;
+            size.enabled = true;
+            size.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(new Keyframe(0f, 0.35f), new Keyframe(0.4f, 1f), new Keyframe(1f, 1.25f)));
+            ParticleSystem.ColorOverLifetimeModule color = p.colorOverLifetime;
+            color.enabled = true;
+            Gradient g = new Gradient();
+            g.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) }, new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(0.7f, 0.4f), new GradientAlphaKey(0f, 1f) });
+            color.color = g;
             p.Play();
             return p;
         }

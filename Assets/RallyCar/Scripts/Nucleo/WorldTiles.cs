@@ -18,7 +18,7 @@ namespace RallyCar
 
         public struct Tree { public Vector3 Position; public Vector3 Scale; public float Yaw; public int Variant, Flora; public bool NearRoad; }
         public struct Rock { public Vector3 Position; public Vector3 Scale; public float Yaw, Shade; public int Shape; public bool Fine; }
-        public struct Building { public Vector3 Center, Size; public bool House; public Color Color; public int Seed; }
+        public struct Building { public Vector3 Center, Size; public bool House, Step; public Color Color; public int Seed; }
 
         public class Tile
         {
@@ -38,6 +38,8 @@ namespace RallyCar
         public MapInfo SheetAt(float x, float z) { return Flora[RegionAt(x, z)]; }
 
         public readonly TrackLayout Track;
+        /// <summary>Faixas e cruzamentos do trânsito; nulo nos mapas sem cidade nem asfalto.</summary>
+        public readonly TrafficNet Roads;
         public readonly MapInfo Map;
         public readonly Tile[] Tiles;
         public readonly int Columns, Rows;
@@ -66,6 +68,7 @@ namespace RallyCar
             Tiles = new Tile[Columns * Rows];
             for (int i = 0; i < Tiles.Length; i++) Tiles[i] = new Tile { X = i % Columns, Z = i / Columns };
             foreach (Tile t in Tiles) { Vector2 c = TileCenter(t); t.Region = RegionAt(c.x, c.y); }
+            if (TrafficNet.Fits(Map)) Roads = new TrafficNet(track);
             PlanCity();
             Props.Plan(this);
             PlanTrees();
@@ -331,8 +334,27 @@ namespace RallyCar
             return best;
         }
 
+        /// <summary>Árvores nas calçadas das ruas por onde a corrida não passa.</summary>
+        void PlanAvenueTrees()
+        {
+            const float half = MapInfo.Street * 0.5f - MapInfo.StreetHalf;
+            for (int i = 0; i < Map.CityBlocks * Map.CityBlocks * 8; i++)
+            {
+                int bx = i / 8 % Map.CityBlocks, bz = i / 8 / Map.CityBlocks, seed = i * 7 + 3;
+                if (Noise.Hash(seed, 560) > 0.62f) continue;
+                float a = i % 8 / 2 * Mathf.PI * 0.5f;
+                Vector3 outward = new Vector3(Mathf.Sin(a), 0f, Mathf.Cos(a)), p = new Vector3(Map.CityMin.x + (bx + 0.5f) * MapInfo.Street, Track.CityLevel + TrackLayout.Curb, Map.CityMin.y + (bz + 0.5f) * MapInfo.Street)
+                    + outward * (half - 1.1f) + new Vector3(outward.z, 0f, -outward.x) * (i % 2 == 0 ? -10.5f : 3.6f);
+                float d, l, h, size = 0.50f + 0.16f * Noise.Hash(seed, 561);
+                Track.Project(p.x, p.z, out d, out l, out h);
+                if (Mathf.Abs(l) < 17f) continue;
+                Tiles[TileIndex(p.x, p.z)].Trees.Add(new Tree { Position = p, Scale = new Vector3(size * 0.92f, size, size * 0.92f), Yaw = Noise.Hash(seed, 562) * 6.28f, Variant = i % Vegetation.Variants, Flora = RegionAt(p.x, p.z), NearRoad = true });
+            }
+        }
+
         void PlanTrees()
         {
+            if (Track.HasCity) PlanAvenueTrees();
             const float step = 8.5f;
             float spanX = Columns * TileSize - 28f, spanZ = Rows * TileSize - 28f;
             int across = (int)(spanX / step), down = (int)(spanZ / step);
@@ -524,7 +546,7 @@ namespace RallyCar
                         float h = floors * 3.2f + 0.9f;
                         // Encosta na calçada, sem recuo.
                         float cx = x0 + (u == 0 ? w * 0.5f : u == 3 ? 72f - w * 0.5f : u * 18f + 9f), cz = z0 + (v == 0 ? l * 0.5f : v == 3 ? 72f - l * 0.5f : v * 18f + 9f);
-                        Add(new Building { Center = new Vector3(cx, Track.CityLevel + h * 0.5f, cz), Size = new Vector3(w, h, l), Color = Walls[(int)(Noise.Hash(seed, 4) * 5.99f)], Seed = seed });
+                        Add(new Building { Center = new Vector3(cx, Track.CityLevel + h * 0.5f, cz), Size = new Vector3(w, h, l), Color = Walls[(int)(Noise.Hash(seed, 4) * 5.99f)], Seed = seed, Step = Steps(h, seed) });
                     }
                 }
         }
@@ -555,10 +577,36 @@ namespace RallyCar
         {
             Tiles[TileIndex(b.Center.x, b.Center.z)].Buildings.Add(b);
             if (b.House) return;
+            if (!b.Step) { Cover(b.Center, b.Size); return; }
+            Building under, over;
+            Volumes(b, out under, out over);
+            Cover(under.Center, under.Size);
+            Cover(over.Center, over.Size);
+        }
+
+        /// <summary>Prédio alto em dois volumes: a torre recua em cima de uma base mais larga.</summary>
+        static bool Steps(float height, int seed) { return height > 18f && Noise.Hash(seed, 24) < 0.42f; }
+
+        /// <summary>Altura da base, em andares inteiros.</summary>
+        static float Shelf(Building b) { return Mathf.Floor(b.Size.y * (0.35f + 0.25f * Noise.Hash(b.Seed, 25)) / 3.2f) * 3.2f + 0.9f; }
+
+        /// <summary>A base e a torre de um prédio em dois volumes.</summary>
+        public static void Volumes(Building b, out Building under, out Building over)
+        {
+            float low = Shelf(b);
+            under = over = b;
+            under.Center = b.Center + Vector3.down * ((b.Size.y - low) * 0.5f);
+            under.Size = new Vector3(b.Size.x, low, b.Size.z);
+            over.Size = new Vector3(b.Size.x * (0.60f + 0.14f * Noise.Hash(b.Seed, 26)), b.Size.y - low + 0.7f, b.Size.z * (0.60f + 0.14f * Noise.Hash(b.Seed, 27)));
+            over.Center = new Vector3(b.Center.x + (Noise.Hash(b.Seed, 28) - 0.5f) * (b.Size.x - over.Size.x) * 0.6f, b.Center.y + (b.Size.y - over.Size.y) * 0.5f, b.Center.z + (Noise.Hash(b.Seed, 29) - 0.5f) * (b.Size.z - over.Size.z) * 0.6f);
+        }
+
+        void Cover(Vector3 center, Vector3 size)
+        {
             // Só células totalmente dentro do prédio contam para esconder o que está atrás.
-            int i0 = Mathf.CeilToInt((b.Center.x - b.Size.x * 0.5f - originX) / Cell), i1 = Mathf.FloorToInt((b.Center.x + b.Size.x * 0.5f - originX) / Cell);
-            int j0 = Mathf.CeilToInt((b.Center.z - b.Size.z * 0.5f - originZ) / Cell), j1 = Mathf.FloorToInt((b.Center.z + b.Size.z * 0.5f - originZ) / Cell);
-            for (int j = j0; j < j1; j++) for (int i = i0; i < i1; i++) roofs[j * (cols - 1) + i] = b.Center.y + b.Size.y * 0.5f;
+            int i0 = Mathf.CeilToInt((center.x - size.x * 0.5f - originX) / Cell), i1 = Mathf.FloorToInt((center.x + size.x * 0.5f - originX) / Cell);
+            int j0 = Mathf.CeilToInt((center.z - size.z * 0.5f - originZ) / Cell), j1 = Mathf.FloorToInt((center.z + size.z * 0.5f - originZ) / Cell);
+            for (int j = j0; j < j1; j++) for (int i = i0; i < i1; i++) roofs[j * (cols - 1) + i] = center.y + size.y * 0.5f;
         }
 
         /// <summary>Prédios, calçadas e postes que pertencem ao ladrilho; UV em janelas (x) e andares (y), negativo = parede lisa.</summary>
@@ -592,7 +640,7 @@ namespace RallyCar
             return o;
         }
 
-        static readonly Color Pavement = new Color(0.55f, 0.54f, 0.52f, 1f), LampLight = new Color(1f, 0.90f, 0.72f, 1f), Lawn = new Color(0.36f, 0.44f, 0.20f, 1f), Steel = new Color(0.20f, 0.21f, 0.23f, 1f);
+        static readonly Color Pavement = new Color(0.55f, 0.54f, 0.52f, 1f), Lawn = new Color(0.36f, 0.44f, 0.20f, 1f);
         static readonly Vector2 Plain = new Vector2(-1f, -1f);
 
         void Block(MeshBuilder m, float x, float z, bool park)
@@ -606,7 +654,7 @@ namespace RallyCar
             {
                 Vector3 a = edge[i], b = edge[(i + 1) % edge.Count];
                 m.Triangle(center, a, b, Pavement);
-                m.Quad(a + down, a, b, b + down, new Color(0.66f, 0.65f, 0.62f, 0.8f));
+                m.Quad(b + down, b, a, a + down, new Color(0.66f, 0.65f, 0.62f, 0.8f)); // meio-fio, virado para a rua
             }
             if (park)
             {
@@ -615,24 +663,6 @@ namespace RallyCar
                 m.Cylinder(center, center + Vector3.up * 0.7f, 5f, 5f, 16, Pavement, new Color(0.25f, 0.42f, 0.50f, 1f));
                 m.Cylinder(center, center + Vector3.up * 2.4f, 0.7f, 0.4f, 8, Pavement, Pavement);
             }
-            for (int k = 0; k < 8; k++)
-            {
-                Vector3 outward, side, p = LampFoot(center, k, out outward, out side), h = p + Vector3.up * 6.2f;
-                m.Cylinder(p, h, 0.08f, 0.05f, 5, Steel, Steel);
-                m.Cylinder(h, h + outward * 1.6f + Vector3.up * 0.25f, 0.04f, 0.04f, 4, Steel, Steel);
-                m.Uv = Props.Glow(2.2f);
-                m.Box(h + outward * 1.7f + Vector3.up * 0.2f, new Vector3(0.28f, 0.10f, 0.6f), side, Vector3.up, outward, LampLight);
-                m.Uv = Plain;
-            }
-        }
-
-        /// <summary>Dois postes por lado do quarteirão, com o braço para a rua.</summary>
-        static Vector3 LampFoot(Vector3 center, int k, out Vector3 outward, out Vector3 side)
-        {
-            float a = (k / 2) * Mathf.PI * 0.5f, along = k % 2 == 0 ? -16f : 16f;
-            outward = new Vector3(Mathf.Sin(a), 0f, Mathf.Cos(a));
-            side = new Vector3(outward.z, 0f, -outward.x);
-            return center + outward * (MapInfo.Street * 0.5f - MapInfo.StreetHalf - 0.7f) + side * along;
         }
 
         // ------------------------------------------------------------ luzes da noite
@@ -646,13 +676,7 @@ namespace RallyCar
             const float texel = TileSize / 64f;
             float[] sum = new float[w * h * 3];
             List<Props.Lamp> lamps = new List<Props.Lamp>(Props.Lamps(this));
-            for (int bz = 0; bz < Map.CityBlocks; bz++)
-                for (int bx = 0; bx < Map.CityBlocks; bx++)
-                    for (int k = 0; k < 8; k++)
-                    {
-                        Vector3 outward, side, center = new Vector3(Map.CityMin.x + (bx + 0.5f) * MapInfo.Street, 0f, Map.CityMin.y + (bz + 0.5f) * MapInfo.Street);
-                        lamps.Add(new Props.Lamp { Position = LampFoot(center, k, out outward, out side) + outward * 2.4f, Color = LampLight, Radius = 17f, Power = 1f });
-                    }
+            Props.StreetLamps(this, lamps);
             foreach (Props.Lamp l in lamps)
             {
                 int i0 = Mathf.Max(0, (int)((l.Position.x - l.Radius - originX) / texel)), i1 = Mathf.Min(w - 1, (int)((l.Position.x + l.Radius - originX) / texel));
@@ -678,6 +702,19 @@ namespace RallyCar
 
         void Tower(MeshBuilder m, Building b)
         {
+            if (b.Step)
+            {
+                Building under, over;
+                Volumes(b, out under, out over);
+                Volume(m, under, false);
+                Volume(m, over, true);
+                return;
+            }
+            Volume(m, b, true);
+        }
+
+        void Volume(MeshBuilder m, Building b, bool engine)
+        {
             Vector3 lo = b.Center - b.Size * 0.5f, hi = b.Center + b.Size * 0.5f;
             Vector3 a = new Vector3(lo.x, lo.y, lo.z), c = new Vector3(hi.x, lo.y, lo.z), d = new Vector3(hi.x, lo.y, hi.z), e = new Vector3(lo.x, lo.y, hi.z);
             Wall(m, c, a, b); Wall(m, d, c, b); Wall(m, e, d, b); Wall(m, a, e, b);
@@ -696,6 +733,7 @@ namespace RallyCar
                 m.Quad(outer[i], outer[n], inner[n], inner[i], b.Color);
                 m.Quad(inner[i], inner[n], inner[n] + drop, inner[i] + drop, b.Color);
             }
+            if (!engine) return;
             float w = 3f + 2f * Noise.Hash(b.Seed, 21), px = (Noise.Hash(b.Seed, 22) - 0.5f) * (b.Size.x - w - 2f), pz = (Noise.Hash(b.Seed, 23) - 0.5f) * (b.Size.z - w - 2f);
             m.Box(new Vector3(b.Center.x + px, roof + 1.3f, b.Center.z + pz), new Vector3(w, 2.6f, w), new Color(b.Color.r * 0.8f, b.Color.g * 0.8f, b.Color.b * 0.8f, 1f));
         }
@@ -744,6 +782,13 @@ namespace RallyCar
             m.Box(t + u * (hu * 0.5f) + Vector3.up * 0.1f, new Vector3(0.7f, 1.6f, 0.7f), new Color(0.40f, 0.28f, 0.22f, 1f));
         }
 
+        /// <summary>Boca da chaminé de uma casa.</summary>
+        public static Vector3 Chimney(Building b)
+        {
+            bool alongX = b.Size.x > b.Size.z;
+            return new Vector3(b.Center.x, b.Center.y + b.Size.y * 0.5f + 3.1f, b.Center.z) + (alongX ? Vector3.right : Vector3.forward) * (((alongX ? b.Size.x : b.Size.z) * 0.5f + 0.6f) * 0.5f);
+        }
+
         /// <summary>Asfalto das ruas da cidade; UV.x = distância até o centro da rua, para as faixas.</summary>
         public MeshBuilder Streets()
         {
@@ -757,6 +802,17 @@ namespace RallyCar
                 {
                     float x = Map.CityMin.x + i * size, z = Map.CityMin.y + j * size, cut = w + deep;
                     Flat(m, x - cut, z - cut, x + cut, z + cut, y, 0);
+                    // O vão entre a rua e a calçada redonda da esquina.
+                    const float round = TrackLayout.BlockCorner + 0.5f, wide = 2.8f;
+                    for (int k = 0; k < 4; k++)
+                    {
+                        int sx = k % 2 * 2 - 1, sz = k / 2 * 2 - 1;
+                        if (i == (sx < 0 ? 0 : Map.CityBlocks) || j == (sz < 0 ? 0 : Map.CityBlocks)) continue;
+                        float ax = x + sx * cut, bx = x + sx * (w + round), az = z + sz * (w + 0.2f), bz = z + sz * (w + wide);
+                        Flat(m, Mathf.Min(ax, bx), Mathf.Min(az, bz), Mathf.Max(ax, bx), Mathf.Max(az, bz), y, 0);
+                        ax = x + sx * (w + 0.2f); bx = x + sx * (w + wide); az = z + sz * cut; bz = z + sz * (w + round);
+                        Flat(m, Mathf.Min(ax, bx), Mathf.Min(az, bz), Mathf.Max(ax, bx), Mathf.Max(az, bz), y, 0);
+                    }
                     if (i < Map.CityBlocks) Flat(m, x + cut, z - w - 0.2f, x + size - cut, z + w + 0.2f, y, 1);
                     if (j < Map.CityBlocks) Flat(m, x - w - 0.2f, z + cut, x + w + 0.2f, z + size - cut, y, 2);
                 }
