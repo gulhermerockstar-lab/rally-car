@@ -11,11 +11,13 @@ namespace RallyCar
     {
         const float Soft = 1.1f;
         VertexHelper mesh;
+        Vector2 middle; // os pontos da interface contam a partir do pivô, que nem sempre é o centro
 
         protected override void OnPopulateMesh(VertexHelper h)
         {
             h.Clear();
             mesh = h;
+            middle = rectTransform.rect.center;
             Draw();
             mesh = null;
         }
@@ -32,7 +34,7 @@ namespace RallyCar
 
         int Put(Vector2 p, Color c)
         {
-            mesh.AddVert(new Vector3(p.x, p.y, 0f), c, Vector4.zero);
+            mesh.AddVert(new Vector3(p.x + middle.x, p.y + middle.y, 0f), c, Vector4.zero);
             return mesh.currentVertCount - 1;
         }
 
@@ -62,14 +64,14 @@ namespace RallyCar
         protected void Disc(Vector2 at, float radius, Color c)
         {
             const int n = 12;
-            int middle = Put(at, c);
+            int hub = Put(at, c);
             for (int i = 0; i <= n; i++)
             {
                 float a = 360f * i / n;
                 int k = Put(at + Around(a, radius - Soft * 0.5f), c);
                 Put(at + Around(a, radius + Soft * 0.5f), Clear(c));
                 if (i == 0) continue;
-                mesh.AddTriangle(middle, k - 2, k);
+                mesh.AddTriangle(hub, k - 2, k);
                 Quad(k - 2, k - 1, k + 1, k);
             }
         }
