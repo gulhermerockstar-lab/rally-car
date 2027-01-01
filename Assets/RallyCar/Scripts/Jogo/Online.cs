@@ -158,6 +158,11 @@ namespace RallyCar
             WebBridge.SaveAccount(Profile.Export());
         }
 
+        /// <summary>A página vai fechar ou sumir, ou o jogador vai sair da conta: grava já, sem esperar juntar.</summary>
+        [Preserve]
+        public void SaveNow() { Profile.Flush(); saveAt = 0f; if (wantSave && Tag.Length > 0) { wantSave = false; WebBridge.SaveAccount(Profile.Export()); } }
+        void OnApplicationPause(bool pause) { if (pause) SaveNow(); }
+
         // ------------------------------------------------------------ avisos que chegam durante o carregamento
         struct Notice { public char Kind; public string Data; }
         readonly List<Notice> held = new List<Notice>();

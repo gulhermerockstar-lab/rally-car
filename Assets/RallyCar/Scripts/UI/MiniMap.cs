@@ -8,7 +8,7 @@ namespace RallyCar
     {
         const int Size = 192;
         RouteView near;
-        RectTransform whole;
+        RectTransform whole, round;
         int kind = -1;
         RaceManager race;
         RawImage picture;
@@ -21,11 +21,15 @@ namespace RallyCar
         public void Setup(UiKit ui, RaceManager manager)
         {
             race = manager;
-            near = Sketch.On<RouteView>(UiKit.Fill("Perto", transform));
+            round = UiKit.Fill("Redondo", transform);
+            Sketch.On<MapRing>(UiKit.Fill("Fundo", round));
+            near = Sketch.On<RouteView>(UiKit.Fill("Perto", round));
             near.Setup(ui, manager);
             RectTransform r = whole = UiKit.Fill("Desenho", transform);
-            ui.Box(UiKit.Fill("Fundo", r), ui.Panel, UiKit.Ink, false);
+            HudPlate.On(UiKit.Fill("Fundo", r), new Color(0.03f, 0.05f, 0.085f, 0.74f), 26f, false).Border(new Color(0.84f, 0.91f, 1f, 0.60f), 3f);
             r = UiKit.Fill("Estradas", r);
+            r.offsetMin = new Vector2(7f, 7f);
+            r.offsetMax = new Vector2(-7f, -7f);
             picture = r.gameObject.AddComponent<RawImage>();
             picture.raycastTarget = false;
             for (int i = dots.Length - 1; i >= 0; i--)
@@ -124,7 +128,7 @@ namespace RallyCar
             if (want0 != kind)
             {
                 kind = want0;
-                near.gameObject.SetActive(kind == 0);
+                round.gameObject.SetActive(kind == 0);
                 whole.gameObject.SetActive(kind == 1);
             }
             if (kind == 0) { near.Follow(); return; }

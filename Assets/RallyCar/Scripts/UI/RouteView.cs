@@ -31,7 +31,8 @@ namespace RallyCar
         public void Setup(UiKit ui, RaceManager manager)
         {
             race = manager;
-            north = ui.Label(UiKit.Rect("Norte", transform, new Vector2(0.5f, 0.5f), 0f, 0f, 30f, 30f), "N", 28, UiKit.Amber, TextAnchor.MiddleCenter, true);
+            Sketch.On<MapRing>(UiKit.Fill("Moldura", transform)).Front = true;
+            north = ui.Label(UiKit.Rect("Norte", transform, new Vector2(0.5f, 0.5f), 0f, 0f, 30f, 30f), "N", 25, UiKit.Amber, TextAnchor.MiddleCenter, true);
             UiKit.Shade(north);
         }
 
@@ -85,8 +86,8 @@ namespace RallyCar
             float flat = Mathf.Sqrt(f.x * f.x + f.z * f.z);
             if (flat > 0.2f) ahead = new Vector2(f.x, f.z) / flat;
             radius = rectTransform.rect.width * 0.5f;
-            scale = (radius - 5f) / Range;
-            north.rectTransform.anchoredPosition = new Vector2(-ahead.x, ahead.y) * (radius - 15f);
+            scale = (radius - MapRing.Rim) / Range;
+            north.rectTransform.anchoredPosition = new Vector2(-ahead.x, ahead.y) * (radius - 7f);
             SetVerticesDirty();
         }
 
@@ -100,8 +101,7 @@ namespace RallyCar
         protected override void Draw()
         {
             if (race == null || radius <= 0f) return;
-            Arc(0f, radius - 1f, 0f, 360f, new Color(0.035f, 0.055f, 0.085f, 0.72f));
-            float edge = radius - 5f;
+            float edge = radius - MapRing.Rim;
             for (int i = 0; i < strokes.Count; i++)
             {
                 Stroke k = strokes[i];
@@ -126,7 +126,6 @@ namespace RallyCar
                     // Longe, fica na borda e menor: mostra só para que lado está.
                     Disc(at, near ? 7.5f : 5f, race.IsBot(i) ? UiKit.Amber : Friend);
                 }
-            Arc(radius - 4f, radius - 1f, 0f, 360f, new Color(0.75f, 0.82f, 0.92f, 0.45f));
             Triangle(new Vector2(0f, 15f), new Vector2(10f, -11f), new Vector2(0f, -5f), UiKit.Paper);
             Triangle(new Vector2(0f, 15f), new Vector2(0f, -5f), new Vector2(-10f, -11f), UiKit.Paper);
             Triangle(new Vector2(0f, 11f), new Vector2(7f, -8f), new Vector2(0f, -3.5f), UiKit.Red);
@@ -141,7 +140,7 @@ namespace RallyCar
             if (next < 0 || next >= gates.Length) return;
             Vector3 p = race.World.Track.At(gates[next]).Position;
             bool near, last = next == gates.Length - 1;
-            Vector2 at = Keep(On(new Vector2(p.x, p.z)), radius - 15f, out near);
+            Vector2 at = Keep(On(new Vector2(p.x, p.z)), radius - MapRing.Rim - 10f, out near);
             Color c = last ? UiKit.Paper : new Color(0.35f, 0.95f, 0.55f, 1f);
             Disc(at, 10f, c);
             Disc(at, 6.5f, new Color(0.035f, 0.055f, 0.085f, 1f));

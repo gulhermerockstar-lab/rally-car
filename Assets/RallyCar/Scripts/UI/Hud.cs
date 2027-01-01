@@ -19,7 +19,7 @@ namespace RallyCar
         public Font Black;
 
         static readonly Vector2 TopLeft = new Vector2(0f, 1f), Top = new Vector2(0.5f, 1f), TopRight = Vector2.one, Bottom = new Vector2(0.5f, 0f);
-        static readonly Vector2 BottomLeft = Vector2.zero, BottomRight = new Vector2(1f, 0f), Center = new Vector2(0.5f, 0.5f), Left = new Vector2(0f, 0.5f);
+        static readonly Vector2 BottomLeft = Vector2.zero, BottomRight = new Vector2(1f, 0f), Center = new Vector2(0.5f, 0.5f), Left = new Vector2(0f, 0.5f), Right = new Vector2(1f, 0.5f);
         /// <summary>Fim da escala do painel simples.</summary>
         float TopRpm = 9000f;
         GameObject help;
@@ -36,7 +36,10 @@ namespace RallyCar
         readonly Text[] tags = new Text[4]; // até 4 pessoas em uma sala
         int lastDrift = -1, lastTimes = -1;
         Text position, field, lap, checkpoint, time, best, speed, gear, rpm, mode, limit, big, message, warning, fps, loadingText;
-        Image rpmBar;
+        HudPlate rpmBar, badge;
+        RectTransform raceBar, messageBox, warningBox;
+        GameObject countBox;
+        int lastBar = -1;
         MiniMap map;
         float messageTime;
         bool touching;
@@ -76,6 +79,7 @@ namespace RallyCar
             BuildTouch();
             menus = gameObject.AddComponent<Menus>();
             menus.Setup(ui, safe, Race, Quality, layout, touching);
+            ControlSettings.Join();
             BuildLoading(o.transform);
             BuildRotate(o.transform);
             Race.Message += Show;
@@ -86,7 +90,7 @@ namespace RallyCar
 
         void Show(string text)
         {
-            message.text = text;
+            Write(message, messageBox, text);
             messageTime = 2f;
         }
 
@@ -100,43 +104,55 @@ namespace RallyCar
             look = free.gameObject;
             panel = UiKit.Fill("Painel", safe);
 
-            raceBox = UiKit.Rect("Posicao", panel, TopLeft, 36f, -30f, 330f, 132f);
-            ui.Box(raceBox, ui.Panel, UiKit.Ink, false);
-            position = ui.Label(UiKit.Rect("P", raceBox, Left, 26f, 0f, 120f, 120f), "P4", 104, UiKit.Paper, TextAnchor.MiddleLeft, true);
-            field = ui.Label(UiKit.Rect("De", raceBox, TopLeft, 164f, -92f, 160f, 34f), "", 28, UiKit.Soft, TextAnchor.MiddleLeft, false);
-            lap = ui.Label(UiKit.Rect("Volta", raceBox, TopLeft, 164f, -10f, 160f, 40f), "", 36, UiKit.Paper, TextAnchor.MiddleLeft, false);
-            checkpoint = ui.Label(UiKit.Rect("Checkpoint", raceBox, TopLeft, 164f, -52f, 160f, 40f), "", 36, UiKit.Soft, TextAnchor.MiddleLeft, false);
+            raceBox = UiKit.Rect("Posicao", panel, TopLeft, 36f, -30f, 372f, 136f);
+            HudPlate.On(raceBox, HudPlate.Ink, 26f, false);
+            RectTransform p = UiKit.Rect("Lugar", raceBox, Left, 12f, 0f, 142f, 112f);
+            badge = HudPlate.On(p, BadgeFill, 20f, false);
+            position = ui.Label(UiKit.Rect("P", p, Center, 0f, 13f, 142f, 90f), "P4", 86, UiKit.Paper, TextAnchor.MiddleCenter, true);
+            field = ui.Label(UiKit.Rect("De", p, Bottom, 0f, 7f, 142f, 28f), "", 26, UiKit.Soft, TextAnchor.MiddleCenter, true);
+            lap = ui.Label(UiKit.Rect("Volta", raceBox, TopLeft, 174f, -14f, 190f, 42f), "", 39, UiKit.Paper, TextAnchor.MiddleLeft, true);
+            checkpoint = ui.Label(UiKit.Rect("Checkpoint", raceBox, TopLeft, 174f, -58f, 190f, 36f), "", 31, UiKit.Soft, TextAnchor.MiddleLeft, false);
+            RectTransform road = UiKit.Rect("Percurso", raceBox, TopLeft, 174f, -103f, 180f, 12f);
+            HudPlate.On(road, new Color(1f, 1f, 1f, 0.16f), 6f, false).Width = 0f;
+            raceBar = UiKit.Fill("Andou", road);
+            HudPlate.On(raceBar, UiKit.Amber, 6f, false).Width = 0f;
 
-            timeBox = UiKit.Rect("Tempo", panel, Top, 0f, -30f, 330f, 132f);
-            ui.Box(timeBox, ui.Panel, UiKit.Ink, false);
-            time = ui.Label(UiKit.Rect("Cronometro", timeBox, Top, 0f, -10f, 330f, 74f), "0:00.00", 70, UiKit.Paper, TextAnchor.MiddleCenter, true);
-            best = ui.Label(UiKit.Rect("Melhor", timeBox, Bottom, 0f, 10f, 330f, 38f), "", 32, UiKit.Soft, TextAnchor.MiddleCenter, false);
+            timeBox = UiKit.Rect("Tempo", panel, Top, 0f, -30f, 344f, 136f);
+            HudPlate.On(timeBox, HudPlate.Ink, 26f, false);
+            time = ui.Label(UiKit.Rect("Cronometro", timeBox, Top, 0f, -10f, 344f, 76f), "0:00.00", 74, UiKit.Paper, TextAnchor.MiddleCenter, true);
+            HudPlate.On(UiKit.Rect("Divisa", timeBox, Bottom, 0f, 47f, 296f, 2.4f), HudPlate.Rim, 1f, false).Width = 0f;
+            best = ui.Label(UiKit.Rect("Melhor", timeBox, Bottom, 0f, 8f, 320f, 36f), "", 30, UiKit.Soft, TextAnchor.MiddleCenter, false);
 
             dials = gameObject.AddComponent<Dials>();
             dials.Build(ui, panel, touching);
             dialsSmall = touching;
             // Painel simples: só os números e a barra de giro.
-            RectTransform c = simple = UiKit.Rect("Velocidade", panel, Bottom, 0f, 28f, 470f, 176f);
+            RectTransform c = simple = UiKit.Rect("Velocidade", panel, BottomRight, -36f, 28f, SimpleWide, 176f);
             // Camadas separadas: o que muda todo quadro não obriga a refazer o resto da interface.
             c.gameObject.AddComponent<Canvas>();
-            ui.Box(c, ui.Panel, UiKit.Ink, false);
+            HudPlate.On(c, HudPlate.Ink, 26f, false);
             speed = ui.Label(UiKit.Rect("Kmh", c, Left, 20f, 14f, 210f, 120f), "0", 124, UiKit.Paper, TextAnchor.MiddleRight, true);
             ui.Label(UiKit.Rect("Unidade", c, Left, 244f, -14f, 90f, 40f), "km/h", 34, UiKit.Soft, TextAnchor.MiddleLeft, false);
             gear = ui.Label(UiKit.Rect("Marcha", c, new Vector2(1f, 0.5f), -24f, 30f, 96f, 110f), "1", 112, UiKit.Amber, TextAnchor.MiddleRight, true);
             mode = ui.Label(UiKit.Rect("Modo", c, TopLeft, 244f, -30f, 100f, 40f), "", 30, UiKit.Soft, TextAnchor.MiddleLeft, false);
-            RectTransform bar = UiKit.Rect("Giro", c, Bottom, 0f, 16f, 430f, 16f);
-            ui.Box(bar, null, new Color(1f, 1f, 1f, 0.16f), false);
-            rpmBar = ui.Box(UiKit.Fill("Barra", bar), null, UiKit.Paper, false);
+            RectTransform bar = UiKit.Rect("Giro", c, Bottom, 0f, 16f, 426f, 18f);
+            HudPlate.On(bar, new Color(1f, 1f, 1f, 0.16f), 9f, false).Width = 0f;
+            rpmBar = HudPlate.On(UiKit.Fill("Barra", bar), UiKit.Paper, 9f, false);
+            rpmBar.Width = 0f;
             limitMark = UiKit.Fill("Limite", bar);
-            ui.Box(limitMark, null, UiKit.Red, false);
+            HudPlate.On(limitMark, UiKit.Red, 2f, false).Width = 0f;
             rpm = ui.Label(UiKit.Rect("RPM", c, new Vector2(1f, 0f), -20f, 40f, 200f, 30f), "", 26, UiKit.Soft, TextAnchor.MiddleRight, false);
             limit = ui.Label(UiKit.Rect("Acelerador", c, BottomLeft, 20f, 36f, 220f, 30f), "", 26, UiKit.Amber, TextAnchor.MiddleLeft, false);
 
             centerText = UiKit.Rect("Avisos", panel, Center, 0f, 0f, 1200f, 600f);
-            big = ui.Label(UiKit.Rect("Contagem", centerText, Center, 0f, 130f, 600f, 300f), "", 300, UiKit.Paper, TextAnchor.MiddleCenter, true);
-            message = ui.Label(UiKit.Rect("Mensagem", centerText, Center, 0f, 245f, 1200f, 90f), "", 74, UiKit.Paper, TextAnchor.MiddleCenter, true);
-            warning = ui.Label(UiKit.Rect("Contramao", centerText, Center, 0f, 150f, 1200f, 90f), "CONTRAMÃO", 74, UiKit.Red, TextAnchor.MiddleCenter, true);
-            UiKit.Shade(big); UiKit.Shade(message); UiKit.Shade(warning);
+            RectTransform count = UiKit.Rect("Largada", centerText, Center, 0f, 130f, 300f, 300f);
+            HudPlate.On(count, HudPlate.Ink, 150f, false).Border(UiKit.Amber, 7f);
+            big = ui.Label(UiKit.Rect("Contagem", count, Center, 0f, 4f, 300f, 300f), "", 230, UiKit.Paper, TextAnchor.MiddleCenter, true);
+            countBox = count.gameObject;
+            countBox.SetActive(false);
+            messageBox = Notice("Mensagem", 245f, HudPlate.Ink, HudPlate.Rim, out message);
+            warningBox = Notice("Contramao", 150f, new Color(0.62f, 0.09f, 0.05f, 0.86f), new Color(1f, 0.72f, 0.66f, 0.9f), out warning);
+            Write(warning, warningBox, "CONTRAMÃO");
             // Aparece só quando o carro está preso, longe da pista, capotado ou na contramão.
             RectTransform back = UiKit.Rect("Voltar", panel, Bottom, 0f, 226f, 520f, 120f);
             helpText = ui.Button(back, "VOLTAR À PISTA", 54, UiKit.Red, UiKit.Paper, delegate { TouchPad.Respawn = true; });
@@ -162,7 +178,7 @@ namespace RallyCar
                 tags[i].enabled = false;
             }
 
-            RectTransform m = UiKit.Rect("Mapa", panel, TopLeft, 36f, -178f, 240f, 240f);
+            RectTransform m = UiKit.Rect("Mapa", panel, TopLeft, 36f, -182f, 244f, 244f);
             m.gameObject.AddComponent<Canvas>();
             map = m.gameObject.AddComponent<MiniMap>();
             map.Setup(ui, Race);
@@ -170,34 +186,54 @@ namespace RallyCar
             m.gameObject.AddComponent<GraphicRaycaster>();
             RectTransform open = UiKit.Fill("Abrir mapa", m);
             TapButton tap = open.gameObject.AddComponent<TapButton>();
-            tap.Graphic = ui.Box(open, ui.Panel, new Color(1f, 1f, 1f, 0f), true);
+            tap.Graphic = HudPlate.On(open, new Color(1f, 1f, 1f, 0f), 122f, true).Border(Color.clear, 2.4f);
             tap.Idle = new Color(1f, 1f, 1f, 0f);
             tap.Active = new Color(1f, 1f, 1f, 0.35f);
             tap.Pressed = delegate { TouchPad.Map = true; };
-            Text name = ui.Label(UiKit.Rect("Nome", open, Bottom, 0f, 6f, 210f, 34f), touching ? "TOQUE: MAPA" : "MAPA (M)", 26, UiKit.Paper, TextAnchor.MiddleCenter, true);
-            UiKit.Shade(name);
+            RectTransform tip = UiKit.Rect("Aba", open, Bottom, 0f, -14f, 176f, 42f);
+            HudPlate.On(tip, UiKit.Solid, 21f, false);
+            ui.Label(UiKit.Fill("Nome", tip), touching ? "TOQUE: MAPA" : "MAPA (M)", 25, UiKit.Paper, TextAnchor.MiddleCenter, true);
             openMap = open.gameObject;
             BuildDamage();
             RectTransform v = UiKit.Rect("Vacuo", panel, Bottom, 322f, 28f, 130f, 176f);
             v.gameObject.AddComponent<Canvas>();
-            ui.Box(v, ui.Panel, UiKit.Ink, false);
-            ui.Label(UiKit.Rect("Nome", v, Bottom, 0f, 10f, 130f, 36f), "VÁCUO", 32, UiKit.Paper, TextAnchor.MiddleCenter, true);
-            RectTransform tube = UiKit.Rect("Tubo", v, Top, 0f, -14f, 40f, 110f);
-            ui.Box(tube, null, new Color(1f, 1f, 1f, 0.16f), false);
+            HudPlate.On(v, HudPlate.Ink, 24f, false);
+            ui.Label(UiKit.Rect("Nome", v, Bottom, 0f, 10f, 130f, 34f), "VÁCUO", 28, UiKit.Paper, TextAnchor.MiddleCenter, true);
+            RectTransform tube = UiKit.Rect("Tubo", v, Top, 0f, -16f, 34f, 110f);
+            HudPlate.On(tube, new Color(1f, 1f, 1f, 0.14f), 12f, false);
             draftLevel = UiKit.Fill("Nivel", tube);
-            ui.Box(draftLevel, null, new Color(0.35f, 0.78f, 1f, 1f), false);
+            HudPlate.On(draftLevel, new Color(0.35f, 0.78f, 1f, 1f), 12f, false).Width = 0f;
             draftRect = v;
             draftBox = v.gameObject;
             draftBox.SetActive(false);
-            fps = ui.Label(UiKit.Rect("FPS", panel, TopLeft, 42f, -426f, 420f, 30f), "", 24, UiKit.Soft, TextAnchor.MiddleLeft, false);
+            fps = ui.Label(UiKit.Rect("FPS", panel, TopLeft, 42f, -452f, 420f, 30f), "", 24, UiKit.Soft, TextAnchor.MiddleLeft, false);
+        }
+
+        const float SimpleWide = 470f;
+        static readonly Color BadgeFill = new Color(0.16f, 0.21f, 0.29f, 0.85f);
+
+        /// <summary>Aviso no meio da tela, em uma caixa do tamanho do texto.</summary>
+        RectTransform Notice(string name, float y, Color fill, Color edge, out Text text)
+        {
+            RectTransform r = UiKit.Rect(name, centerText, Center, 0f, y, 400f, 104f);
+            HudPlate.On(r, fill, 30f, false).Border(edge, 2.8f);
+            text = ui.Label(UiKit.Fill("Texto", r), "", 64, UiKit.Paper, TextAnchor.MiddleCenter, true);
+            r.gameObject.SetActive(false);
+            return r;
+        }
+
+        static void Write(Text text, RectTransform box, string words)
+        {
+            text.text = words;
+            box.sizeDelta = new Vector2(text.preferredWidth + 84f, box.sizeDelta.y);
         }
 
         // ------------------------------------------------------------ estrago
         GameObject openMap, damageBox, look, draftBox;
         RectTransform draftLevel;
         Text helpText;
-        readonly Image[] tyres = new Image[4];
-        Image motor;
+        readonly HudPlate[] tyres = new HudPlate[4];
+        HudPlate motor;
         int lastDamage = -1;
         static readonly Color Good = new Color(0.30f, 0.78f, 0.46f, 1f);
 
@@ -205,10 +241,12 @@ namespace RallyCar
         void BuildDamage()
         {
             RectTransform d = UiKit.Rect("Estrago", panel, Bottom, -322f, 28f, 130f, 176f);
-            ui.Box(d, ui.Panel, UiKit.Ink, false);
-            ui.Box(UiKit.Rect("Lataria", d, Center, 0f, 0f, 50f, 132f), ui.Panel, new Color(1f, 1f, 1f, 0.30f), false);
-            motor = ui.Box(UiKit.Rect("Motor", d, Center, 0f, 40f, 38f, 34f), ui.Panel, Good, false);
-            for (int i = 0; i < 4; i++) tyres[i] = ui.Box(UiKit.Rect("Roda", d, Center, i % 2 == 0 ? -38f : 38f, i < 2 ? 40f : -42f, 18f, 38f), ui.Panel, Good, false);
+            HudPlate.On(d, HudPlate.Ink, 24f, false);
+            HudPlate.On(UiKit.Rect("Lataria", d, Center, 0f, 0f, 50f, 136f), new Color(1f, 1f, 1f, 0.16f), 17f, false).Border(new Color(0.90f, 0.95f, 1f, 0.70f), 2.6f);
+            HudPlate.On(UiKit.Rect("Vidro", d, Center, 0f, 4f, 34f, 20f), new Color(0.90f, 0.95f, 1f, 0.50f), 7f, false).Width = 0f;
+            HudPlate.On(UiKit.Rect("Vidro de trás", d, Center, 0f, -42f, 32f, 14f), new Color(0.90f, 0.95f, 1f, 0.35f), 6f, false).Width = 0f;
+            motor = HudPlate.On(UiKit.Rect("Motor", d, Center, 0f, 41f, 34f, 34f), Good, 9f, false);
+            for (int i = 0; i < 4; i++) tyres[i] = HudPlate.On(UiKit.Rect("Roda", d, Center, i % 2 == 0 ? -38f : 38f, i < 2 ? 42f : -42f, 17f, 38f), Good, 7f, false);
             damageRect = d;
             damageBox = d.gameObject;
             damageBox.SetActive(false);
@@ -244,82 +282,101 @@ namespace RallyCar
             layout = touch.gameObject.AddComponent<TouchLayout>();
             // Volante à esquerda.
             RectTransform w = UiKit.Rect("Volante", touch, BottomLeft, 48f, 40f, 430f, 430f);
-            ui.Box(w, ui.Disc, new Color(0.035f, 0.055f, 0.085f, 0.34f), true);
+            HudPlate.On(w, new Color(0.03f, 0.05f, 0.085f, 0.30f), 215f, true).Border(Color.clear, 2.4f);
             RectTransform rim = UiKit.Fill("Aro", w);
-            ui.Box(rim, ui.Ring, new Color(0.95f, 0.97f, 1f, 0.88f), false);
-            ui.Box(UiKit.Rect("Raio", rim, Center, 0f, -6f, 360f, 40f), null, new Color(0.95f, 0.97f, 1f, 0.80f), false);
-            ui.Box(UiKit.Rect("Raio baixo", rim, Bottom, 0f, 24f, 40f, 180f), null, new Color(0.95f, 0.97f, 1f, 0.80f), false);
-            ui.Box(UiKit.Rect("Miolo", rim, Center, 0f, 0f, 130f, 130f), ui.Disc, UiKit.Solid, false);
-            ui.Box(UiKit.Rect("Marca", rim, Top, 0f, 2f, 34f, 34f), null, UiKit.Red, false);
+            Sketch.On<HudWheel>(rim);
             TouchWheel wheel = w.gameObject.AddComponent<TouchWheel>();
             wheel.Rim = rim;
             layout.Add("VOLANTE", w);
             wheelBox = w;
             // Setas no lugar do volante, para quem prefere.
             TouchArrows arrows = touch.gameObject.AddComponent<TouchArrows>();
-            arrowLeft = Arrow("ESQUERDA", "‹", 40f, delegate (float v) { arrows.Left = v; });
-            arrowRight = Arrow("DIREITA", "›", 282f, delegate (float v) { arrows.Right = v; });
+            arrowLeft = Arrow("ESQUERDA", HudSign.Left, 40f, delegate (float v) { arrows.Left = v; });
+            arrowRight = Arrow("DIREITA", HudSign.Right, 282f, delegate (float v) { arrows.Right = v; });
             // Celular como volante: só um botão, que faz da posição de agora o "reto".
             levelBox = UiKit.Rect("NIVELAR", touch, BottomLeft, 48f, 40f, 210f, 110f);
             TiltSteer tilt = levelBox.gameObject.AddComponent<TiltSteer>();
             TapButton flat = levelBox.gameObject.AddComponent<TapButton>();
-            flat.Graphic = ui.Box(levelBox, ui.Panel, UiKit.Ink, true);
-            flat.Idle = UiKit.Ink;
-            flat.Active = new Color(0.95f, 0.97f, 1f, 0.55f);
+            flat.Graphic = Key(levelBox, HudSign.Level, "NIVELAR", 30, 60f);
+            flat.Idle = HudPlate.Ink;
+            flat.Active = Touched;
             flat.Pressed = tilt.Level;
-            ui.Label(UiKit.Fill("Texto", levelBox), "NIVELAR", 40, UiKit.Paper, TextAnchor.MiddleCenter, true);
             layout.Add("NIVELAR", levelBox);
             if (touching && ControlSettings.Steering == TouchSteer.Tilt) Immersion.AskTilt();
 
             // Acelerador regulável na borda direita.
             RectTransform t = UiKit.Rect("Acelerador", touch, BottomRight, -44f, 40f, 170f, 480f);
-            ui.Box(t, ui.Panel, UiKit.Ink, true);
+            HudPlate.On(t, HudPlate.Ink, 30f, true);
             RectTransform level = UiKit.Fill("Nivel", t);
+            level.offsetMin = new Vector2(7f, 7f);
+            level.offsetMax = new Vector2(-7f, -7f);
             level.anchorMax = new Vector2(1f, 0.06f);
-            ui.Box(level, ui.Panel, new Color(0.24f, 0.72f, 0.42f, 0.75f), false);
-            RectTransform knob = UiKit.Rect("Puxador", t, Center, 0f, 0f, 170f, 22f);
-            ui.Box(knob, null, UiKit.Paper, false);
-            ui.Label(UiKit.Rect("Nome", t, Bottom, 0f, 62f, 170f, 44f), "ACELERA", 32, UiKit.Paper, TextAnchor.MiddleCenter, true);
+            HudPlate.On(level, new Color(0.20f, 0.72f, 0.42f, 0.80f), 24f, false).Width = 0f;
+            for (int i = 1; i < 4; i++) HudPlate.On(UiKit.Rect("Marca", t, new Vector2(1f, 0.06f + 0.88f * i / 4f), -14f, 0f, i == 2 ? 44f : 28f, 4f), new Color(1f, 1f, 1f, 0.45f), 2f, false).Width = 0f;
+            RectTransform knob = UiKit.Rect("Puxador", t, Center, 0f, 0f, 158f, 30f);
+            HudPlate.On(knob, UiKit.Paper, 15f, false).Border(new Color(0.03f, 0.05f, 0.085f, 0.45f), 2.4f);
+            HudPlate.On(UiKit.Rect("Ranhura", knob, Center, 0f, 0f, 56f, 5f), new Color(0.03f, 0.05f, 0.085f, 0.55f), 2.5f, false).Width = 0f;
+            Icon(UiKit.Rect("Pedal", t, Bottom, 0f, 112f, 84f, 84f), HudSign.Gas);
+            ui.Label(UiKit.Rect("Nome", t, Bottom, 0f, 56f, 170f, 40f), "ACELERA", 31, UiKit.Paper, TextAnchor.MiddleCenter, true);
             TouchThrottle throttle = t.gameObject.AddComponent<TouchThrottle>();
             throttle.Level = level;
             throttle.Knob = knob;
             layout.Add("ACELERADOR", t);
 
             // Freio e freio de mão ao lado.
-            Hold("FREIO", "FREIO", -238f, 40f, 190f, 230f, new Color(0.93f, 0.20f, 0.13f, 0.85f), 4.5f, delegate (float v) { TouchPad.Brake = v; });
-            Hold("FREIO DE MÃO", "FREIO\nDE MÃO", -238f, 290f, 190f, 230f, new Color(1f, 0.62f, 0.12f, 0.90f), 9f, delegate (float v) { TouchPad.Handbrake = v; });
+            Hold("FREIO", HudSign.Brake, "FREIO", -238f, 40f, 190f, 230f, new Color(0.93f, 0.20f, 0.13f, 0.85f), 4.5f, delegate (float v) { TouchPad.Brake = v; });
+            Hold("FREIO DE MÃO", HudSign.Hand, "FREIO\nDE MÃO", -238f, 290f, 190f, 230f, new Color(1f, 0.62f, 0.12f, 0.90f), 9f, delegate (float v) { TouchPad.Handbrake = v; });
             // Marchas.
-            Tap("MARCHA +", "+", BottomRight, -452f, 40f + 125f, 120f, 105f, 76, delegate { TouchPad.ShiftUp = true; });
-            Tap("MARCHA -", "–", BottomRight, -452f, 40f, 120f, 105f, 76, delegate { TouchPad.ShiftDown = true; });
+            Tap("MARCHA +", HudSign.Plus, "", BottomRight, -452f, 40f + 125f, 120f, 105f, delegate { TouchPad.ShiftUp = true; });
+            Tap("MARCHA -", HudSign.Minus, "", BottomRight, -452f, 40f, 120f, 105f, delegate { TouchPad.ShiftDown = true; });
             // Câmera, reposicionar e pausa no alto.
-            Tap("PAUSA", "PAUSA", TopRight, -36f, -30f, 150f, 92f, 34, delegate { TouchPad.Pause = true; });
-            Tap("CÂMERA", "CÂMERA", TopRight, -200f, -30f, 170f, 92f, 34, delegate { TouchPad.NextCamera = true; });
-            Tap("PISTA", "PISTA", TopRight, -384f, -30f, 150f, 92f, 34, delegate { TouchPad.Respawn = true; });
+            Tap("PAUSA", HudSign.Pause, "PAUSA", TopRight, -36f, -30f, 150f, 92f, delegate { TouchPad.Pause = true; });
+            Tap("CÂMERA", HudSign.Camera, "CÂMERA", TopRight, -200f, -30f, 170f, 92f, delegate { TouchPad.NextCamera = true; });
+            Tap("PISTA", HudSign.Back, "PISTA", TopRight, -384f, -30f, 150f, 92f, delegate { TouchPad.Respawn = true; });
         }
 
-        void Hold(string label, string text, float x, float y, float width, float height, Color active, float rise, System.Action<float> changed)
+        static readonly Color Touched = new Color(0.45f, 0.58f, 0.74f, 0.80f);
+
+        /// <summary>Desenho de um botão de toque: fundo com borda, ícone e nome embaixo.</summary>
+        HudPlate Key(RectTransform r, HudSign sign, string text, int size, float icon)
+        {
+            HudPlate plate = HudPlate.On(r, HudPlate.Ink, 24f, true);
+            RectTransform c = plate.Content = UiKit.Fill("Desenho", r);
+            int lines = text.Length == 0 ? 0 : text.IndexOf('\n') < 0 ? 1 : 2;
+            float words = lines * size * 1.12f, gap = lines > 0 ? size * 0.22f : 0f, whole = icon + gap + words;
+            Icon(UiKit.Rect("Icone", c, Center, 0f, (whole - icon) * 0.5f, icon, icon), sign);
+            if (lines > 0) ui.Label(UiKit.Rect("Texto", c, Center, 0f, (words - whole) * 0.5f, r.sizeDelta.x, words), text, size, UiKit.Paper, TextAnchor.MiddleCenter, true);
+            return plate;
+        }
+
+        static void Icon(RectTransform r, HudSign sign)
+        {
+            HudIcon i = Sketch.On<HudIcon>(r);
+            i.Sign = sign;
+            i.color = UiKit.Paper;
+        }
+
+        void Hold(string label, HudSign sign, string text, float x, float y, float width, float height, Color active, float rise, System.Action<float> changed)
         {
             RectTransform r = UiKit.Rect(label, touch, BottomRight, x, y, width, height);
             HoldButton b = r.gameObject.AddComponent<HoldButton>();
-            b.Graphic = ui.Box(r, ui.Panel, UiKit.Ink, true);
-            b.Idle = UiKit.Ink;
+            b.Graphic = Key(r, sign, text, 34, 100f);
+            b.Idle = HudPlate.Ink;
             b.Active = active;
             b.Rise = rise;
             b.Changed = changed;
-            ui.Label(UiKit.Fill("Texto", r), text, 40, UiKit.Paper, TextAnchor.MiddleCenter, true);
             layout.Add(label, r);
         }
 
-        RectTransform Arrow(string label, string text, float x, System.Action<float> changed)
+        RectTransform Arrow(string label, HudSign sign, float x, System.Action<float> changed)
         {
             RectTransform r = UiKit.Rect(label, touch, BottomLeft, x, 40f, 226f, 270f);
             HoldButton b = r.gameObject.AddComponent<HoldButton>();
-            b.Graphic = ui.Box(r, ui.Panel, UiKit.Ink, true);
-            b.Idle = UiKit.Ink;
-            b.Active = new Color(0.95f, 0.97f, 1f, 0.55f);
+            b.Graphic = Key(r, sign, "", 0, 130f);
+            b.Idle = HudPlate.Ink;
+            b.Active = Touched;
             b.Rise = 60f; // a suavidade vem do TouchArrows
             b.Changed = changed;
-            ui.Label(UiKit.Fill("Texto", r), text, 150, UiKit.Paper, TextAnchor.MiddleCenter, true);
             layout.Add(label, r);
             return r;
         }
@@ -356,18 +413,22 @@ namespace RallyCar
             dials.Show(kind != 0);
             Set(simple, kind == 0);
             lastSpeed = lastGear = lastMode = lastRpm = lastLimit = -9;
-            // Estrago e vácuo ficam dos lados do painel.
-            if (kind == 2)
+            // Estrago e vácuo: ao lado do painel no computador; embaixo dele no celular, longe do carro e dos pedais.
+            float wide = kind == 0 ? SimpleWide : dials.Size.x, high = kind == 0 ? 176f : dials.Size.y;
+            if (touching)
             {
-                Place(damageRect, BottomRight, -52f - dials.Size.x, 28f);
-                Place(draftRect, BottomRight, -198f - dials.Size.x, 28f);
+                Place(simple, TopRight, -36f, Dials.Top);
+                Place(damageRect, TopRight, -36f, Dials.Top - high - 12f);
+                Place(draftRect, TopRight, -178f, Dials.Top - high - 12f);
             }
             else
             {
-                Place(damageRect, Bottom, -322f, 28f);
-                Place(draftRect, Bottom, 322f, 28f);
+                Place(simple, BottomRight, -36f, 28f);
+                Place(damageRect, BottomRight, -50f - wide, 28f);
+                Place(draftRect, BottomRight, -192f - wide, 28f);
             }
-            Place(helpRect, Bottom, 0f, kind == 1 ? 240f : 226f);
+            // Em uma tela quase quadrada não cabe entre o volante e as marchas: sobe.
+            Place(helpRect, Bottom, 0f, !touching ? 226f : safe.rect.width < 1700f ? 300f : 40f);
         }
 
         static void Place(RectTransform r, Vector2 anchor, float x, float y)
@@ -376,15 +437,14 @@ namespace RallyCar
             r.anchoredPosition = new Vector2(x, y);
         }
 
-        void Tap(string label, string text, Vector2 anchor, float x, float y, float width, float height, int size, System.Action pressed)
+        void Tap(string label, HudSign sign, string text, Vector2 anchor, float x, float y, float width, float height, System.Action pressed)
         {
             RectTransform r = UiKit.Rect(label, touch, anchor, x, y, width, height);
             TapButton b = r.gameObject.AddComponent<TapButton>();
-            b.Graphic = ui.Box(r, ui.Panel, UiKit.Ink, true);
-            b.Idle = UiKit.Ink;
-            b.Active = new Color(0.95f, 0.97f, 1f, 0.55f);
+            b.Graphic = Key(r, sign, text, 27, text.Length == 0 ? 62f : 44f);
+            b.Idle = HudPlate.Ink;
+            b.Active = Touched;
             b.Pressed = pressed;
-            ui.Label(UiKit.Fill("Texto", r), text, size, UiKit.Paper, TextAnchor.MiddleCenter, true);
             layout.Add(label, r);
         }
 
@@ -392,13 +452,42 @@ namespace RallyCar
         void BuildLoading(Transform root)
         {
             loading = UiKit.Fill("Carregando", root);
-            ui.Box(loading, null, new Color(0.06f, 0.09f, 0.13f, 1f), true);
+            HudPlate back = HudPlate.On(loading, new Color(0.03f, 0.05f, 0.085f, 1f), 1f, true);
+            back.Width = 0f;
+            ui.Label(UiKit.Rect("Aviso", loading, Left, 134f, 132f, 900f, 44f), "CARREGANDO O MAPA", 36, UiKit.Amber, TextAnchor.MiddleLeft, true);
             loadingText = ui.Label(UiKit.Rect("Nome", loading, Left, 130f, 40f, 1200f, 130f), "", 120, UiKit.Paper, TextAnchor.MiddleLeft, true);
-            RectTransform bar = UiKit.Rect("Barra", loading, Left, 134f, -60f, 700f, 12f);
-            ui.Box(bar, null, new Color(1f, 1f, 1f, 0.2f), false);
-            loadingLevel = UiKit.Fill("Nivel", bar);
-            ui.Box(loadingLevel, null, UiKit.Paper, false);
+            RectTransform bar = UiKit.Rect("Barra", loading, Left, 134f, -64f, 760f, 26f);
+            HudPlate.On(bar, new Color(1f, 1f, 1f, 0.10f), 13f, false);
+            RectTransform inside = UiKit.Fill("Dentro", bar);
+            inside.offsetMin = new Vector2(5f, 5f);
+            inside.offsetMax = new Vector2(-5f, -5f);
+            loadingLevel = UiKit.Fill("Nivel", inside);
+            HudPlate.On(loadingLevel, UiKit.Red, 8f, false).Width = 0f;
+            RectTransform note = UiKit.Rect("Dica", loading, Left, 134f, -190f, 1100f, 84f);
+            HudPlate.On(note, new Color(0.30f, 0.42f, 0.58f, 0.22f), 22f, false);
+            hint = ui.Label(UiKit.Rect("Texto", note, Left, 30f, 0f, 1050f, 60f), "", 34, UiKit.Paper, TextAnchor.MiddleLeft, false);
         }
+
+        Text hint;
+        int hinted;
+        /// <summary>Uma dica por carregamento, conforme o aparelho.</summary>
+        static readonly string[] TouchHints =
+        {
+            "Arraste um dedo fora dos botões para olhar em volta. Dois toques voltam a câmera.",
+            "A altura do dedo no acelerador define a força: saia das curvas com ele pela metade.",
+            "Mude o lugar e o tamanho dos botões em OPÇÕES, CONTROLES.",
+            "Prefere setas ou inclinar o celular? Troque em OPÇÕES, CONTROLES, DIREÇÃO NA TELA.",
+            "Preso ou capotado? O botão PISTA põe o carro de volta na estrada."
+        };
+        static readonly string[] KeyHints =
+        {
+            "W acelera, S freia, A e D viram. Espaço puxa o freio de mão.",
+            "C troca a câmera. Segure V para ver a frente do carro.",
+            "L liga o traçado ideal: verde é acelerar, vermelho é frear.",
+            "T troca o câmbio. No manual, E sobe a marcha e Q desce.",
+            "Preso ou capotado? R põe o carro de volta na estrada.",
+            "Andar colado atrás de outro carro dá velocidade: é o vácuo."
+        };
 
         void BuildRotate(Transform root)
         {
@@ -406,11 +495,7 @@ namespace RallyCar
             ui.Box(rotate, null, new Color(0.03f, 0.05f, 0.08f, 1f), true);
             // Em pé, a altura de referência ocupa a tela alta: textos pequenos para caber na largura.
             RectTransform phone = UiKit.Rect("Celular", rotate, Center, 0f, 70f, 150f, 84f);
-            ui.Box(phone, ui.Panel, UiKit.Paper, false);
-            RectTransform screen = UiKit.Fill("Tela", phone);
-            screen.offsetMin = new Vector2(16f, 8f);
-            screen.offsetMax = new Vector2(-16f, -8f);
-            ui.Box(screen, null, new Color(0.03f, 0.05f, 0.08f, 1f), false);
+            HudPlate.On(phone, new Color(0.10f, 0.15f, 0.22f, 1f), 18f, false).Border(UiKit.Paper, 6f);
             ui.Label(UiKit.Rect("Texto", rotate, Center, 0f, -40f, 440f, 60f), "Gire o celular", 54, UiKit.Paper, TextAnchor.MiddleCenter, true);
         }
 
@@ -445,6 +530,8 @@ namespace RallyCar
             {
                 loadingLevel.anchorMax = new Vector2(0f, 1f);
                 loadingText.text = MapInfo.All[Race.Going].Name;
+                string[] hints = touching ? TouchHints : KeyHints;
+                hint.text = hints[hinted++ % hints.Length];
             }
             else if (shownMap != Race.Map) { shownMap = Race.Map; map.Draw(); }
             panel.gameObject.SetActive(driving || s == RaceState.Paused);
@@ -456,7 +543,6 @@ namespace RallyCar
             menus.Show(s);
             if (s == RaceState.Countdown)
             {
-                message.text = "";
                 messageTime = 0f;
             }
             // O passeio livre pode passar direto para a corrida, sem contagem.
@@ -467,8 +553,8 @@ namespace RallyCar
                 limitMark.anchorMin = new Vector2(red, 1f);
                 limitMark.anchorMax = new Vector2(Race.Player.Drivetrain.RedlineRpm / TopRpm, 1f);
                 limitMark.offsetMin = Vector2.zero;
-                limitMark.offsetMax = new Vector2(0f, 5f);
-                lastLap = lastCheckpoint = -1;
+                limitMark.offsetMax = new Vector2(0f, 6f);
+                lastLap = lastCheckpoint = lastBar = -1;
                 dials.Fit(Race.Player);
             }
         }
@@ -496,14 +582,14 @@ namespace RallyCar
             Gamertags();
 
             int count = Race.State == RaceState.Countdown && Race.Countdown <= 3f ? Mathf.CeilToInt(Race.Countdown) : 0;
-            if (count != lastCount) { lastCount = count; big.text = count > 0 ? Numbers[count] : ""; }
+            if (count != lastCount) { lastCount = count; big.text = count > 0 ? Numbers[count] : ""; countBox.SetActive(count > 0); }
             messageTime -= Time.deltaTime;
-            if (Race.Waiting) { if (message.text != WaitText) message.text = WaitText; messageTime = 0.2f; }
+            if (Race.Waiting) { if (message.text != WaitText) Write(message, messageBox, WaitText); messageTime = 0.2f; }
             bool talk = messageTime > 0f && (Race.State == RaceState.Racing || Race.Waiting);
-            if (message.enabled != talk) message.enabled = talk;
+            Set(messageBox, talk);
             bool lost = Race.NeedsHelp && Race.State == RaceState.Racing;
             if (help.activeSelf != lost) help.SetActive(lost);
-            if (warning.enabled != Race.WrongWay) warning.enabled = Race.WrongWay;
+            Set(warningBox, Race.WrongWay);
 
             if (Time.unscaledTime < nextMeter) return;
             nextMeter = Time.unscaledTime + 1f;
@@ -544,7 +630,7 @@ namespace RallyCar
             bool on = d.Points >= 30f && Race.State == RaceState.Racing;
             if (driftPoints.enabled != on) driftPoints.enabled = on;
             // O nome sai de baixo do aviso, quando os dois aparecem juntos.
-            if (driftTimes.enabled != (on && !message.enabled)) driftTimes.enabled = on && !message.enabled;
+            if (driftTimes.enabled != (on && !messageBox.gameObject.activeSelf)) driftTimes.enabled = on && !messageBox.gameObject.activeSelf;
             if (!on) { lastDrift = -1; return; }
             int v = (int)(d.Points / 10f);
             if (v != lastDrift && Time.unscaledTime >= nextDrift)
@@ -574,14 +660,25 @@ namespace RallyCar
 
         void RaceNumbers(RaceProgress p)
         {
-            if (Race.Position != lastPosition) { lastPosition = Race.Position; position.text = "P" + lastPosition; }
+            if (Race.Position != lastPosition)
+            {
+                lastPosition = Race.Position;
+                position.text = "P" + lastPosition;
+                // Na frente, a placa fica dourada.
+                badge.color = lastPosition == 1 ? UiKit.Amber : BadgeFill;
+                position.color = lastPosition == 1 ? UiKit.Solid : UiKit.Paper;
+                field.color = lastPosition == 1 ? new Color(0.03f, 0.05f, 0.085f, 0.75f) : UiKit.Soft;
+            }
             if (Race.Racers != lastRacers) { lastRacers = Race.Racers; field.text = lastRacers > 1 ? "DE " + lastRacers : "SOLO"; }
             if (p.Lap != lastLap) { lastLap = p.Lap; lap.text = "VOLTA " + (p.Lap + 1) + "/" + Race.Laps; }
             if (p.NextCheckpoint != lastCheckpoint) { lastCheckpoint = p.NextCheckpoint; checkpoint.text = "CHECK " + p.NextCheckpoint + "/" + (Race.World.Track.Checkpoints.Length - 1); }
             // Décimos durante a corrida; os centésimos aparecem no resultado.
             int t = Mathf.FloorToInt(p.FinishTime * 10f);
             if (t != lastTime) { lastTime = t; time.text = RaceManager.FormatTenths(t); }
-            if (Race.BestLap != lastBest) { lastBest = Race.BestLap; best.text = "MELHOR VOLTA " + RaceManager.FormatTime(Race.BestLap); }
+            if (Race.BestLap != lastBest) { lastBest = Race.BestLap; best.text = "MELHOR  " + RaceManager.FormatTime(Race.BestLap); }
+            // Quanto do percurso já foi, em 60 degraus.
+            int done = Mathf.RoundToInt(Mathf.Clamp01(p.Total / (Race.World.Track.Length * Mathf.Max(1, Race.Laps))) * 60f);
+            if (done != lastBar) { lastBar = done; raceBar.anchorMax = new Vector2(done / 60f, 1f); raceBar.gameObject.SetActive(done > 1); }
         }
 
         static readonly string[] rpmTexts = new string[220];

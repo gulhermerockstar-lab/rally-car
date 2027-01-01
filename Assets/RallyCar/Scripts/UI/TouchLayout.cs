@@ -8,7 +8,7 @@ namespace RallyCar
 {
     /// <summary>
     /// Posição, tamanho e transparência dos controles da tela, com editor: arrastar move, - e + mudam o tamanho.
-    /// Fica salvo no aparelho e na conta (Profile.Controls).
+    /// Fica salvo no aparelho e na conta (Profile.Controls), com as opções de controle no fim do mesmo texto (ControlSettings).
     /// </summary>
     public class TouchLayout : MonoBehaviour
     {
@@ -19,7 +19,9 @@ namespace RallyCar
             public string Name;
             public RectTransform Rect;
             public Vector2 Home;
-            public Image Cover;
+            /// <summary>Lugar escolhido. O da tela pode ser outro, se aqui não couber.</summary>
+            public Vector2 Want;
+            public HudPlate Cover;
             public CanvasGroup Group;
         }
 
@@ -33,7 +35,28 @@ namespace RallyCar
 
         void Awake() { Profile.Replaced += Reload; }
         void OnDestroy() { Profile.Replaced -= Reload; }
-        void Reload() { if (!Editing) Load(); }
+        void Reload()
+        {
+            ControlSettings.Adopt();
+            // Quem está arrastando os botões neste instante não perde o que fez: vale o que ele salvar.
+            if (!Editing) Load();
+        }
+
+        Vector2 seen;
+
+        /// <summary>
+        /// A página pode abrir com o celular em pé, e a área segura chega depois: a cada mudança de tamanho os controles voltam
+        /// para o lugar escolhido e só então são trazidos para dentro da tela.
+        /// </summary>
+        void LateUpdate()
+        {
+            Vector2 now = ((RectTransform)transform).rect.size;
+            if ((now - seen).sqrMagnitude < 0.25f) return;
+            seen = now;
+            foreach (Item i in items) Put(i);
+        }
+
+        void Put(Item i) { i.Rect.anchoredPosition = i.Want; Fit(i); }
 
         /// <summary>Registra um controle; o ponto de apoio vai para o centro, para girar e crescer no lugar.</summary>
         public void Add(string label, RectTransform r)
@@ -41,9 +64,9 @@ namespace RallyCar
             Vector2 half = new Vector2(0.5f, 0.5f), move = Vector2.Scale(half - r.pivot, r.sizeDelta);
             r.pivot = half;
             r.anchoredPosition += move;
-            Item item = new Item { Name = label, Rect = r, Home = r.anchoredPosition, Group = r.gameObject.AddComponent<CanvasGroup>() };
+            Item item = new Item { Name = label, Rect = r, Home = r.anchoredPosition, Want = r.anchoredPosition, Group = r.gameObject.AddComponent<CanvasGroup>() };
             RectTransform c = UiKit.Fill("Edicao", r);
-            item.Cover = c.gameObject.AddComponent<Image>();
+            item.Cover = HudPlate.On(c, Color.clear, 24f, true);
             c.gameObject.AddComponent<LayoutHandle>().Setup(this, items.Count);
             c.gameObject.SetActive(false);
             items.Add(item);
@@ -52,7 +75,10 @@ namespace RallyCar
         // ------------------------------------------------------------ edição
         public void Edit(bool on)
         {
+            // Uma largada pode fechar o editor sem passar pelos botões dele: o que não foi salvo volta ao que estava gravado.
+            bool left = Editing && !on;
             Editing = on;
+            if (left) Load();
             chosen = null;
             foreach (Item i in items) i.Cover.gameObject.SetActive(on);
             Paint();
@@ -65,13 +91,14 @@ namespace RallyCar
             Item i = items[index];
             i.Rect.anchoredPosition += move;
             Fit(i);
+            i.Want = i.Rect.anchoredPosition;
         }
 
         public void Resize(float step)
         {
             if (chosen == null) return;
             chosen.Rect.localScale = Vector3.one * Mathf.Clamp(chosen.Rect.localScale.x + step, MinSize, MaxSize);
-            Fit(chosen);
+            Put(chosen);
             Paint();
         }
 
@@ -93,7 +120,8 @@ namespace RallyCar
             foreach (Item i in items)
             {
                 i.Group.alpha = Alpha;
-                i.Cover.color = i == chosen ? new Color(1f, 0.74f, 0.24f, 0.45f) : new Color(1f, 1f, 1f, 0.10f);
+                i.Cover.color = i == chosen ? new Color(1f, 0.74f, 0.24f, 0.38f) : new Color(1f, 1f, 1f, 0.08f);
+                i.Cover.Border(i == chosen ? UiKit.Amber : new Color(1f, 1f, 1f, 0.75f), i == chosen ? 5f : 2.4f);
             }
             if (Changed != null) Changed();
         }
@@ -103,7 +131,7 @@ namespace RallyCar
         {
             foreach (Item i in items)
             {
-                i.Rect.anchoredPosition = i.Home;
+                i.Rect.anchoredPosition = i.Want = i.Home;
                 i.Rect.localScale = Vector3.one;
             }
             Alpha = 1f;
@@ -116,8 +144,8 @@ namespace RallyCar
             CultureInfo c = CultureInfo.InvariantCulture;
             System.Text.StringBuilder s = new System.Text.StringBuilder(Alpha.ToString("0.###", c));
             foreach (Item i in items)
-                s.Append('|').Append(i.Name).Append(':').Append(i.Rect.anchoredPosition.x.ToString("0.#", c)).Append(':').Append(i.Rect.anchoredPosition.y.ToString("0.#", c)).Append(':').Append(i.Rect.localScale.x.ToString("0.###", c));
-            Profile.SaveControls(s.ToString());
+                s.Append('|').Append(i.Name).Append(':').Append(i.Want.x.ToString("0.#", c)).Append(':').Append(i.Want.y.ToString("0.#", c)).Append(':').Append(i.Rect.localScale.x.ToString("0.###", c));
+            Profile.SaveControls(s.Append('|').Append(ControlSettings.Pack()).ToString());
         }
 
         /// <summary>Aplica o que foi salvo; o que não der para ler fica no padrão.</summary>
@@ -135,9 +163,9 @@ namespace RallyCar
                 foreach (Item i in items)
                 {
                     if (i.Name != p[0]) continue;
-                    i.Rect.anchoredPosition = new Vector2(x, y);
+                    i.Want = new Vector2(x, y);
                     i.Rect.localScale = Vector3.one * Mathf.Clamp(size, MinSize, MaxSize);
-                    Fit(i);
+                    Put(i);
                 }
             }
             Paint();
