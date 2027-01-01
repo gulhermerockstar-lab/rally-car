@@ -113,6 +113,26 @@ public static class Testes
             }
     }
 
+    /// <summary>A versão do carro para bem longe é bem mais leve e continua do mesmo tamanho.</summary>
+    static void TestaMalhaReduzida()
+    {
+        foreach (CarSpec spec in CarSpec.All)
+        {
+            MeshBuilder far = new CarMeshes(spec, CarLook.For(spec), false).Body(), small = far.Reduced(0.16f);
+            Malha(small, spec.Key + " reduzido", new Vector3(2.4f, 3.4f, 4.2f));
+            Certo(small.Triangles.Count < far.Triangles.Count * 0.6f, spec.Key + ": reduziu pouco, " + far.Triangles.Count / 3 + " para " + small.Triangles.Count / 3);
+            // A folga cobre a antena, fina demais para aparecer de longe.
+            for (int axis = 0; axis < 3; axis++)
+                Certo(Mathf.Abs(Size(far, axis) - Size(small, axis)) < 0.45f, spec.Key + ": mudou de tamanho no eixo " + axis + ", " + Size(far, axis) + " para " + Size(small, axis));
+        }
+    }
+
+    static float Size(MeshBuilder m, int axis)
+    {
+        IEnumerable<float> all = m.Vertices.Select(v => axis == 0 ? v.x : axis == 1 ? v.y : v.z);
+        return all.Max() - all.Min();
+    }
+
     // ------------------------------------------------------------ visual e peças
     static void TestaVisualSalvo()
     {

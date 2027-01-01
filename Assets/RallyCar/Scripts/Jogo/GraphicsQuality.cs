@@ -365,6 +365,8 @@ namespace RallyCar
             if (Snow != null) Snow.SetAmount(particles);
             if (Weather != null) Weather.SetAmount(particles);
             dust = particles;
+            // Só os carros têm níveis de detalhe da Unity. O de perto tem 38 mil triângulos e vai até 24 m; no aparelho fraco, até 14 m.
+            QualitySettings.lodBias = low ? 0.6f : (high ? 1f : 0.8f) * (picked >= 2 ? 0.8f : 1f);
             float sight = SightScale * (picked >= MaxRelief ? 0.85f : 1f);
             if (Scenery != null && Scenery.Sight != sight) { Scenery.Sight = sight; Scenery.SetQuality(Tier); }
             for (int i = 0; i < cars.Length; i++) Dress(cars[i]);
