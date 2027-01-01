@@ -174,7 +174,7 @@ namespace RallyCar
             UploadBiomes();
             UploadLamps();
 
-            Piece mountains = Fixed("Montanhas", Tiles.Mountains(), Copy(Mountains, m => { m.SetColor("_TopoCor", map.Mountain); m.SetFloat("_NeveTopo", map.MountainCover); }), false);
+            Piece mountains = Fixed("Montanhas", Tiles.Mountains(), Copy(Mountains, m => { m.SetColor("_TopoCor", map.Mountain); m.SetFloat("_NeveTopo", map.MountainCover); m.SetFloat("_NeveVertice", 1f); }), false);
             mountains.Fixed = true;
             if (map.Lake)
             {

@@ -263,7 +263,9 @@ namespace RallyCar
                 for (int c = 0; c < across.Length; c++)
                 {
                     float lateral = across[c], d = Mathf.Abs(lateral);
-                    Vector3 along = RoadPoint(path, i + 1, lateral) - RoadPoint(path, i - 1, lateral), side = RoadPoint(path, i, lateral + 0.4f) - RoadPoint(path, i, lateral - 0.4f);
+                    // A aba que mergulha no terreno recebe a luz do acostamento: com a inclinação dela mesma virava um risco escuro na beira.
+                    float lit = Mathf.Clamp(lateral, -8.7f, 8.7f);
+                    Vector3 along = RoadPoint(path, i + 1, lit) - RoadPoint(path, i - 1, lit), side = RoadPoint(path, i, lit + 0.4f) - RoadPoint(path, i, lit - 0.4f);
                     Vector3 n = Vector3.Cross(along, side);
                     float packed = 1f - Noise.SmoothStep(5.2f, 7f, d + 0.6f * Noise.Smooth(distance / 5f, lateral));
                     float ao = 1f - 0.22f * Noise.SmoothStep(5f, 6.4f, d) * (1f - Noise.SmoothStep(6.4f, 8f, d)) * Mathf.Min(1f, Map.Berm * 1.6f);
@@ -367,9 +369,20 @@ namespace RallyCar
             const int rings = 22;
             int sectors = Mathf.Clamp((int)((Map.HalfX + Map.HalfZ) * 4f / 42f), 180, 400);
             Vector3[] p = new Vector3[(sectors + 1) * (rings + 1)];
+            Color[] ground = new Color[sectors + 1];
+            float[] mix = Track.Biomes != null ? new float[Track.Biomes.Sheets.Length] : null;
             for (int s = 0; s <= sectors; s++)
             {
                 Vector2 edge = Rim(s % sectors, sectors), way = (edge - Map.Center).normalized;
+                ground[s] = Color.Lerp(Map.LooseA, Map.LooseB, 0.5f);
+                if (mix != null)
+                {
+                    Track.Biomes.Weigh(edge.x, edge.y, mix);
+                    Color sum = new Color(0f, 0f, 0f, 0f);
+                    for (int k = 0; k < mix.Length; k++) sum += Color.Lerp(Track.Biomes.Sheets[k].LooseA, Track.Biomes.Sheets[k].LooseB, 0.5f) * mix[k];
+                    ground[s] = sum;
+                }
+                ground[s].a = 1f;
                 // O ponto mais baixo da borda até os vizinhos: a montanha nunca fura o terreno.
                 float low = float.MaxValue;
                 for (int k = -6; k <= 6; k++)
@@ -396,7 +409,10 @@ namespace RallyCar
                     Vector3 across = p[r * (sectors + 1) + (s + 1) % sectors] - p[r * (sectors + 1) + (s + sectors - 1) % sectors];
                     Vector3 outward = p[Mathf.Min(r + 1, rings) * (sectors + 1) + s] - p[Mathf.Max(r - 1, 0) * (sectors + 1) + s];
                     Vector3 n = Vector3.Cross(outward, across);
-                    m.Vertex(p[i], n / n.magnitude, new Vector2(p[i].x, p[i].z), new Color(Mathf.Min(1f, 0.27f * Map.Stone.r), Mathf.Min(1f, 0.28f * Map.Stone.g), Mathf.Min(1f, 0.32f * Map.Stone.b), 1f));
+                    // No pé, a cor do chão vizinho; a pedra e a neve (UV) entram aos poucos, senão a borda do mapa vira um risco.
+                    float away = r < 2 ? 0f : 2150f * Mathf.Pow((r - 1f) / (rings - 1f), 1.5f), bare = Noise.SmoothStep(20f, 380f, away);
+                    Color stone = new Color(Mathf.Min(1f, 0.27f * Map.Stone.r), Mathf.Min(1f, 0.28f * Map.Stone.g), Mathf.Min(1f, 0.32f * Map.Stone.b), 1f);
+                    m.Vertex(p[i], n / n.magnitude, new Vector2(Noise.SmoothStep(60f, 620f, away), 0f), Color.Lerp(ground[s], stone, bare));
                 }
             Grid(m, sectors + 1, rings + 1);
             return m;
