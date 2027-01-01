@@ -1056,8 +1056,13 @@ namespace RallyCar
             {
                 Vector3 shoulder = Vector3.Lerp(chest, neck, 0.42f) + P(s * 0.185f, -0.01f, 0.01f), hand = P(s * shape.Hand.x, shape.Hand.y, shape.Hand.z), wrist = hand + P(-s * 0.005f, 0.030f, -0.075f);
                 Vector3 elbow = Bend(shoulder, wrist, 0.295f, 0.27f, P(s * 1f, sport ? -0.35f : 0.25f, -0.25f));
-                if (arms) { shoulder = shoulder + P(s * 0.05f, -0.06f, 0.02f); }
-                Limb(m, new[] { shoulder, Vector3.Lerp(shoulder, elbow, 0.45f), elbow, Vector3.Lerp(elbow, wrist, 0.4f), wrist }, new[] { 0.068f, 0.060f, 0.050f, 0.050f, 0.034f }, new[] { 0.070f, 0.062f, 0.052f, 0.050f, 0.032f }, N(14, 7), t => t > 0.42f && t < 0.58f ? Plastic : t < 0.30f ? White : Suit);
+                // De dentro do capacete só os antebraços entram na tela, vindo de baixo e dos lados.
+                if (arms)
+                {
+                    Vector3 back = Vector3.Lerp(wrist, elbow, 0.9f) + P(s * 0.04f, -0.05f, -0.02f), far = back + (back - wrist) * 0.9f + P(s * 0.10f, -0.10f, 0f);
+                    Limb(m, new[] { far, back, Vector3.Lerp(back, wrist, 0.5f), wrist }, new[] { 0.055f, 0.052f, 0.048f, 0.034f }, new[] { 0.057f, 0.054f, 0.048f, 0.032f }, N(14, 7), q => q > 0.80f && q < 0.90f ? White : Suit);
+                }
+                else Limb(m, new[] { shoulder, Vector3.Lerp(shoulder, elbow, 0.45f), elbow, Vector3.Lerp(elbow, wrist, 0.4f), wrist }, new[] { 0.068f, 0.060f, 0.050f, 0.050f, 0.034f }, new[] { 0.070f, 0.062f, 0.052f, 0.050f, 0.032f }, N(14, 7), t => t > 0.42f && t < 0.58f ? Plastic : t < 0.30f ? White : Suit);
                 // Luva fechada na manopla: palma, quatro dedos e polegar.
                 Limb(m, new[] { wrist + (wrist - hand) * 0.35f, wrist, hand + P(0f, 0.026f, -0.014f) }, new[] { 0.042f, 0.040f, 0.046f }, new[] { 0.038f, 0.030f, 0.020f }, N(12, 6), Cloth);
                 if (fine)

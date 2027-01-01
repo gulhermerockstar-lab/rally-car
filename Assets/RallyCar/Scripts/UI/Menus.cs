@@ -269,7 +269,7 @@ namespace RallyCar
             RectTransform t = UiKit.Rect("Contador", m, BottomRight, -220f, 60f, 520f, 130f);
             carCount = ui.Label(t, "", 44, UiKit.Paper, TextAnchor.MiddleCenter, true);
             UiKit.Shade(carCount);
-            kindLabel = Press(m, BottomRight, -70f, 210f, 360f, 100f, "VER MOTOS", 46, UiKit.Red, delegate { shownCar = CarSpec.All[shownCar].Bike ? 0 : FirstBike; RefreshGarage(); });
+            kindLabel = Press(m, TopRight, -36f, -140f, 330f, 84f, "VER MOTOS", 42, UiKit.Red, delegate { shownCar = CarSpec.All[shownCar].Bike ? 0 : FirstBike; RefreshGarage(); });
         }
 
         Text kindLabel;

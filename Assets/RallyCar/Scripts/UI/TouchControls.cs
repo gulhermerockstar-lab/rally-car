@@ -11,7 +11,8 @@ namespace RallyCar
     public class TouchWheel : MonoBehaviour, IPointerDownHandler, IDragHandler, IPointerUpHandler
     {
         const float MaxAngle = 110f;
-        public RectTransform Rim;
+        public RectTransform Rim, Bars;
+        public GameObject Hint;
 
         int finger = int.MinValue;
         float angle, lastFinger, pull;
@@ -66,10 +67,18 @@ namespace RallyCar
 
         void Turn()
         {
-            if (Rim == null) return;
+            if (Rim == null || Bars == null) return;
+            bool stick = TouchPad.Stick;
+            if (Bars.gameObject.activeSelf != stick || Rim.gameObject.activeSelf == stick)
+            {
+                Rim.gameObject.SetActive(!stick);
+                Bars.gameObject.SetActive(stick);
+                Hint.SetActive(stick);
+            }
+            if (!stick) { Rim.localRotation = Quaternion.Euler(0f, 0f, -angle); return; }
             // O guidão desce junto com o dedo quando o piloto puxa.
-            Rim.localRotation = Quaternion.Euler(0f, 0f, TouchPad.Stick ? -angle * 0.35f : -angle);
-            Rim.anchoredPosition = new Vector2(0f, -46f * TouchPad.Pull);
+            Bars.localRotation = Quaternion.Euler(0f, 0f, -angle * 0.35f);
+            Bars.anchoredPosition = new Vector2(0f, -70f * TouchPad.Pull);
         }
     }
 

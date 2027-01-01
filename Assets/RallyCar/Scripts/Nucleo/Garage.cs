@@ -17,7 +17,8 @@ namespace RallyCar
         /// <summary>Até onde a moto empina, em graus.</summary>
         public float Lift = 50f;
         public Vector3 FrontEye;
-        public Vector3 Eye { get { return Head + new Vector3(0f, 0.02f, 0.11f); } }
+        /// <summary>Câmera do capacete: atrás e acima das mãos, para o guidão e os braços aparecerem.</summary>
+        public Vector3 Eye { get { return new Vector3(0f, Hand.y + 0.43f, Hand.z - 0.56f); } }
         /// <summary>Onde fica o farol.</summary>
         public Vector3 Lamp
         {

@@ -119,7 +119,7 @@ namespace RallyCar
                 // Olha um pouco para dentro da curva, como um piloto.
                 float turn = Mathf.Clamp(car.Wheels[0].steerAngle * 0.22f, -7f, 7f);
                 // Na moto o horizonte acompanha parte da inclinação e da empinada.
-                Quaternion q = (bike ? Quaternion.Slerp(t.rotation, car.Pose.rotation, 0.6f) : t.rotation) * Quaternion.Euler(bonnet ? 4f : 3f, turn, 0f);
+                Quaternion q = (bike ? Quaternion.Slerp(t.rotation, car.Pose.rotation, 0.6f) : t.rotation) * Quaternion.Euler(bonnet ? 4f : bike ? 14f : 3f, turn, 0f);
                 transform.SetPositionAndRotation(eye + t.rotation * (shake * 0.5f), q);
                 fov = bonnet ? 68f : 66f;
             }

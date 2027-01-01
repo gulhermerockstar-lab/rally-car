@@ -168,7 +168,27 @@ namespace RallyCar
             ui.Box(UiKit.Rect("Raio baixo", rim, Bottom, 0f, 24f, 40f, 180f), null, new Color(0.95f, 0.97f, 1f, 0.80f), false);
             ui.Box(UiKit.Rect("Miolo", rim, Center, 0f, 0f, 130f, 130f), ui.Disc, UiKit.Solid, false);
             ui.Box(UiKit.Rect("Marca", rim, Top, 0f, 2f, 34f, 34f), null, UiKit.Red, false);
-            w.gameObject.AddComponent<TouchWheel>().Rim = rim;
+            // De moto, o aro dá lugar a um guidão visto de cima.
+            RectTransform bars = UiKit.Rect("Guidão", w, Center, 0f, 0f, 400f, 120f);
+            Color metal = new Color(0.95f, 0.97f, 1f, 0.88f);
+            ui.Box(UiKit.Rect("Barra", bars, Center, 0f, 0f, 240f, 26f), ui.Panel, metal, false);
+            ui.Box(UiKit.Rect("Mesa", bars, Center, 0f, 0f, 96f, 70f), ui.Panel, UiKit.Solid, false);
+            ui.Box(UiKit.Rect("Marca", bars, Center, 0f, 22f, 30f, 30f), null, UiKit.Red, false);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                RectTransform grip = UiKit.Rect("Manopla", bars, Center, side * 152f, -10f, 112f, 44f);
+                grip.localRotation = Quaternion.Euler(0f, 0f, side * -12f);
+                ui.Box(grip, ui.Panel, UiKit.Solid, false);
+                RectTransform lever = UiKit.Rect("Manete", bars, Center, side * 142f, 28f, 104f, 12f);
+                lever.localRotation = Quaternion.Euler(0f, 0f, side * -16f);
+                ui.Box(lever, ui.Panel, metal, false);
+            }
+            Text pull = ui.Label(UiKit.Rect("Puxe", w, Bottom, 0f, 36f, 300f, 50f), "PUXE = GRAU", 34, UiKit.Paper, TextAnchor.MiddleCenter, true);
+            UiKit.Shade(pull);
+            TouchWheel wheel = w.gameObject.AddComponent<TouchWheel>();
+            wheel.Rim = rim;
+            wheel.Bars = bars;
+            wheel.Hint = pull.gameObject;
             layout.Add("VOLANTE", w);
 
             // Acelerador regulável na borda direita.
@@ -366,7 +386,9 @@ namespace RallyCar
         {
             DriftScore d = Race.Drift;
             bool on = d.Points >= 30f && Race.State == RaceState.Racing;
-            if (driftPoints.enabled != on) driftPoints.enabled = driftTimes.enabled = on;
+            if (driftPoints.enabled != on) driftPoints.enabled = on;
+            // O nome sai de baixo do aviso, quando os dois aparecem juntos.
+            if (driftTimes.enabled != (on && !message.enabled)) driftTimes.enabled = on && !message.enabled;
             if (!on) { lastDrift = -1; return; }
             int v = (int)(d.Points / 10f);
             if (v != lastDrift && Time.unscaledTime >= nextDrift)
@@ -407,7 +429,7 @@ namespace RallyCar
             if (Race.BestLap != lastBest) { lastBest = Race.BestLap; best.text = "MELHOR VOLTA " + RaceManager.FormatTime(Race.BestLap); }
         }
 
-        static readonly string[] rpmTexts = new string[120];
+        static readonly string[] rpmTexts = new string[220];
         static string Thousands(int hundreds)
         {
             hundreds = Mathf.Clamp(hundreds, 0, rpmTexts.Length - 1);
