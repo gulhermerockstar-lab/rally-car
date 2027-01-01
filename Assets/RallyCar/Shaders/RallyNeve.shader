@@ -13,6 +13,12 @@ Shader "RallyCar/Neve"
         _SoltaC ("Segundo chao, fundo", Color) = (0.6, 0.5, 0.4, 1)
         _SoltaD ("Segundo chao, topo", Color) = (0.7, 0.6, 0.5, 1)
         _Camadas ("Camadas nas encostas", Range(0, 1)) = 0
+        [NoScaleOffset] _GramaCor ("Grama: foto da cor", 2D) = "grey" {}
+        [NoScaleOffset] _GramaRelevo ("Grama: foto do relevo", 2D) = "grey" {}
+        [NoScaleOffset] _TerraCor ("Terra: foto da cor", 2D) = "grey" {}
+        [NoScaleOffset] _TerraRelevo ("Terra: foto do relevo", 2D) = "grey" {}
+        [NoScaleOffset] _AsfaltoCor ("Asfalto: foto da cor", 2D) = "grey" {}
+        [NoScaleOffset] _AsfaltoRelevo ("Asfalto: foto do relevo", 2D) = "grey" {}
         _Molhado ("Asfalto molhado", Range(0, 1)) = 0
         _BatidaA ("Pista, sulco", Color) = (0.765, 0.797, 0.839, 1)
         _BatidaB ("Pista, topo", Color) = (0.925, 0.940, 0.958, 1)
@@ -32,6 +38,15 @@ Shader "RallyCar/Neve"
         CBUFFER_END
         TEXTURE2D(_NeveMapa); SAMPLER(sampler_NeveMapa);
         TEXTURE2D(_GeloMapa); SAMPLER(sampler_GeloMapa);
+        // Fotos de chão de verdade. A cor vem dividida pela média da foto: quem dá o tom é o mapa, e a foto dá o detalhe.
+        TEXTURE2D(_GramaCor); TEXTURE2D(_TerraCor); TEXTURE2D(_AsfaltoCor); SAMPLER(sampler_GramaCor);
+        TEXTURE2D(_GramaRelevo); TEXTURE2D(_TerraRelevo); TEXTURE2D(_AsfaltoRelevo);
+        // Dois tamanhos girados entre si escondem a repetição.
+        #if defined(RALLY_LEVE)
+        #define FOTO(t, p) (SAMPLE_TEXTURE2D(t, sampler_GramaCor, (p) * 0.42).rgb * 4.0)
+        #else
+        #define FOTO(t, p) (SAMPLE_TEXTURE2D(t, sampler_GramaCor, (p) * 0.42).rgb * 4.0 * lerp(1.0, SAMPLE_TEXTURE2D(t, sampler_GramaCor, float2((p).x * 0.28 + (p).y * 0.96, (p).y * 0.28 - (p).x * 0.96) * 0.071).rgb * 4.0, 0.55))
+        #endif
         ENDHLSL
 
         Pass
@@ -108,6 +123,26 @@ Shader "RallyCar/Neve"
                 pisada = lerp(pisada, (grao.xy - 0.5) * 0.55, asfalto);
                 half2 nxy = lerp(lerp(solta, pisada, batida), poca, mascara) * _Relevo;
                 half miudo = 0.5, pedra = 0.0;
+                // Foto do chão: grama onde a cor é verde, terra no resto e asfalto na pista. Na neve não entra.
+                half3 foto = 1.0;
+                half fotoAltura = 0.5;
+                bool temFoto = _Neve < 0.99 || _Asfalto > 0.0 || _Bioma.x > 0.0;
+                if (temFoto)
+                {
+                    half verde = saturate((i.soltaA.g + i.soltaB.g) / max(i.soltaA.r + i.soltaB.r, 0.01) * 5.0 - 4.7) * (1.0 - batida) * step(0.02, i.cor.a);
+                    half manto = saturate((fino.b - 0.5) * 1.6 + verde * 2.0 - 0.5) * step(0.01, verde) * i.cor.a;
+                    half pista = asfalto * batida;
+                    foto = lerp(FOTO(_TerraCor, p), FOTO(_GramaCor, p), manto);
+                    if (_Asfalto > 0.0) foto = lerp(foto, FOTO(_AsfaltoCor, p), pista);
+                #if !defined(RALLY_LEVE)
+                    half3 rel = lerp(SAMPLE_TEXTURE2D(_TerraRelevo, sampler_GramaCor, p * 0.42).rgb, SAMPLE_TEXTURE2D(_GramaRelevo, sampler_GramaCor, p * 0.42).rgb, manto);
+                    if (_Asfalto > 0.0) rel = lerp(rel, SAMPLE_TEXTURE2D(_AsfaltoRelevo, sampler_GramaCor, p * 0.42).rgb, pista);
+                    half firme = (1.0 - nevado) * (1.0 - mascara);
+                    nxy = lerp(nxy, nxy * 0.45 + (rel.xy - 0.5) * lerp(1.9, 1.3, pista), firme);
+                    fotoAltura = lerp(0.5, rel.b, firme);
+                #endif
+                    foto = lerp(half3(1, 1, 1), foto, (1.0 - nevado) * (1.0 - mascara * 0.8));
+                }
             #if !defined(RALLY_LEVE)
                 // Perto da câmera: grão miúdo e, fora da neve, pedrinhas soltas com volume.
                 half junto = saturate(1.35 - dist / 26.0);
@@ -118,7 +153,7 @@ Shader "RallyCar/Neve"
                 half gs = Aleatorio(gc + 31.0);
                 float2 gd = gp - gc - 0.3 - 0.4 * float2(gs, frac(gs * 7.3));
                 half gr = 0.07 + 0.15 * frac(gs * 3.7);
-                pedra = saturate((gr - length(gd)) / 0.035) * step(0.55, gs) * junto * (1.0 - nevado) * (1.0 - asfalto * batida) * (1.0 - mascara);
+                pedra = saturate((gr - length(gd)) / 0.035) * step(0.86, gs) * junto * (1.0 - nevado) * (1.0 - asfalto * batida) * (1.0 - mascara);
                 nxy += gd / gr * pedra * 0.8;
             #endif
 
@@ -141,7 +176,7 @@ Shader "RallyCar/Neve"
                 half3 albedo = lerp(lerp(corSolta, corBatida, batida), corPlaca, mascara);
                 // Terra, grama e asfalto variam mais que a neve: torrões escuros, marcas de roda nas duas faixas e remendos.
                 half terra = 1.0 - nevado;
-                albedo *= 1.0 + terra * ((miudo - 0.5) * 1.1 + (fino.b - 0.5) * 0.45 + (grande.b - 0.5) * 0.35);
+                albedo *= foto * (1.0 + terra * ((miudo - 0.5) * 0.35 + (fino.b - 0.5) * 0.25 + (grande.b - 0.5) * 0.35));
                 half roda = 1.0 - smoothstep(0.25, 0.95, abs(abs(abs(i.uv.x) - 2.7) - 0.8));
                 albedo *= 1.0 - batida * roda * (0.10 + 0.14 * terra) * (0.6 + 0.4 * medio.b);
                 albedo = lerp(albedo, dot(albedo, half3(0.33, 0.4, 0.27)) * half3(1.35, 1.28, 1.2) * (0.7 + 0.6 * frac(altura * 13.0)), pedra);
@@ -177,6 +212,7 @@ Shader "RallyCar/Neve"
                     N = normalize(N + half3(onda.x, 0.0, onda.y) * 0.45 * poca2 * _Chuva * saturate(2.0 - dist / 17.0));
                 }
             #endif
+                ao *= saturate(0.62 + 0.76 * fotoAltura);
                 ao *= lerp(0.78 + 0.22 * altura, 1.0, mascara) * lerp(1.0, 0.70 + 0.60 * miudo, terra);
 
                 // Faixas pintadas, com borda suavizada pelo tamanho do ponto na tela.

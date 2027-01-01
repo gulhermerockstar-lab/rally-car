@@ -4,6 +4,7 @@ Shader "RallyCar/Predio"
     // UV.x = janelas ao longo da parede, UV.y = andares; UV negativo = superfície lisa.
     Properties
     {
+        [NoScaleOffset] _Parede ("Foto de parede: relevo e manchas", 2D) = "grey" {}
         _Liso ("Lisura", Range(0, 1)) = 0.15
         _Realce ("Brilho da luz própria", Float) = 1
     }
@@ -15,6 +16,7 @@ Shader "RallyCar/Predio"
         CBUFFER_START(UnityPerMaterial)
             half _Liso, _Realce;
         CBUFFER_END
+        TEXTURE2D(_Parede); SAMPLER(sampler_Parede);
         ENDHLSL
 
         Pass
@@ -77,8 +79,9 @@ Shader "RallyCar/Predio"
                 albedo *= 1.0 - 0.35 * laje;
                 // Parede de verdade não é lisa: escorridos embaixo das janelas, reboco manchado e base suja.
                 float2 q = float2(i.positionWS.x + i.positionWS.z, i.positionWS.y);
-                half escorre = Mancha(float2(q.x * 2.3, q.y * 0.22)), reboco = Mancha(q * 0.55) * 0.6 + Mancha(q * 3.1) * 0.4;
-                albedo *= lerp(1.0, (0.74 + 0.36 * reboco) * (0.84 + 0.22 * escorre) * (0.72 + 0.28 * saturate(i.uv.y * 1.6)), parede);
+                half escorre = Mancha(float2(q.x * 2.3, q.y * 0.22)), reboco = Mancha(q * 0.55);
+                half3 muro = SAMPLE_TEXTURE2D(_Parede, sampler_Parede, q * 0.19).rgb;
+                albedo *= lerp(1.0, (0.80 + 0.24 * reboco) * lerp(1.0, muro.b * 2.0, 0.75) * (0.84 + 0.22 * escorre) * (0.72 + 0.28 * saturate(i.uv.y * 1.6)), parede);
                 // Janela funda: a sombra do vão cai no alto e de um lado do vidro. Cortina em parte delas e uma travessa no meio.
                 half2 dentro = lerp((f - float2(0.5, 0.52)) / float2(0.31, 0.27), (f - float2(0.5, 0.40)) / float2(0.44, 0.36), terreo);
                 half recuo = (1.0 - smoothstep(0.62, 0.95, dentro.y)) * (0.55 + 0.45 * smoothstep(-1.0, -0.72, dentro.x));
@@ -88,6 +91,7 @@ Shader "RallyCar/Predio"
                 half travessa = perto * vidro * (1.0 - terreo) * saturate((0.055 - min(abs(dentro.x), abs(dentro.y - 0.35))) / max(w.x * 3.2, 0.02) + 0.5);
                 albedo = lerp(albedo, lerp(fundo, half3(0.34, 0.34, 0.33), travessa), vidro);
                 vidro *= 1.0 - travessa;
+                N = normalize(N + (half3(N.z, 0.0, -N.x) * (muro.x - 0.5) + half3(0.0, 1.0, 0.0) * (muro.y - 0.5)) * parede * (1.0 - vidro) * 0.9);
 
                 InputData dados = MontarInput(i.positionWS, N, V, i.positionCS);
                 Light sol;

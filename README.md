@@ -1,8 +1,8 @@
 # Rally Car
 
-Rally em 3D para um jogador ou até 4 pela internet, feito na **Unity 6 com URP**, para jogar no navegador do celular (deitado) e do computador. São 33 carros, 5 motos, 9 mapas (um deles é um mundo aberto) e corridas de até 8 carros (ou passeio sem corrida), com câmbio automático ou manual, acelerador regulável e freio de mão para drift. Moedas, carros e recordes ficam salvos no próprio aparelho ou, com o modo online ligado, na conta do jogador.
+Rally em 3D para um jogador ou até 4 pela internet, feito na **Unity 6 com URP**, para jogar no navegador do celular (deitado) e do computador. São 20 carros, 9 mapas (um deles é um mundo aberto) e corridas de até 8 carros (ou passeio sem corrida), com câmbio automático ou manual, acelerador regulável e freio de mão para drift. Moedas, carros e recordes ficam salvos no próprio aparelho ou, com o modo online ligado, na conta do jogador.
 
-Tudo é gerado por código: pistas, cidade, vegetação, carros, motos, texturas, céu e sons. O único arquivo externo é a fonte Saira Condensed (licença livre OFL, em `Assets/RallyCar/Fontes`).
+Pistas, cidade, vegetação, carros e sons são gerados por código. Vêm de fora: os céus (`Assets/StreamingAssets/Ceus`) e os detalhes de chão, rocha e parede (`Assets/RallyCar/Fotos`), feitos com fotos do [Poly Haven](https://polyhaven.com) de licença livre CC0, e a fonte Saira Condensed (licença livre OFL, em `Assets/RallyCar/Fontes`).
 
 ## Abrir na Unity
 
@@ -69,9 +69,8 @@ O site precisa ser `https://`. Itch.io e GitHub Pages já são.
 | Subir e descer marcha (manual) | E / Q | RB / LB | + / – |
 | Automático ou manual | T | Direcional para cima | Menu ou pausa |
 | Câmera | C | Y / △ | CÂMERA |
-| Voltar à pista | R | Select | PISTA ou o botão grande que aparece quando o carro está preso ou perdido |
-| Dar grau (moto) | W + S | Analógico esquerdo para baixo + gatilho | Volante puxado para baixo + ACELERA |
-| Farol | F | – | FAROL |
+| Voltar à pista ou restaurar o carro | R | Select | PISTA ou o botão grande que aparece quando o carro está preso ou perdido |
+| Abrir o mapa (mundo aberto) | M | Direcional para baixo | Toque no mapinha |
 | Traçado ideal | L | – | Tela de mapas ou Opções |
 | Pausar | Esc ou P | Start | PAUSA |
 
@@ -81,48 +80,30 @@ No automático, segurar o freio com o carro parado engata a ré.
 
 ## Carros, mapas e moedas
 
-Os nomes são zoados e sorteados ("Vespa Pernilonga", "Jegue Turbinado"): cada aparelho recebe os seus, e o botão **SORTEAR NOMES** da garagem troca todos. Marcas e emblemas não existem. Você começa com o compacto, o Vale Branco e 500 moedas; o resto é comprado na garagem e na tela de mapas com moedas ganhas nas corridas. Não existe compra com dinheiro real.
+Os nomes são zoados e sorteados ("Vespa Pernilonga", "Jegue Turbinado"): cada aparelho recebe os seus, e o botão **SORTEAR NOMES** da garagem troca todos. Marcas e emblemas não existem. Você começa com o compacto, o Vale Branco e 500 moedas; o resto é comprado na garagem e na tela de mapas com moedas ganhas nas corridas. Não existe compra com dinheiro real. Quem tinha um veículo que saiu do jogo recebe de volta o preço dele e das peças.
 
 | Veículo (chave) | Tipo | Preço |
 |---|---|---|
 | `compacto` | Compacto | inicial |
 | `vovozinho` | Hatch clássico | 700 |
-| `esquentadinho` | Suv compacto | 1100 |
-| `seda` | Sedã | 1200 |
 | `sedanovo` | Sedã | 1300 |
 | `familia` | Suv compacto | 1700 |
-| `cupe` | Cupê | 2500 |
-| `picape` | Picape | 3200 |
-| `parrudo` | Picape média | 3500 |
-| `muscle` | Muscle | 3800 |
 | `carregatudo` | Picape média | 3900 |
-| `suv` | Suv | 4200 |
 | `hatchveloz` | Hatch esportivo | 4400 |
-| `sueco` | Suv | 4700 |
 | `cabrito` | Jipe | 5000 |
 | `buggy` | Buggy | 5200 |
 | `classico` | Clássico | 6500 |
 | `bichao` | Picape grande | 6800 |
 | `quadradao` | Jipe de luxo | 7000 |
 | `amarelao` | Muscle | 7200 |
-| `cavalobravo` | Muscle | 7600 |
-| `turbinado` | Rally mundial | 7800 |
 | `madame` | Suv de luxo | 8200 |
-| `gt` | Grã-turismo | 9500 |
 | `dentuco` | Cupê esportivo | 11000 |
 | `prototipo` | Protótipo | 12000 |
-| `executivo` | Sedã esportivo | 12500 |
 | `monstrojapa` | Esportivo 4x4 | 14000 |
 | `patraofino` | Grã-turismo | 15000 |
-| `supercarro` | Supercarro | 17000 |
 | `touroalto` | Super suv | 18000 |
 | `vermelhinha` | Supercarro | 23500 |
 | `hipercarro` | Hipercarro | 30000 |
-| `motorali` | Moto de rally | 900 |
-| `motard` | Supermotard | 2800 |
-| `bigtrail` | Big trail | 6000 |
-| `superbike` | Superesportiva | 13000 |
-| `motogp` | Protótipo de pista | 28000 |
 
 | Mapa | O que tem | Preço |
 |---|---|---|
@@ -133,13 +114,13 @@ Os nomes são zoados e sorteados ("Vespa Pernilonga", "Jegue Turbinado"): cada a
 | Costa Azul | Praia, mar, coqueiros, farol e barcos | 3200 |
 | Bosque Dourado | Outono, lago, celeiros e ponte coberta | 4000 |
 | Cânion Rubro | Paredões, arcos de pedra e cactos | 5000 |
-| Cidade Neon | Noite, asfalto molhado, prédios e letreiros | 7000 |
+| Cidade Neon | Asfalto molhado, prédios e letreiros | 7000 |
 
 - **Tudo quebra:** cercas, muretas, postes, placas, balizas, árvores, barracas, quiosques, celeiros, moinhos, caixas-d'água, toras, fardos e pneus cedem quando a batida é mais forte que eles, e a peça leva parte do movimento do carro. Vans, carros parados, rolos e contêineres são empurrados. Fica de pé o que é firme: pedras, prédios, casas, pontes, farol e arquibancadas com gente. O mapa volta inteiro a cada largada; no passeio, um minuto depois, longe de todo mundo (`Breakage.cs`, `Wreckage.cs`).
-- **Lataria que amassa:** cada batida deforma a malha do carro no ponto certo, arranha a tinta, trinca vidros e apaga faróis. Batida forte entorta a roda, puxa a direção, tira até 15% da força e faz o motor soltar fumaça. Largar de novo ou voltar à pista conserta (`Crumple`, em `Breakage.cs`).
-- **Garagem:** troque de carro com as setas ou deslizando o dedo. Pintura, rodas, aerofólio, adesivos, número, faróis e suspensão são grátis.
-- **Motos:** da de rally à de Grande Prêmio. Direcional para baixo com o acelerador aberto levanta a frente; no grau o câmbio segura a marcha e o motor corta giro, e o tempo empinado vira pontos e moedas. De moto os adversários também vêm de moto. Fichas em `Scripts/Nucleo/Garage.cs`, desenho em `BikeMeshes.cs`, empinada e inclinação em `CarController.cs`.
-- **Mundo aberto (Grande Rota):** liga todos os lugares do jogo por rodovia, com dia e noite e faróis, sem corrida; dá para andar sozinho ou com amigos pela internet. Regiões e estradas em `Scripts/Nucleo/Biomes.cs`.
+- **Lataria que amassa:** cada batida deforma a malha do carro no ponto certo, arranha a tinta, e trinca vidros (`Crumple`, em `Breakage.cs`).
+- **Estragos na mecânica:** a batida atinge a roda mais perto: primeiro o pneu estoura (o carro puxa para o lado), depois a roda se solta e sai rolando. O motor perde força, falha e solta fumaça, e no limite o carro explode. Aí aparece o botão **RESTAURAR**, que devolve o carro inteiro no último checkpoint. Os rivais também quebram e voltam sozinhos (`CarController.cs`).
+- **Garagem:** troque de carro com as setas ou deslizando o dedo. Pintura, rodas, aerofólio, adesivos, número e suspensão são grátis.
+- **Mundo aberto (Grande Rota):** liga todos os lugares do jogo por rodovia, sem corrida. Toque no mapinha (ou M) para abrir o mapa inteiro, escolha um lugar e toque em **IR PARA LÁ**. Dá para andar sozinho ou com amigos pela internet. Regiões e estradas em `Scripts/Nucleo/Biomes.cs`.
 - **Peças:** motor (até troca por 6 cilindros ou V8), turbo, escapamento, câmbio, pneus, freios, suspensão e peso, pagos com moedas e guardados por carro. Mudam força, peso, trocas de marcha e aderência; motor e escapamento mudam o ronco. Dá para ver e ouvir antes de comprar. Regras e preços em `Scripts/Nucleo/CarParts.cs`.
 - **Fogo no escapamento:** sai ao tirar o pé, na troca de marcha e no corte de giro; quanto melhor o escapamento, mais fogo (`Backfire.cs`).
 - **Voltas:** 1, 2, 3, 5 ou 10, na tela de mapas. O prêmio acompanha o número de voltas e cada número tem o seu recorde.
@@ -148,6 +129,7 @@ Os nomes são zoados e sorteados ("Vespa Pernilonga", "Jegue Turbinado"): cada a
 - **Voltar à pista:** o carro volta andando e atravessa os rivais por dois segundos. Capotado, preso ou dentro da água, volta sozinho.
 - **Passeio livre:** anda por qualquer mapa seu, sem tempo nem posição, com os outros pilotos rodando por lá.
 - **Rivais:** dificuldade fácil, média ou difícil, e a batida com eles pode ser desligada na tela de mapas.
+- **Hora e clima:** nas opções dá para escolher manhã, dia, entardecer ou noite e céu limpo, nublado, chuva, tempestade, neblina ou neve, também no meio da corrida. Chuva molha a pista e diminui a aderência, menos nas salas online, onde a pista é igual para todos (`Atmosphere.cs`, `Weather.cs`).
 - **Opções:** volume geral e do motor, câmbio, qualidade, tela cheia, medidor de desempenho e o editor dos controles da tela (mover, tamanho, opacidade, salvar e restaurar).
 
 ## Rivais, drift e música
@@ -165,6 +147,8 @@ Contas com gamertag e senha, progresso guardado no banco e salas de 2 a 4 jogado
 3. Preencha os dois em `Assets/WebGLTemplates/RallyCar/servidor.js` e gere a versão Web de novo. Nunca use ali a chave **secret** ou **service_role**.
 
 Para tornar uma conta administradora (manda em todas as salas e tem moedas infinitas), rode no SQL Editor: `update interno.contas set admin = true where gamertag = 'nome';`
+
+Para deixar uma conta explodir o carro dos outros (opções, **INIMIGO**): `update interno.contas set poder = true where gamertag = 'nome';` O carro explodido volta para o penúltimo checkpoint.
 
 Quem esqueceu a senha recebe uma provisória, trocada na entrada seguinte: `update interno.contas set senha = extensions.crypt('provisoria1', extensions.gen_salt('bf', 10)), trocar_senha = true where gamertag = 'nome';`
 
@@ -190,12 +174,12 @@ Limites: as posições vão direto de um aparelho para o outro (WebRTC), então 
 | 2. Normal maps | Rastros de pneu e neve com mapa de normais | Rastros iguais |
 | 3. Roughness map | Gelo liso e brilhante, borracha fosca | Igual |
 | 4. Ambient occlusion | Sombra de contato e oclusão nas malhas; SSAO na Alta | Sem SSAO |
-| 5. HDRI sky | Panorama de fim de tarde com brilho HDR, calculado por código | Igual |
+| 5. HDRI sky | Seis céus fotografados, com brilho HDR e reflexos próprios | Igual |
 | 6. Soft shadows | Sombras suaves perto do carro; as do cenário fixo já vêm calculadas | Mais curtas |
 | 7. Planar reflection | Segunda câmera espelhada no lago | Reflexo só do céu |
 | 8. Subsurface scattering | Luz azulada que atravessa a neve | Versão simples |
 | 9. Particles | Neve, poeira ou lama em cada roda e flocos em dois tamanhos 1:2 | Menos partículas |
-| 10. Volumetric light | Fachos com neve passando dentro | Desligado |
+| 10. Volumetric light | Neblina iluminada pelo sol e clarão de explosões e raios | Igual |
 | 11. Motion blur | Só na Alta; nas outras, flocos esticados e campo de visão | Desligado |
 | 12. Color grade | Tonemapping, tom dividido, vinheta e bloom | Sem bloom |
 

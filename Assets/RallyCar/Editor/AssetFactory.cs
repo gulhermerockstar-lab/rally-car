@@ -56,6 +56,14 @@ namespace RallyCar.EditorTools
             UnityEngine.Object.DestroyImmediate(t);
             AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
 
+            return Import(name, path, color, alphaShape);
+        }
+
+        /// <summary>Textura feita de fotos (Assets/RallyCar/Fotos): cor dividida pela média, ou relevo com a altura no azul.</summary>
+        public static Texture2D Photo(string name, bool color) { return Import(name, Root + "/Fotos/" + name + ".jpg", color, false); }
+
+        static Texture2D Import(string name, string path, bool color, bool alphaShape)
+        {
             TextureImporter i = (TextureImporter)AssetImporter.GetAtPath(path);
             i.textureType = TextureImporterType.Default;
             i.sRGBTexture = color;
@@ -213,14 +221,14 @@ namespace RallyCar.EditorTools
             color.contrast.Override(tier == 0 ? 14f : 6f);
             color.saturation.Override(tier == 0 ? 10f : 8f);
             WhiteBalance white = Add<WhiteBalance>(p);
-            white.temperature.Override(5f);
+            white.temperature.Override(1f);
             // Sombras azuladas e luzes quentes: a cara de fim de tarde no cinema.
             SplitToning split = Add<SplitToning>(p);
-            split.shadows.Override(new Color(0.42f, 0.49f, 0.60f));
-            split.highlights.Override(new Color(0.60f, 0.52f, 0.43f));
+            split.shadows.Override(new Color(0.47f, 0.50f, 0.54f));
+            split.highlights.Override(new Color(0.53f, 0.505f, 0.475f));
             split.balance.Override(8f);
             Vignette vignette = Add<Vignette>(p);
-            vignette.intensity.Override(tier == 0 ? 0.20f : 0.27f);
+            vignette.intensity.Override(tier == 0 ? 0.12f : 0.18f);
             vignette.smoothness.Override(0.45f);
             if (tier >= 1)
             {

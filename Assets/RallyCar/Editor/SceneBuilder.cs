@@ -54,6 +54,7 @@ namespace RallyCar.EditorTools
                 Texture2D cardsAtlas = AssetFactory.Texture("ArvoresAoLonge", TreeCards.Width, TreeCards.Height, TreeCards.Atlas(branchPixels, 512, leafPixels, 512), true, true);
                 Texture2D puff = AssetFactory.Texture("Nuvem", 128, 128, TextureFactory.Puff(128), true, true);
                 Texture2D flake = AssetFactory.Texture("Floco", 32, 32, TextureFactory.Flake(32), true, true);
+                Texture2D rock = AssetFactory.Photo("Rocha", false), wall = AssetFactory.Photo("Parede", false);
                 Step("Céus", 0.45f);
                 Texture2D sky = AssetFactory.Sky();
                 Cubemap reflection = AssetFactory.Reflections();
@@ -64,6 +65,11 @@ namespace RallyCar.EditorTools
                 {
                     m.SetTexture("_NeveMapa", snow);
                     m.SetTexture("_GeloMapa", ice);
+                    foreach (string n in new[] { "Grama", "Terra", "Asfalto" })
+                    {
+                        m.SetTexture("_" + n + "Cor", AssetFactory.Photo(n + "Cor", true));
+                        m.SetTexture("_" + n + "Relevo", AssetFactory.Photo(n + "Relevo", false));
+                    }
                 });
                 Material lake = AssetFactory.Material("Lago", "Lago", delegate (Material m)
                 {
@@ -90,9 +96,9 @@ namespace RallyCar.EditorTools
                 cards.renderQueue = (int)RenderQueue.AlphaTest;
                 cards.enableInstancing = true;
                 EditorUtility.SetDirty(cards);
-                Material city = AssetFactory.Material("Cidade", "Predio", delegate { });
-                Material rocks = Solid("Pedras", snow, 0.30f, 1f, 1f, 0.45f);
-                Material mountains = Solid("Montanhas", snow, 0.10f, 1f, 0.6f, 0.021f);
+                Material city = AssetFactory.Material("Cidade", "Predio", delegate (Material m) { m.SetTexture("_Parede", wall); });
+                Material rocks = Solid("Pedras", rock, 0.30f, 1f, 1f, 0.45f);
+                Material mountains = Solid("Montanhas", rock, 0.10f, 1f, 0.6f, 0.021f);
                 Material props = Solid("Placas", snow, 0.35f, 0f, 0f, 0.5f);
                 Material particle = AssetFactory.Material("NeveSolta", "Particula", delegate (Material m) { m.SetTexture("_BaseMap", puff); });
                 Material flakes = AssetFactory.Material("Flocos", "Particula", delegate (Material m) { m.SetTexture("_BaseMap", flake); m.SetFloat("_Suave", 0.1f); });
