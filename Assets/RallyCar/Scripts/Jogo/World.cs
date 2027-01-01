@@ -74,7 +74,7 @@ namespace RallyCar
             public readonly List<Stretch> Roads = new List<Stretch>();
             public int Laid;
             public bool Empty { get { return Stage == 0 && Laid == 0; } }
-            public bool Loaded { get { return Stage == 4; } }
+            public bool Loaded { get { return Stage >= 4; } }
         }
 
         /// <summary>Pedaço de estrada. Nos mapas grandes a versão fina e sólida só existe perto de alguém.</summary>
@@ -244,9 +244,11 @@ namespace RallyCar
                 MeshBuilder rails = new MeshBuilder();
                 RallyCar.Props.Roadside(Tiles, d, Mathf.Min(d + 100f, Track.Length), rails, solids, weak);
                 if (rails.Vertices.Count > 0) Fixed("Cercas e fios", rails, City, false).Range = 330f;
+                if (d % 1000f == 900f) yield return Report(progress, 0.60f);
             }
             foreach (WorldTiles.Tile t in Tiles.Tiles)
             {
+                if (t.X == 0) yield return Report(progress, 0.62f);
                 MeshBuilder small = RallyCar.Props.Build(Tiles, t, weak, 2);
                 if (small != null)
                 {
@@ -268,7 +270,6 @@ namespace RallyCar
                 Piece p = Fixed("Enfeites", props, City, false);
                 p.Range = map.Explore ? 1100f : map.Neon ? 900f : map.Sea ? 620f : 430f;
                 p.Renderer.shadowCastingMode = ShadowCastingMode.On;
-                if (t.X == Tiles.Columns - 1) yield return Report(progress, 0.62f);
             }
             if (Application.isPlaying)
             {
@@ -468,7 +469,6 @@ namespace RallyCar
             Texture2D t = new Texture2D(Tiles.ShadeWidth, Tiles.ShadeHeight, TextureFormat.R8, false, true);
             t.wrapMode = TextureWrapMode.Clamp;
             t.LoadRawTextureData(Tiles.Shade);
-            Tiles.Return(Tiles.TakeShade());
             t.Apply(false, false); // continua editável: a sombra é refeita quando o sol muda
             created.Add(t);
             shade = t;
@@ -815,7 +815,8 @@ namespace RallyCar
                     if (d < bestDistance) { bestDistance = d; best = o; }
                 }
             }
-            if (best != null) Advance(best);
+            // Um carro pode ter acabado de completar este mesmo ladrilho.
+            if (best != null && !best.Loaded) Advance(best);
         }
 
         bool Anchored(Place o)
