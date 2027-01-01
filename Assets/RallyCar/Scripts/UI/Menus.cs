@@ -57,7 +57,7 @@ namespace RallyCar
         GameObject freeButton;
         int shownMap;
         // Opções.
-        Text gearboxValue, qualityValue, meterValue, rateValue, lineOption;
+        Text gearboxValue, qualityValue, meterValue, rateValue, lineOption, lampsValue, clockValue, homeRun;
         SlideBar volume, engineVolume, musicVolume, alphaBar;
         Text layoutName;
         // Resultado.
@@ -206,7 +206,8 @@ namespace RallyCar
             ui.Label(UiKit.Rect("Titulo", side, TopLeft, 0f, -10f, 640f, 170f), "RALLY CAR", 170, UiKit.Paper, TextAnchor.MiddleLeft, true);
             homeRace = ui.Label(UiKit.Rect("Resumo", side, TopLeft, 4f, -196f, 640f, 50f), "", 42, UiKit.Paper, TextAnchor.MiddleLeft, false);
             homeBest = ui.Label(UiKit.Rect("Recorde", side, TopLeft, 4f, -250f, 640f, 50f), "", 36, UiKit.Amber, TextAnchor.MiddleLeft, false);
-            Press(side, TopLeft, 0f, -330f, 560f, 130f, "CORRER", 70, UiKit.Red, delegate { race.LoadMap(Profile.Map, true, false); });
+            homeRun = Press(side, TopLeft, 0f, -330f, 272f, 130f, "CORRER", 62, UiKit.Red, delegate { race.LoadMap(Profile.Map, true, false); });
+            Press(side, TopLeft, 288f, -330f, 272f, 130f, "MUNDO\nABERTO", 46, new Color(0.10f, 0.42f, 0.30f, 0.96f), delegate { race.LoadMap(MapInfo.IndexOf("mundo"), true, true); });
             onlineLabel = Press(side, TopLeft, 0f, -474f, 560f, 104f, "ONLINE", 50, UiKit.Solid, delegate { race.Net.OpenPanel(); });
             Press(side, TopLeft, 0f, -592f, 272f, 100f, "GARAGEM", 46, UiKit.Solid, delegate { shownCar = Profile.Car; Go(Page.Garage); });
             Press(side, TopLeft, 288f, -592f, 272f, 100f, "MAPAS", 46, UiKit.Solid, delegate { shownMap = Profile.Map; Go(Page.Maps); });
@@ -214,15 +215,16 @@ namespace RallyCar
             screenLabel = Press(side, TopLeft, 288f, -706f, 272f, 92f, "TELA CHEIA", 42, UiKit.Solid, FullScreen);
             // Atalhos só fazem sentido para quem tem teclado.
             UiKit.Shade(ui.Label(UiKit.Rect("Teclas", side, TopLeft, 4f, -816f, 700f, 110f),
-                touching ? "" : "W/S acelera e freia   A/D vira   Espaço freio de mão\nE/Q marchas   T câmbio   C câmera   R volta à pista   L traçado   Z/X limite", 30, UiKit.Paper, TextAnchor.UpperLeft, false));
+                touching ? "" : "W/S acelera e freia   A/D vira   Espaço freio de mão\nE/Q marchas   T câmbio   C câmera   R volta à pista   L traçado   F farol   Z/X limite", 30, UiKit.Paper, TextAnchor.UpperLeft, false));
         }
 
         void RefreshHome()
         {
             MapInfo map = MapInfo.All[Profile.Map];
+            homeRun.text = map.Explore ? "EXPLORAR" : "CORRER";
             onlineLabel.text = race.Net.Tag.Length > 0 ? "ONLINE  •  " + race.Net.Tag : "ONLINE";
             int laps = Profile.LapsOn(map);
-            homeRace.text = map.Name + "  •  " + laps + (laps > 1 ? " voltas  •  " : " volta  •  ") + CarSpec.All[Profile.Car].Name;
+            homeRace.text = map.Name + "  •  " + (map.Explore ? "passeio livre  •  " : laps + (laps > 1 ? " voltas  •  " : " volta  •  ")) + CarSpec.All[Profile.Car].Name;
             string suffix = Profile.Map == 0 ? "" : "." + map.Key;
             float run = PlayerPrefs.GetFloat("rally.melhorCorrida" + suffix + Profile.LapSuffix(map, Profile.LapsOn(map)), 0f), lap = PlayerPrefs.GetFloat("rally.melhorVolta" + suffix, 0f);
             homeBest.text = run > 0f ? "Melhor corrida " + RaceManager.FormatTime(run) + "   Volta " + RaceManager.FormatTime(lap) : "";
@@ -462,8 +464,8 @@ namespace RallyCar
             cardPrices = new Text[n];
             cardRoutes = new RawImage[n];
             // Duas fileiras: percurso à esquerda, nome e resumo ao lado.
-            const int across = 4;
-            const float width = 422f, high = 246f, gap = 16f;
+            const int across = 5;
+            const float width = 334f, high = 246f, gap = 16f;
             RectTransform grid = UiKit.Rect("Cartoes", m, Top, 0f, -124f, across * width + (across - 1) * gap, 2f * high + gap);
             for (int i = 0; i < n; i++)
             {
@@ -471,14 +473,14 @@ namespace RallyCar
                 RectTransform c = UiKit.Rect(MapInfo.All[i].Name, grid, TopLeft, i % across * (width + gap), -(i / across) * (high + gap), width, high);
                 Press(c, Center, 0f, 0f, width, high, "", 10, Color.white, delegate { PickMap(map); });
                 cards[i] = c.GetChild(0).GetComponent<Image>();
-                RectTransform pic = UiKit.Rect("Percurso", c, TopLeft, 6f, -52f, 164f, 164f);
+                RectTransform pic = UiKit.Rect("Percurso", c, TopLeft, 6f, -58f, 138f, 138f);
                 cardRoutes[i] = pic.gameObject.AddComponent<RawImage>();
                 cardRoutes[i].raycastTarget = false;
                 cardRoutes[i].enabled = false;
-                ui.Label(UiKit.Rect("Nome", c, TopLeft, 20f, -6f, 390f, 52f), MapInfo.All[i].Name, 46, UiKit.Paper, TextAnchor.MiddleLeft, true);
-                Text about = ui.Label(UiKit.Rect("Resumo", c, TopLeft, 176f, -64f, 236f, 126f), MapInfo.All[i].Summary, 28, UiKit.Soft, TextAnchor.UpperLeft, false);
+                ui.Label(UiKit.Rect("Nome", c, TopLeft, 18f, -6f, 310f, 52f), MapInfo.All[i].Name, 42, UiKit.Paper, TextAnchor.MiddleLeft, true);
+                Text about = ui.Label(UiKit.Rect("Resumo", c, TopLeft, 148f, -62f, 178f, 130f), MapInfo.All[i].Summary, 26, UiKit.Soft, TextAnchor.UpperLeft, false);
                 about.horizontalOverflow = HorizontalWrapMode.Wrap;
-                cardPrices[i] = ui.Label(UiKit.Rect("Preco", c, BottomLeft, 176f, 10f, 236f, 40f), "", 32, UiKit.Amber, TextAnchor.MiddleLeft, true);
+                cardPrices[i] = ui.Label(UiKit.Rect("Preco", c, BottomLeft, 148f, 10f, 180f, 40f), "", 30, UiKit.Amber, TextAnchor.MiddleLeft, true);
             }
             mapBest = ui.Label(UiKit.Rect("Recorde", m, Top, 0f, -640f, 1700f, 44f), "", 36, UiKit.Amber, TextAnchor.MiddleCenter, false);
             const float third = 568f;
@@ -497,6 +499,9 @@ namespace RallyCar
         }
 
         static readonly string[] LineShort = { "DESLIGADO", "NAS FREADAS", "COMPLETO" }, RateNames = { "AUTO", "30", "60" };
+
+        /// <summary>Comprimento da rodovia do mundo aberto, em centenas de metros.</summary>
+        const int WorldKm = 82;
 
         void PickMap(int i) { shownMap = i; RefreshMaps(); }
 
@@ -520,15 +525,15 @@ namespace RallyCar
             MapInfo map = MapInfo.All[shownMap];
             int laps = Profile.LapsOn(map);
             float run = PlayerPrefs.GetFloat("rally.melhorCorrida" + (shownMap == 0 ? "" : "." + map.Key) + Profile.LapSuffix(map, laps), 0f);
-            mapBest.text = laps + (laps > 1 ? " voltas" : " volta") + "   •   vitória vale " + Profile.Reward(1, map, Profile.Level, false, laps, Profile.Rivals) + " moedas" + (run > 0f ? "   •   recorde " + RaceManager.FormatTime(run) : "");
+            mapBest.text = map.Explore ? "Rodovia de " + (WorldKm / 10f).ToString("0.0") + " km, trilhas e cidade   •   sem corrida: só explorar   •   drift e grau valem moedas" : laps + (laps > 1 ? " voltas" : " volta") + "   •   vitória vale " + Profile.Reward(1, map, Profile.Level, false, laps, Profile.Rivals) + " moedas" + (run > 0f ? "   •   recorde " + RaceManager.FormatTime(run) : "");
             rivalsValue.text = Profile.Rivals == 0 ? "NENHUM" : Profile.Rivals.ToString();
             levelValue.text = LevelNames[(int)Profile.Level];
             lapsValue.text = Profile.Laps == 0 ? "DO MAPA: " + map.Laps : laps.ToString();
             lineValue.text = LineShort[Profile.Line];
             contactValue.text = Profile.Contact ? "LIGADO" : "DESLIGADO";
-            freeButton.SetActive(mine);
+            freeButton.SetActive(mine && !map.Explore);
             bool enough = mine || Profile.CanPay(map.Price);
-            runLabel.text = mine ? "CORRER" : enough ? "COMPRAR  " + map.Price : "FALTAM " + (map.Price - Profile.Coins);
+            runLabel.text = mine ? map.Explore ? "EXPLORAR" : "CORRER" : enough ? "COMPRAR  " + map.Price : "FALTAM " + (map.Price - Profile.Coins);
             runLabel.transform.parent.GetComponent<Button>().interactable = enough;
         }
 
@@ -549,10 +554,10 @@ namespace RallyCar
         void BuildOptions()
         {
             RectTransform m = New(Page.Options, true);
-            RectTransform c = UiKit.Rect("Cartao", m, Center, 0f, 0f, 900f, 1040f);
+            RectTransform c = UiKit.Rect("Cartao", m, Center, 0f, 0f, 1730f, 810f);
             ui.Box(c, ui.Panel, UiKit.Solid, true);
             ui.Label(UiKit.Rect("Titulo", c, TopLeft, 50f, -14f, 800f, 80f), "OPÇÕES", 72, UiKit.Paper, TextAnchor.MiddleLeft, true);
-            RectTransform list = UiKit.Rect("Lista", c, TopLeft, 50f, -104f, 800f, 800f);
+            RectTransform list = UiKit.Rect("Lista", c, TopLeft, 50f, -110f, 800f, 560f), other = UiKit.Rect("Lista 2", c, TopLeft, 880f, -110f, 800f, 560f);
             volume = Bar(list, 0f, "VOLUME GERAL", Profile.SetVolume);
             engineVolume = Bar(list, -78f, "VOLUME DO MOTOR", Profile.SetEngineVolume);
             musicVolume = Bar(list, -156f, "VOLUME DA MÚSICA", Profile.SetMusicVolume);
@@ -560,11 +565,13 @@ namespace RallyCar
             qualityValue = Stepper(list, -312f, 800f, "QUALIDADE", delegate { quality.Next(); });
             meterValue = Stepper(list, -390f, 800f, "MEDIDOR", delegate { Meter = !Meter; PlayerPrefs.SetInt(MeterKey, Meter ? 1 : 0); RefreshOptions(); });
             rateValue = Stepper(list, -468f, 800f, "QUADROS POR SEG.", delegate (int way) { quality.StepRate(way); RefreshOptions(); });
-            lineOption = Stepper(list, -546f, 800f, "TRAÇADO IDEAL", delegate (int way) { race.StepLine(way); RefreshOptions(); });
-            screenLabel2 = Press(list, TopLeft, 0f, -630f, 392f, 76f, "TELA CHEIA", 42, Quiet, FullScreen);
-            Press(list, TopLeft, 408f, -630f, 392f, 76f, "PRÓXIMA MÚSICA", 40, Quiet, WebBridge.NextTrack);
-            Press(list, TopLeft, 0f, -712f, 800f, 76f, "EDITAR CONTROLES DA TELA", 42, Quiet, OpenLayout);
-            Press(c, Bottom, 0f, 22f, 800f, 100f, "PRONTO", 50, UiKit.Red, delegate { Go(before); });
+            lampsValue = Stepper(other, -78f, 800f, "FAROL", delegate (int way) { race.StepLamps(way); RefreshOptions(); });
+            clockValue = Stepper(other, -156f, 800f, "HORA DO MUNDO", delegate (int way) { race.StepClock(way); RefreshOptions(); });
+            lineOption = Stepper(other, 0f, 800f, "TRAÇADO IDEAL", delegate (int way) { race.StepLine(way); RefreshOptions(); });
+            screenLabel2 = Press(other, TopLeft, 0f, -240f, 392f, 76f, "TELA CHEIA", 42, Quiet, FullScreen);
+            Press(other, TopLeft, 408f, -240f, 392f, 76f, "PRÓXIMA MÚSICA", 40, Quiet, WebBridge.NextTrack);
+            Press(other, TopLeft, 0f, -324f, 800f, 76f, "EDITAR CONTROLES DA TELA", 42, Quiet, OpenLayout);
+            Press(c, Bottom, 0f, 24f, 800f, 100f, "PRONTO", 50, UiKit.Red, delegate { Go(before); });
         }
 
         SlideBar Bar(Transform parent, float y, string label, System.Action<float, bool> moved)
@@ -584,6 +591,8 @@ namespace RallyCar
             qualityValue.text = quality.Automatic ? "AUTO: " + TierNames[(int)quality.Tier] : TierNames[(int)quality.Tier];
             rateValue.text = RateNames[quality.Rate];
             lineOption.text = LineShort[Profile.Line];
+            lampsValue.text = RaceManager.LampNames[race.Lamps];
+            clockValue.text = RaceManager.ClockNames[race.Atmosphere.Clock];
             meterValue.text = Meter ? "LIGADO" : "DESLIGADO";
         }
 

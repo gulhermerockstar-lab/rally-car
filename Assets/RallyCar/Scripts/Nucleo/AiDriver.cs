@@ -95,7 +95,7 @@ namespace RallyCar
             RoadPath.Sample aim = track.At(distance + look);
             // Corta um pouco para dentro da curva.
             float inside = Mathf.Clamp(aim.Curvature * 95f, -1.6f, 1.6f);
-            Vector3 to = aim.Position + aim.Right * Mathf.Clamp(offset + inside, -4f, 4f) - position;
+            Vector3 to = aim.Position + aim.Right * track.Out(Mathf.Clamp(offset + inside, -4f, 4f)) - position;
             to.y = 0f;
             Vector3 flat = new Vector3(forward.x, 0f, forward.z).normalized;
             float angle = Vector3.SignedAngle(flat, to, Vector3.up);

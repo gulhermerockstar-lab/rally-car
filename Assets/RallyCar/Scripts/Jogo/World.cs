@@ -89,7 +89,11 @@ namespace RallyCar
         Place[] places = new Place[0];
         Batch[] near = new Batch[0], middle = new Batch[0], shadow = new Batch[0];
         Batch[] cards = new Batch[0];
-        Material ground, alternate, treeMaterial, shrubMaterial, grassMaterial, cardMaterial;
+        Material ground, alternate, cardMaterial;
+        /// <summary>Materiais das plantas e das pedras de cada região (WorldTiles.Flora).</summary>
+        Material[] treeMaterial, shrubMaterial, grassMaterial, rockMaterial;
+        readonly Dictionary<string, Material> floors = new Dictionary<string, Material>();
+        const int Kinds = Vegetation.Variants + Vegetation.Shrubs + Vegetation.Tufts;
         Transform root;
         int next;
 
@@ -116,7 +120,7 @@ namespace RallyCar
             Shader.SetGlobalFloat(SombraMista, low ? 0f : 1f);
             if (detail == treeDetail || Map == null) { treeDetail = detail; return; }
             treeDetail = detail;
-            for (int i = 0; i < near.Length; i++) Vegetation.Model(Map, i, treeDetail).Fill(near[i].Mesh);
+            for (int i = 0; i < near.Length; i++) Vegetation.Model(Tiles.Flora[i / Kinds], i % Kinds, treeDetail).Fill(near[i].Mesh);
         }
 
         // ------------------------------------------------------------ carregamento
@@ -137,6 +141,7 @@ namespace RallyCar
             root.SetParent(transform, false);
             Paint();
             UploadShade();
+            UploadBiomes();
             UploadLamps();
 
             Piece mountains = Fixed("Montanhas", Tiles.Mountains(), Copy(Mountains, m => { m.SetColor("_TopoCor", map.Mountain); m.SetFloat("_NeveTopo", map.MountainCover); }), false);
@@ -150,7 +155,7 @@ namespace RallyCar
             }
             if (map.Sea) Fixed("Mar", Tiles.Sea(), Water(new Color(0.012f, 0.085f, 0.16f), new Color(0.10f, 0.46f, 0.48f), 1f), false).Fixed = true;
             MeshBuilder streets = Tiles.Streets();
-            if (streets != null) Fixed("Ruas", streets, ground, true);
+            if (streets != null) Fixed("Ruas", streets, map.Wide > 0f ? FloorOf(null, Surface.Asphalt) : ground, true);
             yield return Report(progress, 0.42f);
 
             // Estradas ficam sempre prontas: são leves e todos os carros dependem delas.
@@ -161,16 +166,18 @@ namespace RallyCar
                 for (int c = 0; c < chunks; c++)
                 {
                     Surface s = p < 0 ? Track.ChunkSurface(c) : Track.Extra[p].Surface;
-                    Piece road = Fixed("Estrada", Tiles.Road(path, c, false), s == map.Road ? ground : alternate, true);
+                    Piece road = Fixed("Estrada", Tiles.Road(path, c, false), p >= 0 && map.Explore ? FloorOf(Track.Extra[p].Look, s) : s == map.Road ? ground : alternate, true);
                     road.Far = Keep(Tiles.Road(path, c, true).ToMesh("Estrada longe"));
                     road.Swap = 170f;
                     if (c % 12 == 11) yield return Report(progress, 0.42f + 0.18f * c / chunks);
                 }
             }
-            for (int i = 0; i < Track.Checkpoints.Length; i++)
+            // Bandeiras dos checkpoints: só para ver, sem colisão.
+            gates = new Piece[map.Explore ? 0 : Track.Checkpoints.Length];
+            for (int i = 0; i < gates.Length; i++)
             {
-                Fixed("Portico", Signs.GateMesh(Track, i), Props, false).Range = 520f;
-                if (Application.isPlaying) Towers(Track.At(Track.Checkpoints[i]));
+                gates[i] = Fixed("Checkpoint", Signs.GateMesh(Track, i), City, false);
+                gates[i].Range = 620f;
             }
             for (float d = 0f; d < Track.Length; d += 100f)
             {
@@ -186,7 +193,7 @@ namespace RallyCar
                 foreach (RallyCar.Props.Item item in t.Items) RallyCar.Props.Solids(item, solids);
                 if (props == null) continue;
                 Piece p = Fixed("Enfeites", props, City, false);
-                p.Range = map.Night > 0f ? 900f : map.Sea ? 620f : 430f;
+                p.Range = map.Explore ? 1100f : map.Night > 0f ? 900f : map.Sea ? 620f : 430f;
                 p.Renderer.shadowCastingMode = ShadowCastingMode.On;
                 if (t.X == Tiles.Columns - 1) yield return Report(progress, 0.62f);
             }
@@ -233,13 +240,24 @@ namespace RallyCar
         {
             ground = Copy(Snow, m => Floor(m, Map.RoadA, Map.RoadB, Map.Road == Surface.Asphalt));
             alternate = Map.AltA.a > 0f ? Copy(Snow, m => Floor(m, Map.AltA, Map.AltB, false)) : ground;
-            treeMaterial = Copy(Trees, m =>
+            floors.Clear();
+            int flora = Tiles.Flora.Length;
+            treeMaterial = new Material[flora];
+            shrubMaterial = new Material[flora];
+            grassMaterial = new Material[flora];
+            rockMaterial = new Material[flora];
+            for (int i = 0; i < flora; i++)
             {
-                m.SetTexture("_BaseMap", TreeCards.Broad(Map.Trees) ? Leaves : Branch);
-                m.SetFloat("_Folha", Map.Leaf.a > 0f ? 1f : 0f);
-            });
-            shrubMaterial = Copy(Trees, m => { m.SetTexture("_BaseMap", Leaves); m.SetFloat("_Folha", 1f); });
-            grassMaterial = Copy(Trees, m => { m.SetTexture("_BaseMap", Grass); m.SetFloat("_Folha", 1f); m.SetFloat("_Translucido", 0.8f); });
+                MapInfo sheet = Tiles.Flora[i];
+                treeMaterial[i] = Copy(Trees, m =>
+                {
+                    m.SetTexture("_BaseMap", TreeCards.Broad(sheet.Trees) ? Leaves : Branch);
+                    m.SetFloat("_Folha", sheet.Leaf.a > 0f ? 1f : 0f);
+                });
+                shrubMaterial[i] = i > 0 ? shrubMaterial[0] : Copy(Trees, m => { m.SetTexture("_BaseMap", Leaves); m.SetFloat("_Folha", 1f); });
+                grassMaterial[i] = i > 0 ? grassMaterial[0] : Copy(Trees, m => { m.SetTexture("_BaseMap", Grass); m.SetFloat("_Folha", 1f); m.SetFloat("_Translucido", 0.8f); });
+                rockMaterial[i] = Copy(Rocks, m => { m.SetColor("_TopoCor", sheet.RockTop); m.SetFloat("_NeveTopo", sheet.RockCover); });
+            }
             cardMaterial = Cards;
         }
 
@@ -256,7 +274,40 @@ namespace RallyCar
             m.SetFloat("_Camadas", Map.Strata);
             m.SetFloat("_Molhado", Map.Wet);
             m.SetFloat("_Neve", Map.Snow);
-            m.SetFloat("_Asfalto", asphalt ? 1f : 0f);
+            m.SetFloat("_Asfalto", asphalt ? Map.Wide > 0f ? 2f : 1f : 0f);
+        }
+
+        /// <summary>Piso das ruas e trilhas do mundo aberto, com as cores da pista do mapa que elas imitam.</summary>
+        Material FloorOf(MapInfo look, Surface surface)
+        {
+            string key = (look == null ? "" : look.Key) + surface;
+            Material m;
+            if (floors.TryGetValue(key, out m)) return m;
+            MapInfo from = look ?? Map;
+            m = Copy(Snow, k =>
+            {
+                Floor(k, from.RoadA, from.RoadB, surface == Surface.Asphalt);
+                if (surface == Surface.Asphalt) k.SetFloat("_Asfalto", 1f);
+            });
+            floors[key] = m;
+            return m;
+        }
+
+        static readonly int BiomaMapa = Shader.PropertyToID("_BiomaMapa"), BiomaArea = Shader.PropertyToID("_BiomaArea"), Bioma = Shader.PropertyToID("_Bioma");
+
+        /// <summary>Cores do chão de cada região do mundo aberto.</summary>
+        void UploadBiomes()
+        {
+            Biomes b = Track.Biomes;
+            Shader.SetGlobalVector(Bioma, b == null ? Vector4.zero : new Vector4(1f, 0.5f / b.Width, Map.CoastLine + 25f, 0f));
+            if (b == null) return;
+            Texture2D t = new Texture2D(b.Width * Biomes.Frames, b.Height, TextureFormat.RGBA32, false, false);
+            t.wrapMode = TextureWrapMode.Clamp;
+            t.LoadRawTextureData(b.Paint());
+            t.Apply(false, true);
+            created.Add(t);
+            Shader.SetGlobalTexture(BiomaMapa, t);
+            Shader.SetGlobalVector(BiomaArea, b.Area);
         }
 
         Material Copy(Material source, System.Action<Material> change)
@@ -381,13 +432,14 @@ namespace RallyCar
         {
             Place o = new Place { Data = tile };
             Vector2 c = Tiles.TileCenter(tile);
-            float high = Vegetation.HeightOf(Map.Trees) * 1.7f;
+            float high = Vegetation.HeightOf(Tiles.Flora[tile.Region].Trees) * 1.7f;
             o.Box = new Bounds(new Vector3(c.x, (tile.Low + tile.High + high) * 0.5f, c.y), new Vector3(WorldTiles.TileSize, tile.High - tile.Low + high, WorldTiles.TileSize));
             // Terreno: a versão de longe existe sempre; a de perto entra quando o ladrilho é carregado.
             Piece g = Take("Terreno", ground);
             g.Near = null;
             g.Far = Keep(Tiles.Terrain(tile, 2).ToMesh("Terreno longe"));
             Show(g, false);
+            if (Map.Explore) g.Range = 2100f;
             o.Ground = g;
             // Prédios e casas ficam sempre: fazem parte do horizonte e são poucas malhas.
             MeshBuilder city = Tiles.City(tile);
@@ -411,7 +463,7 @@ namespace RallyCar
             {
                 WorldTiles.Tree t = tile.Trees[i];
                 o.Trees[i] = Matrix4x4.TRS(t.Position, Quaternion.Euler(0f, t.Yaw * Mathf.Rad2Deg, 0f), t.Scale);
-                float h = (t.Variant < Vegetation.Variants ? Vegetation.HeightOf(Map.Trees) : 1.4f) * t.Scale.y * 0.5f;
+                float h = (t.Variant < Vegetation.Variants ? Vegetation.HeightOf(Tiles.Flora[t.Flora].Trees) : 1.4f) * t.Scale.y * 0.5f;
                 o.Spheres[i] = new Vector4(t.Position.x, t.Position.y + h, t.Position.z, h + 1f);
             }
             return o;
@@ -437,7 +489,7 @@ namespace RallyCar
                     Show(o.Ground, false);
                     break;
                 case 1: Show(o.Ground, true); break;
-                case 2: o.Rocks = Streamed("Pedras", Tiles.Rocks(o.Data), rockMaterial, 420f); break;
+                case 2: o.Rocks = Streamed("Pedras", Tiles.Rocks(o.Data), rockMaterial[o.Data.Region], 420f); break;
                 default: Trunks(o); break;
             }
             o.Stage++;
@@ -476,16 +528,22 @@ namespace RallyCar
             }
         }
 
-        void Towers(RoadPath.Sample s)
+        Piece[] gates = new Piece[0];
+        MaterialPropertyBlock shine;
+        static readonly int Realce = Shader.PropertyToID("_Realce");
+
+        /// <summary>Destaca o próximo checkpoint, que pulsa; os outros ficam mais apagados. -1 esconde todos (passeio livre).</summary>
+        public void MarkGate(int next, float time)
         {
-            for (int side = -1; side <= 1; side += 2)
+            if (shine == null) shine = new MaterialPropertyBlock();
+            for (int i = 0; i < gates.Length; i++)
             {
-                GameObject tower = new GameObject("Torre");
-                tower.transform.SetParent(root, false);
-                tower.transform.SetPositionAndRotation(s.Position + s.Right * (side * Signs.GateHalfWidth) + Vector3.up * 2.5f, Quaternion.LookRotation(s.Forward));
-                BoxCollider c = tower.AddComponent<BoxCollider>();
-                c.size = new Vector3(0.7f, 5.4f, 0.7f);
-                c.sharedMaterial = Ground;
+                GameObject o = gates[i].Holder;
+                if (o.activeSelf != next >= 0) o.SetActive(next >= 0);
+                if (next < 0) continue;
+                bool last = i == gates.Length - 1;
+                shine.SetFloat(Realce, i == next ? 1.35f + 0.55f * Mathf.Sin(time * 5f) : last ? 0.9f : 0.45f);
+                gates[i].Renderer.SetPropertyBlock(shine);
             }
         }
 
@@ -561,24 +619,21 @@ namespace RallyCar
             if (p.Filter.sharedMesh != want) p.Filter.sharedMesh = want;
         }
 
-        Material rockMaterial;
-
         void MakeTrees()
         {
-            rockMaterial = Copy(Rocks, m => { m.SetColor("_TopoCor", Map.RockTop); m.SetFloat("_NeveTopo", Map.RockCover); });
-            int kinds = Vegetation.Variants + Vegetation.Shrubs + Vegetation.Tufts;
+            int flora = Tiles.Flora.Length, kinds = Kinds * flora;
             near = new Batch[kinds];
             middle = new Batch[kinds];
             shadow = new Batch[kinds];
-            cards = new Batch[Vegetation.Variants];
+            cards = new Batch[kinds];
             for (int i = 0; i < kinds; i++)
             {
-                near[i] = new Batch { Mesh = Keep(Vegetation.Model(Map, i, treeDetail).ToMesh("Arvore")) };
-                middle[i] = new Batch { Mesh = Keep(Vegetation.Model(Map, i, 0).ToMesh("Arvore simples")) };
+                near[i] = new Batch { Mesh = Keep(Vegetation.Model(Tiles.Flora[i / Kinds], i % Kinds, treeDetail).ToMesh("Arvore")) };
+                middle[i] = new Batch { Mesh = Keep(Vegetation.Model(Tiles.Flora[i / Kinds], i % Kinds, 0).ToMesh("Arvore simples")) };
                 shadow[i] = new Batch { Mesh = middle[i].Mesh };
-                if (i >= cards.Length) continue;
+                if (i % Kinds >= Vegetation.Variants) continue;
                 MeshBuilder one = new MeshBuilder();
-                Vegetation.Card(one, Map.Trees, i, Vector3.zero, 0f, Vector3.one);
+                Vegetation.Card(one, Tiles.Flora[i / Kinds].Trees, i % Kinds, Vector3.zero, 0f, Vector3.one);
                 cards[i] = new Batch { Mesh = Keep(one.ToMesh("Cartao")) };
             }
         }
@@ -586,7 +641,7 @@ namespace RallyCar
         void DrawTrees(Vector3 eye)
         {
             GeometryUtility.CalculateFrustumPlanes(Eye, planes);
-            for (int i = 0; i < cards.Length; i++) cards[i].Count = 0;
+            for (int i = 0; i < cards.Length; i++) if (cards[i] != null) cards[i].Count = 0;
             for (int i = 0; i < near.Length; i++) near[i].Count = middle[i].Count = shadow[i].Count = 0;
             float range = treeFar + 40f;
             Vector3 sun = SkyModel.SunDirection;
@@ -605,8 +660,8 @@ namespace RallyCar
                 {
                     Vector4 s = o.Spheres[i];
                     float dx = s.x - eye.x, dz = s.z - eye.z, d = Mathf.Sqrt(dx * dx + dz * dz);
-                    int variant = o.Data.Trees[i].Variant;
-                    if (variant >= cards.Length)
+                    int variant = o.Data.Trees[i].Variant + o.Data.Trees[i].Flora * Kinds;
+                    if (cards[variant] == null)
                     {
                         // Moita: some aos poucos de vista, com metade da distância das árvores.
                         if (d < treeFar * 0.75f && !Outside(s)) (d < treeNear * 0.6f ? near[variant] : middle[variant]).Add(ref o.Trees[i]);
@@ -621,12 +676,13 @@ namespace RallyCar
             Bounds all = new Bounds(eye, Vector3.one * 900f);
             for (int i = 0; i < near.Length; i++)
             {
-                Material m = i < cards.Length ? treeMaterial : i < cards.Length + Vegetation.Shrubs ? shrubMaterial : grassMaterial;
+                int kind = i % Kinds, f = i / Kinds;
+                Material m = kind < Vegetation.Variants ? treeMaterial[f] : kind < Vegetation.Variants + Vegetation.Shrubs ? shrubMaterial[f] : grassMaterial[f];
                 Draw(near[i], m, ShadowCastingMode.Off, all);
                 Draw(middle[i], m, ShadowCastingMode.Off, all);
-                Draw(shadow[i], treeMaterial, ShadowCastingMode.ShadowsOnly, all);
+                Draw(shadow[i], treeMaterial[f], ShadowCastingMode.ShadowsOnly, all);
             }
-            for (int i = 0; i < cards.Length; i++) Draw(cards[i], cardMaterial, ShadowCastingMode.Off, all);
+            for (int i = 0; i < cards.Length; i++) if (cards[i] != null) Draw(cards[i], cardMaterial, ShadowCastingMode.Off, all);
         }
 
         bool Outside(Vector4 s)

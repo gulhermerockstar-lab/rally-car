@@ -5,6 +5,7 @@ Shader "RallyCar/Predio"
     Properties
     {
         _Liso ("Lisura", Range(0, 1)) = 0.15
+        _Realce ("Brilho da luz própria", Float) = 1
     }
     SubShader
     {
@@ -12,7 +13,7 @@ Shader "RallyCar/Predio"
         HLSLINCLUDE
         #include "RallyComum.hlsl"
         CBUFFER_START(UnityPerMaterial)
-            half _Liso;
+            half _Liso, _Realce;
         CBUFFER_END
         ENDHLSL
 
@@ -99,7 +100,7 @@ Shader "RallyCar/Predio"
                 // À noite, bem mais delas, e algumas com cor de televisão ou de letreiro.
                 half3 lampada = lerp(half3(1.0, 0.62, 0.28), sorte2 < 0.2 ? half3(0.35, 0.65, 1.0) : sorte2 > 0.92 ? half3(1.0, 0.25, 0.65) : half3(1.0, 0.70, 0.40), _Noite.x * 0.9);
                 cor += lampada * (1.0 + _Noite.x * 0.35) * vidro * step(0.80 - 0.35 * terreo - 0.30 * _Noite.x, lerp(sorte, Aleatorio(celula + 23.0), _Noite.x)) * lerp(0.55, (0.35 + 0.65 * saturate(0.6 - dentro.y * 0.5)) * recuo * (1.0 - 0.5 * cortina), perto);
-                cor += albedo * i.uv.y * proprio;
+                cor += (i.uv.y > 8.0 ? half3(2.2, 1.25, 0.55) : albedo * i.uv.y) * proprio * _Realce * lerp(1.0, _Noite.x, step(i.uv.x, -2.5)); // -3 = só à noite
                 return half4(AplicarNevoa(cor, i.positionWS), 1.0);
             }
             ENDHLSL

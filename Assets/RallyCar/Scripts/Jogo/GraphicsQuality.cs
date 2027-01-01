@@ -213,6 +213,8 @@ namespace RallyCar
 
         float dust = 1f;
         bool rich, bright;
+        /// <summary>Quantos carros iluminam a pista de verdade.</summary>
+        public int Beams = 4;
 
         /// <summary>Ajusta os efeitos de um carro ao nível atual; também para os que são criados depois.</summary>
         public void Dress(CarEffects car) { if (car != null) car.SetQuality(dust, rich, bright); }
@@ -233,6 +235,7 @@ namespace RallyCar
             dust = particles;
             rich = !low;
             bright = !low && level < 2;
+            Beams = low ? 2 : high && level < 2 ? 8 : 4;
             for (int i = 0; i < cars.Length; i++) Dress(cars[i]);
             if (Main != null)
             {

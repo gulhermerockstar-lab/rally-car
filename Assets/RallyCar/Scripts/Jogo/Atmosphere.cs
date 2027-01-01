@@ -23,11 +23,75 @@ namespace RallyCar
 
         static readonly int ChaoBrilho = Shader.PropertyToID("_ChaoBrilho");
 
+        static readonly int Noite = Shader.PropertyToID("_Noite");
+
         void OnEnable() { Apply(); }
+
+        /// <summary>Quanto é noite agora, de 0 a 1. Quem liga os faróis sozinho olha para cá.</summary>
+        public float Night { get; private set; }
+        /// <summary>Hora escolhida nas opções: 0 = o tempo passa, 1 = sempre dia, 2 = sempre noite.</summary>
+        public int Clock;
+
+        MapInfo map;
+        Biomes biomes;
+        float[] mix;
+        float level, next, shown = -1f;
+        Vector3 last;
+
+        /// <summary>Dia de 16 minutos. Vem do relógio mundial: quem está na mesma sala vê a mesma hora.</summary>
+        const double Day = 960.0;
+
+        float Hour()
+        {
+            if (Clock == 1) return 0f;
+            if (Clock == 2) return 1f;
+            float t = (float)((System.DateTime.UtcNow - new System.DateTime(2024, 1, 1)).TotalSeconds % Day / Day);
+            // 55% dia, anoitecer, 33% noite, amanhecer.
+            return Noise.SmoothStep(0.52f, 0.60f, t) * (1f - Noise.SmoothStep(0.92f, 1f, t));
+        }
+
+        /// <summary>Mundo aberto: a hora do dia e o clima da região onde está a câmera.</summary>
+        public void Follow(Biomes regions, Vector3 eye, float cityLevel)
+        {
+            if (map == null || !map.Cycle) return;
+            if (regions != biomes) { biomes = regions; mix = new float[regions.Sheets.Length]; shown = -1f; }
+            if (Time.unscaledTime < next && shown >= 0f) return;
+            next = Time.unscaledTime + 0.12f;
+            float night = Hour();
+            if (Mathf.Abs(night - shown) < 0.0004f && (eye - last).sqrMagnitude < 4f) return;
+            shown = night;
+            last = eye;
+            Night = night;
+            Color fog = Color.clear, near = Color.clear, light = Color.clear, dome = Color.clear;
+            float dense = 0f, white = 0f;
+            regions.Weigh(eye.x, eye.z, mix);
+            for (int k = 0; k < mix.Length; k++)
+            {
+                MapInfo s = regions.Sheets[k];
+                float w = mix[k];
+                fog += s.Fog * w; near += s.FogSun * w; light += s.SunTint * w; dome += s.SkyTint * w;
+                dense += s.FogDensity * w; white += s.Snow * w;
+            }
+            Fog = Color.Lerp(fog, new Color(0.030f, 0.042f, 0.085f), night);
+            FogNearSun = Color.Lerp(near, new Color(0.10f, 0.13f, 0.22f, 0.6f), night);
+            // De longe se vê mais do que nos circuitos: o mapa é bem maior.
+            FogDensity = Mathf.Lerp(dense * 0.72f, 0.00105f, night);
+            sun = Color.Lerp(light, new Color(0.070f, 0.125f, 0.27f, 0.75f), night);
+            sky = Color.Lerp(dome, new Color(0.062f, 0.085f, 0.185f, 1f), night);
+            stars = Noise.SmoothStep(0.35f, 1f, night);
+            bounce = Mathf.Lerp(0.45f, 1f, white);
+            level = cityLevel;
+            Shader.SetGlobalFloat(ChaoBrilho, white);
+            Shader.SetGlobalVector(Noite, new Vector4(Noise.SmoothStep(0.15f, 0.85f, night), level, 0f, 0f));
+            Apply();
+        }
 
         /// <summary>Usa as cores do mapa.</summary>
         public void Apply(MapInfo map)
         {
+            this.map = map;
+            Night = map.Cycle ? 0f : map.Night;
+            shown = -1f;
             Fog = map.Fog;
             FogNearSun = map.FogSun;
             FogDensity = map.FogDensity;

@@ -7,7 +7,7 @@
   "use strict";
   var $ = function (id) { return document.getElementById(id); };
   var server = window.rallyServidor || {}, base = String(server.url || "").replace(/\/+$/, ""), key = server.chave || "", ready = !!(base && key);
-  var MAPS = { neve: "Vale Branco", serra: "Serra Alta", terra: "Sertão", aberto: "Mundo Aberto", litoral: "Costa Azul", canion: "Cânion Rubro", outono: "Bosque Dourado", neon: "Cidade Neon" };
+  var MAPS = { mundo: "Grande Rota (mundo aberto)", neve: "Vale Branco", serra: "Serra Alta", terra: "Sertão", aberto: "Mundo Aberto", litoral: "Costa Azul", canion: "Cânion Rubro", outono: "Bosque Dourado", neon: "Cidade Neon" };
   var MOST = 8, LEVELS = ["Fácil", "Médio", "Difícil"], LAPS = [0, 1, 2, 3, 5, 10];
   var CARS = { compacto: "Norvi Kiska R", seda: "Tovaro Boreal 4", cupe: "Vestra Zenda GT", picape: "Grauna Serrana", suv: "Altiro Pampa X", buggy: "Calango Duna 2", classico: "Solare 1968 Corsário", prototipo: "Kairós K1 Proto" };
   var ICE = server.ice || [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }];
@@ -143,18 +143,21 @@
     show("entrar");
   }
 
+  // Mapa só de explorar: não tem corrida.
+  function onlyFree(map) { return map === "mundo"; }
+
   function rooms() {
-    var list = el("ul"), m = mapSelect(read("rally.salaMapa") || "neve"), pub = check("Aparecer na lista de salas", true);
+    var list = el("ul"), m = mapSelect(read("rally.salaMapa") || "mundo"), pub = check("Aparecer na lista de salas", true);
     var create = function (kind) { return function () {
       write("rally.salaMapa", m.input.value);
-      run("criar_sala", { mapa: m.input.value, publica: pub.input.checked, carro: player.carro, visual: player.visual, modo: kind }, joined);
+      run("criar_sala", { mapa: m.input.value, publica: pub.input.checked, carro: player.carro, visual: player.visual, modo: onlyFree(m.input.value) ? "livre" : kind }, joined);
     }; };
     var code = field("Código da sala", { type: "text", maxLength: 5 }, { autocomplete: "off", autocapitalize: "characters", autocorrect: "off", spellcheck: "false" });
     put("SALAS", [el("div", { className: "linha" }, [el("p", {}, ["Conta: ", tag(me)]), button("CONTA E SENHA", function () { show("conta"); })]),
       el("h3", { textContent: "Salas abertas" }), list,
       el("h3", { textContent: "Criar sala" }), el("div", { className: "linha" }, [m.box, pub.box]),
       el("div", { className: "linha" }, [button("CORRIDA", create("corrida"), true), button("MAPA ABERTO", create("livre"), true)]),
-      el("small", { textContent: "Corrida tem voltas e chegada. No mapa aberto todos dirigem juntos para onde quiserem, sem corrida." }),
+      el("small", { textContent: "Corrida tem voltas e chegada. No mapa aberto todos dirigem juntos para onde quiserem, sem corrida. A Grande Rota é sempre mapa aberto." }),
       el("h3", { textContent: "Entrar com código" }), form([el("div", { className: "linha" }, [code.box, el("button", { type: "submit", textContent: "ENTRAR NA SALA" })])], function () { if (code.input.value.trim()) join(code.input.value); })]);
     list.appendChild(el("li", {}, [el("span", { textContent: "Procurando salas" })]));
     refreshRooms(list);
@@ -208,7 +211,7 @@
     for (var n = 0; n <= most; n++) counts.push([n, bots(n)]);
     var set = function (a) { return function (v) { order(a, typeof v === "boolean" ? v ? "1" : "0" : v)(); }; };
     var controls = room.manda ? [el("h3", { textContent: "Como vai ser" }),
-      el("div", { className: "linha" }, [mapSelect(room.mapa, set("mapa")).box, pick("Modo", [["corrida", "Corrida"], ["livre", "Mapa aberto"]], room.modo, set("modo")).box, pick("Computador", counts, rivals, set("npcs")).box,
+      el("div", { className: "linha" }, [mapSelect(room.mapa, set("mapa")).box, pick("Modo", onlyFree(room.mapa) ? [["livre", "Mapa aberto"]] : [["corrida", "Corrida"], ["livre", "Mapa aberto"]], room.modo, set("modo")).box, pick("Computador", counts, rivals, set("npcs")).box,
         rivals ? pick("Dificuldade", LEVELS.map(function (t, i) { return [i, t]; }), room.nivel, set("nivel")).box : null,
         free ? null : pick("Voltas", LAPS.map(function (l) { return [l, l === 0 ? "As do mapa" : l === 1 ? "1 volta" : l + " voltas"]; }), room.voltas, set("voltas")).box]),
       el("div", { className: "linha" }, [check("Carros batem uns nos outros", room.contato, set("contato")).box, check("Aparecer na lista de salas", room.publica, set("publica")).box])]

@@ -16,6 +16,8 @@ namespace RallyCar
         public Vector2[] Points;
         public float[] Radii;
         public Surface Surface;
+        /// <summary>Mapa que empresta as cores da pista; vazio usa as do próprio mapa.</summary>
+        public string Look;
     }
 
     /// <summary>
@@ -35,6 +37,15 @@ namespace RallyCar
         public int Checkpoints = 6;
         public float[] JumpAt = new float[0], JumpHeight = new float[0];
         public RoadPlan[] Extra = new RoadPlan[0];
+
+        /// <summary>Metros a mais de cada lado da pista: rodovia de quatro faixas.</summary>
+        public float Wide;
+        /// <summary>Só para explorar: sem corrida, voltas ou largada.</summary>
+        public bool Explore;
+        /// <summary>Regiões do mundo aberto; nulo nos mapas de uma paisagem só.</summary>
+        public Biomes.Zone[] Zones;
+        /// <summary>O dia vira noite e a noite vira dia.</summary>
+        public bool Cycle;
 
         // Relevo.
         public Vector2 Center;
@@ -105,6 +116,21 @@ namespace RallyCar
 
         public float HalfX { get { return TilesX * WorldTiles.TileSize * 0.5f; } }
         public float HalfZ { get { return TilesZ * WorldTiles.TileSize * 0.5f; } }
+
+        public static int IndexOf(string key)
+        {
+            for (int i = 0; i < All.Length; i++) if (All[i].Key == key) return i;
+            return 0;
+        }
+        public static MapInfo Of(string key) { return All[IndexOf(key)]; }
+
+        static Biomes.Zone Z(string key, float x, float z, float pull = 0f) { return new Biomes.Zone { Key = key, At = V(x, z), Pull = pull }; }
+        static RoadPlan R(Surface surface, string look, float radius, params Vector2[] points)
+        {
+            float[] radii = new float[points.Length];
+            for (int i = 0; i < radii.Length; i++) radii[i] = radius;
+            return new RoadPlan { Surface = surface, Look = look, Points = points, Radii = radii };
+        }
 
         static Color C(float r, float g, float b) { return new Color(r, g, b, 1f); }
         static Vector2 V(float x, float y) { return new Vector2(x, y); }
@@ -269,6 +295,54 @@ namespace RallyCar
                 Snow = 0f, RockCover = 0.5f, MountainCover = 0.6f, Peaks = 0.5f, Dust = new Color(0.55f, 0.57f, 0.66f, 1f),
                 Fog = new Color(0.050f, 0.050f, 0.115f), FogSun = new Color(0.22f, 0.08f, 0.24f), FogDensity = 0.0016f, Snowfall = false,
                 SunTint = new Color(0.085f, 0.15f, 0.36f), SkyTint = new Color(0.10f, 0.075f, 0.22f), Stars = 1f, Night = 1f, Wet = 1f
+            },
+            // Mundo aberto: uma rodovia de quatro faixas dá a volta e passa por todas as paisagens do jogo; avenidas e trilhas ligam tudo à cidade.
+            new MapInfo
+            {
+                Key = "mundo", Name = "GRANDE ROTA", Summary = "Todas as paisagens ligadas por rodovia", Price = 0, Laps = 1, Reward = 1f, Explore = true, Cycle = true,
+                Center = V(0f, 0f), TilesX = 20, TilesZ = 18, HillsScale = 270f, RoadSmooth = 60, Berm = 0.10f, Offset = 757f, Wide = 4f,
+                StartOffset = 0f, Checkpoints = 1, CityMin = V(-384f, -384f), CityBlocks = 8, CityTall = 2.1f, Houses = 34, Peaks = 0.8f,
+                Zones = new[]
+                {
+                    Z("aberto", 0f, 0f, 210f), Z("aberto", -640f, 120f), Z("litoral", -1330f, -100f, 90f), Z("litoral", -1300f, -800f), Z("litoral", -1300f, 560f),
+                    Z("neve", -760f, 1180f, 60f), Z("neve", -120f, 1230f, 60f), Z("serra", 700f, 1080f, 40f), Z("serra", 1180f, 960f), Z("canion", 1300f, 120f, 80f), Z("canion", 1240f, -420f),
+                    Z("terra", 960f, -1080f, 60f), Z("terra", 380f, -1190f), Z("outono", -330f, -980f, 60f), Z("outono", -860f, -1160f)
+                },
+                Sea = true, CoastLine = -1235f, Lake = true, Water = true, LakeCenter = V(-420f, -850f), LakeRadius = V(118f, 84f),
+                Controls = new[]
+                {
+                    V(-1080f, -260f), V(-1105f, 180f), V(-1010f, 620f), V(-880f, 980f), V(-420f, 1100f), V(60f, 1010f), V(420f, 1150f), V(900f, 1120f), V(1220f, 780f), V(1060f, 380f),
+                    V(1210f, -40f), V(1130f, -520f), V(1180f, -900f), V(780f, -1160f), V(330f, -1010f), V(-60f, -1160f), V(-520f, -1120f), V(-960f, -1020f), V(-1120f, -660f)
+                },
+                Radii = new[] { 420f, 420f, 380f, 260f, 420f, 330f, 380f, 300f, 230f, 240f, 330f, 380f, 240f, 280f, 320f, 330f, 420f, 260f, 260f },
+                Extra = new[]
+                {
+                    // Avenidas da cidade até a rodovia.
+                    R(Surface.Asphalt, "aberto", 160f, V(-384, 0), V(-620, 0), V(-860, -90), V(-1098, -60)), R(Surface.Asphalt, "aberto", 160f, V(0, 384), V(0, 600), V(70, 800), V(60, 1032)),
+                    R(Surface.Asphalt, "aberto", 160f, V(384, 0), V(620, 0), V(860, 70), V(1170, 90)), R(Surface.Asphalt, "aberto", 160f, V(0, -384), V(0, -600), V(120, -800), V(140, -1070)),
+                    // Trilha de neve, com volta por trás da rodovia.
+                    R(Surface.PackedSnow, "neve", 70f, V(34, 700), V(-160, 760), V(-330, 700), V(-520, 800), V(-690, 740), V(-960, 790)),
+                    R(Surface.PackedSnow, "neve", 80f, V(-700, 1030), V(-660, 1210), V(-420, 1290), V(-160, 1250), V(120, 1300), V(300, 1220), V(330, 1110)),
+                    // Subida da serra em grampos.
+                    R(Surface.Gravel, "serra", 34f, V(560, 1150), V(600, 960), V(780, 980), V(840, 860), V(640, 800), V(620, 690), V(860, 700), V(960, 560), V(1095, 520)),
+                    // Trilhas do cânion.
+                    R(Surface.Gravel, "canion", 60f, V(1085, 320), V(1260, 420), V(1420, 280), V(1360, 90), V(1440, -120), V(1340, -300), V(1155, -360)),
+                    R(Surface.Gravel, "canion", 70f, V(760, 40), V(840, -150), V(760, -330), V(900, -470), V(1130, -480)),
+                    // Sertão.
+                    R(Surface.Dirt, "terra", 80f, V(1165, -760), V(980, -800), V(900, -680), V(700, -760), V(600, -930), V(420, -860), V(300, -1020)),
+                    R(Surface.Dirt, "terra", 80f, V(640, -1100), V(660, -1270), V(900, -1310), V(1160, -1260), V(1330, -1080), V(1180, -940)),
+                    // Bosque, em volta do lago.
+                    R(Surface.Dirt, "outono", 70f, V(46, -690), V(-160, -650), V(-420, -690), V(-640, -760), V(-690, -930), V(-620, -1112)),
+                    // Estrada do campo, da cidade à praia.
+                    R(Surface.Dirt, "aberto", 80f, V(-384, 288), V(-520, 300), V(-660, 440), V(-860, 420), V(-1050, 440)),
+                    R(Surface.Dirt, "aberto", 80f, V(384, -192), V(520, -190), V(560, -420), V(480, -600), V(260, -640), V(40, -655))
+                },
+                Road = Surface.Asphalt, Ground = Surface.Grass, Patch = Surface.Asphalt, PatchFrom = 2f, PatchTo = 3f,
+                Trees = TreeKind.Round, TreeDensity = 0.95f, RockChance = 0.16f, Shrubs = 0.8f, Theme = Theme.Neon, Grass = 0.75f, Rail = Rail.Steel, Blend = Blend.Town,
+                LooseA = C(0.33f, 0.41f, 0.19f), LooseB = C(0.52f, 0.55f, 0.27f), RoadA = C(0.185f, 0.19f, 0.205f), RoadB = C(0.30f, 0.305f, 0.32f),
+                PatchA = C(0.15f, 0.15f, 0.17f), PatchB = C(0.25f, 0.25f, 0.28f), Leaf = new Color(0.27f, 0.37f, 0.14f, 1f), RockTop = C(0.45f, 0.48f, 0.28f), Mountain = C(0.86f, 0.88f, 0.92f),
+                Snow = 0f, RockCover = 0.5f, MountainCover = 0.9f, Dust = new Color(0.72f, 0.60f, 0.46f, 1f),
+                Fog = new Color(0.45f, 0.49f, 0.60f), FogDensity = 0.00085f, Snowfall = false, Night = 1f
             }
         };
     }

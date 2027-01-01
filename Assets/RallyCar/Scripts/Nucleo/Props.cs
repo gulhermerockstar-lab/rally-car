@@ -13,7 +13,7 @@ namespace RallyCar
         public enum Kind
         {
             Crowd, Stand, Tent, Van, Board, Flag, Bales, Tyres, Rolls, Logs, Barn, Pumpkins, Parasol, Kiosk, Lighthouse, Boat, Jetty,
-            Windmill, WaterTower, RockArch, Hoodoo, Bridge, NeonArch, Lamp, Containers, ParkedCar, Bench, Hologram, SnowFence, Cone
+            Windmill, WaterTower, RockArch, Hoodoo, Bridge, NeonArch, Lamp, Containers, ParkedCar, Bench, Hologram, SnowFence, Cone, Gantry, Station, Turbine, Balloon
         }
 
         public struct Item { public Kind Kind; public Vector3 Position; public float Yaw, Size; public int Variant; }
@@ -23,6 +23,8 @@ namespace RallyCar
         static readonly MeshBuilder bench = new MeshBuilder();
         static readonly Vector2 Plain = new Vector2(-1f, -1f);
         public static Vector2 Glow(float power) { return new Vector2(-2f, power); }
+        /// <summary>Luz que só acende à noite (UV.x = -3).</summary>
+        public static Vector2 NightGlow(float power) { return new Vector2(-3f, power); }
 
         static Color C(float r, float g, float b) { return new Color(r, g, b, 1f); }
         static Vector3 V(float x, float y, float z) { return new Vector3(x, y, z); }
@@ -42,6 +44,8 @@ namespace RallyCar
             TrackLayout t = w.Track;
             MapInfo map = w.Map;
             bool town = map.CityBlocks > 0;
+            only = -1;
+            if (map.Explore) { PlanWorld(w); return; }
             // Largada: arquibancada, tendas, carros de apoio e bandeiras.
             if (!town)
             {
@@ -124,6 +128,72 @@ namespace RallyCar
             if (town) Streets(w);
         }
 
+        /// <summary>Região em que Put aceita colocar coisas; -1 = qualquer uma.</summary>
+        static int only = -1;
+
+        /// <summary>Mundo aberto: cada região recebe os objetos da sua paisagem, e a rodovia ganha placas, postes e postos de gasolina.</summary>
+        static void PlanWorld(WorldTiles w)
+        {
+            TrackLayout t = w.Track;
+            MapInfo map = w.Map;
+            // Postos primeiro: precisam de lugar plano e livre.
+            for (int k = 0; k < 7; k++)
+                for (int j = 0; j < 14; j++)
+                    if (Beside(w, Kind.Station, (k + 0.2f + j * 0.05f) / 7f * t.Length, (k + j) % 2 == 0 ? 1f : -1f, 27f, k, 12f)) break;
+            for (int r = 0; r < w.Flora.Length; r++)
+            {
+                only = r;
+                switch (w.Flora[r].Theme)
+                {
+                    case Theme.Snow:
+                        Scatter(w, Kind.SnowFence, 30, 13f, 17f, 3f); Scatter(w, Kind.Logs, 22, 15f, 30f, 3.2f); Scatter(w, Kind.Van, 5, 16f, 24f, 4f); Scatter(w, Kind.Tent, 6, 16f, 26f, 4f); Scatter(w, Kind.Flag, 14, 11.5f, 13f, 0.6f);
+                        break;
+                    case Theme.Mountain:
+                        Scatter(w, Kind.Logs, 26, 14f, 34f, 3.2f); Scatter(w, Kind.WaterTower, 2, 30f, 60f, 5f); Scatter(w, Kind.Van, 6, 15f, 24f, 4f); Scatter(w, Kind.Tent, 6, 16f, 30f, 4f); Scatter(w, Kind.Bales, 10, 13f, 20f, 2.4f);
+                        break;
+                    case Theme.Dry:
+                        Scatter(w, Kind.Turbine, 14, 60f, 190f, 5f); Scatter(w, Kind.Windmill, 7, 22f, 60f, 4f); Scatter(w, Kind.WaterTower, 3, 26f, 60f, 5f); Scatter(w, Kind.Bales, 22, 14f, 40f, 2.4f); Scatter(w, Kind.Barn, 3, 30f, 60f, 9f);
+                        break;
+                    case Theme.Town:
+                        Scatter(w, Kind.Rolls, 60, 18f, 90f, 2.4f); Scatter(w, Kind.Barn, 6, 30f, 70f, 9f); Scatter(w, Kind.Windmill, 5, 26f, 70f, 4f); Scatter(w, Kind.Containers, 10, 20f, 60f, 8f);
+                        break;
+                    case Theme.Autumn:
+                        Scatter(w, Kind.Rolls, 26, 18f, 60f, 2.4f); Scatter(w, Kind.Pumpkins, 30, 13f, 26f, 3f); Scatter(w, Kind.Logs, 26, 13.5f, 30f, 3.2f); Scatter(w, Kind.Barn, 5, 30f, 60f, 9f); Scatter(w, Kind.Tent, 6, 16f, 26f, 4f);
+                        break;
+                    case Theme.Canyon:
+                        Scatter(w, Kind.Hoodoo, 60, 17f, 90f, 3.6f); Scatter(w, Kind.Windmill, 5, 20f, 44f, 4f); Scatter(w, Kind.WaterTower, 4, 20f, 44f, 5f); Scatter(w, Kind.Van, 8, 15f, 26f, 4f);
+                        break;
+                }
+            }
+            only = -1;
+            foreach (SideRoad road in t.Extra)
+            {
+                Theme theme = road.Look == null ? map.Theme : road.Look.Theme;
+                if (theme == Theme.Canyon) Straight(w, Kind.RockArch, 3, 24f, 3, road);
+                else if (theme == Theme.Autumn) Straight(w, Kind.Bridge, 2, 46f, 7, road);
+                else if (road.Surface == Surface.Asphalt) Straight(w, Kind.NeonArch, 2, 20f, 1, road);
+            }
+            // Pórticos verdes: o nome da região que vem pela frente, nos dois sentidos.
+            for (float d = 260f; d < t.Length - 100f; d += 640f)
+            {
+                RoadPath.Sample s = t.At(d), a = t.At(d + 520f), b = t.At(d - 520f);
+                Keep(w, new Item { Kind = Kind.Gantry, Position = s.Position, Yaw = Mathf.Atan2(s.Forward.x, s.Forward.z), Size = 1f, Variant = MapInfo.IndexOf(w.SheetAt(a.Position.x, a.Position.z).Key) * 16 + MapInfo.IndexOf(w.SheetAt(b.Position.x, b.Position.z).Key) });
+                for (int side = -1; side <= 1; side += 2) { Vector3 p = s.Position + s.Right * t.Out(side * 9.4f); w.Take(p.x, p.z, 2f); }
+            }
+            int n = 0;
+            for (float d = 130f; d < t.Length - 60f; d += 260f + 60f * H(n, 402), n++) Beside(w, Kind.Board, d, H(n, 403) < 0.5f ? -1f : 1f, 13.8f, n, 3.4f);
+            for (float d = 0f; d < t.Length; d += 52f) for (int side = -1; side <= 1; side += 2) Beside(w, Kind.Lamp, d + (side > 0 ? 0f : 26f), side, 10.4f, 0, 0.3f);
+            // Balões parados no céu, um de cada cor.
+            for (int k = 0; k < 16; k++)
+            {
+                RoadPath.Sample s = t.At((k + 0.5f * H(k, 451)) / 16f * t.Length);
+                Vector3 p = s.Position + s.Right * ((H(k, 452) < 0.5f ? -1f : 1f) * (70f + 170f * H(k, 453))) + Vector3.up * (55f + 60f * H(k, 454));
+                if (w.Inside(p.x, p.z, 20f)) Keep(w, new Item { Kind = Kind.Balloon, Position = p, Yaw = H(k, 455) * 6f, Size = 1f, Variant = k });
+            }
+            Coast(w);
+            Streets(w);
+        }
+
         static void Coast(WorldTiles w)
         {
             TrackLayout t = w.Track;
@@ -186,7 +256,7 @@ namespace RallyCar
         static bool Beside(WorldTiles w, Kind kind, float distance, float side, float away, int variant, float radius)
         {
             RoadPath.Sample s = w.Track.At(distance);
-            Vector3 p = s.Position + s.Right * (side * away), look = s.Right * -side;
+            Vector3 p = s.Position + s.Right * w.Track.Out(side * away), look = s.Right * -side;
             float yaw = Mathf.Atan2(look.x, look.z);
             if (kind == Kind.Board) { look = (look * 0.55f - s.Forward).normalized; yaw = Mathf.Atan2(look.x, look.z); }
             return Put(w, kind, p, yaw, variant, 1f, radius, Mathf.Min(away - radius * 0.5f, away - 0.6f));
@@ -197,6 +267,7 @@ namespace RallyCar
         {
             TrackLayout t = w.Track;
             float d, l, h;
+            if (only >= 0 && w.RegionAt(p.x, p.z) != only) return false;
             if (!w.Inside(p.x, p.z, 20f + radius) || t.CityDistance(p.x, p.z) < radius + 5f || t.Coast(p.x, p.z) < radius * 0.5f || t.Map.Lake && t.LakeDistance(p.x, p.z) < 1.15f) return false;
             t.Project(p.x, p.z, out d, out l, out h);
             if (Mathf.Abs(l) < road || w.ExtraDistance(p.x, p.z) < radius + 9f || w.NearHouse(p.x, p.z) || !w.Free(p.x, p.z, radius)) return false;
@@ -215,20 +286,25 @@ namespace RallyCar
 
         static void Scatter(WorldTiles w, Kind kind, int count, float near, float far, float radius)
         {
-            for (int k = 0, done = 0; k < count * 4 && done < count; k++)
+            int tries = only >= 0 ? count * 40 : count * 4;
+            for (int k = 0, done = 0; k < tries && done < count; k++)
             {
                 int seed = k + (int)kind * 1009;
-                RoadPath.Sample s = w.Track.At((k * 0.6180340f % 1f) * w.Track.Length);
+                // No mundo aberto as trilhas também recebem objetos.
+                RoadPath path = only >= 0 && k % 2 == 1 ? (RoadPath)w.Track.Extra[k / 2 % w.Track.Extra.Length] : w.Track;
+                RoadPath.Sample s = path.At((k * 0.6180340f % 1f) * path.Length);
                 float side = H(seed, 430) < 0.5f ? -1f : 1f;
-                Vector3 p = s.Position + s.Right * (side * Mathf.Lerp(near, far, H(seed, 431)));
+                Vector3 p = s.Position + s.Right * path.Out(side * Mathf.Lerp(near, far, H(seed, 431)));
                 if (Put(w, kind, p, Mathf.Atan2(-s.Right.x * side, -s.Right.z * side) + (H(seed, 432) - 0.5f) * 0.9f, seed, 0.85f + 0.4f * H(seed, 433), radius, near - 1f)) done++;
             }
         }
 
         /// <summary>Peças que passam por cima da pista: só em retas, longe da largada, dos saltos e uma da outra.</summary>
-        static void Straight(WorldTiles w, Kind kind, int count, float length, int salt)
+        static void Straight(WorldTiles w, Kind kind, int count, float length, int salt, RoadPath t = null)
         {
-            TrackLayout t = w.Track;
+            TrackLayout main = w.Track;
+            bool side0 = t != null;
+            if (!side0) t = main;
             float gap = t.Length / count;
             for (int k = 0; k < count; k++)
             {
@@ -237,9 +313,9 @@ namespace RallyCar
                 {
                     float bend = 0f;
                     for (float u = -length * 0.5f - 8f; u <= length * 0.5f + 8f; u += 5f) bend = Mathf.Max(bend, Mathf.Abs(t.At(d + u).Curvature));
-                    bool busy = d < 70f || d > t.Length - 70f || t.Map.Lake && t.LakeDistance(t.At(d).Position.x, t.At(d).Position.z) < 1.3f;
-                    foreach (float j in t.Map.JumpAt) busy |= Mathf.Abs(d - j) < length * 0.5f + 45f;
-                    foreach (float c in t.Checkpoints) busy |= Mathf.Abs(d - c) < length * 0.5f + 12f;
+                    bool busy = d < 70f || d > t.Length - 70f || main.Map.Lake && main.LakeDistance(t.At(d).Position.x, t.At(d).Position.z) < 1.3f;
+                    foreach (float j in main.Map.JumpAt) busy |= !side0 && Mathf.Abs(d - j) < length * 0.5f + 45f;
+                    foreach (float c in main.Checkpoints) busy |= !side0 && Mathf.Abs(d - c) < length * 0.5f + 12f;
                     if (busy || bend > calm) continue;
                     calm = bend; best = d;
                 }
@@ -247,7 +323,7 @@ namespace RallyCar
                 RoadPath.Sample s = t.At(best);
                 Keep(w, new Item { Kind = kind, Position = s.Position, Yaw = Mathf.Atan2(s.Forward.x, s.Forward.z), Size = 1f, Variant = k + salt });
                 for (float u = -length * 0.5f; u <= length * 0.5f; u += 6f)
-                    for (int side = -1; side <= 1; side += 2) { Vector3 p = t.At(best + u).Position + t.At(best + u).Right * (side * 12f); w.Take(p.x, p.z, 4f); }
+                    for (int side = -1; side <= 1; side += 2) { Vector3 p = t.At(best + u).Position + t.At(best + u).Right * t.Out(side * 12f); w.Take(p.x, p.z, 4f); }
             }
         }
 
@@ -276,7 +352,7 @@ namespace RallyCar
         /// <summary>Quantas aparências diferentes cada objeto tem.</summary>
         static int Looks(Kind kind, int variant)
         {
-            int n = kind == Kind.Crowd ? 6 : kind == Kind.Board ? Brands.Length : kind == Kind.Tent || kind == Kind.Flag || kind == Kind.Parasol || kind == Kind.Boat || kind == Kind.ParkedCar || kind == Kind.Containers ? 6 : kind == Kind.Hoodoo ? 4 : kind == Kind.Van || kind == Kind.Stand || kind == Kind.NeonArch ? 3 : kind == Kind.Kiosk ? 2 : 1;
+            int n = kind == Kind.Gantry ? 256 : kind == Kind.Turbine ? 3 : kind == Kind.Balloon ? 6 : kind == Kind.Station ? 3 : kind == Kind.Crowd ? 6 : kind == Kind.Board ? Brands.Length : kind == Kind.Tent || kind == Kind.Flag || kind == Kind.Parasol || kind == Kind.Boat || kind == Kind.ParkedCar || kind == Kind.Containers ? 6 : kind == Kind.Hoodoo ? 4 : kind == Kind.Van || kind == Kind.Stand || kind == Kind.NeonArch ? 3 : kind == Kind.Kiosk ? 2 : 1;
             return (variant % n + n) % n;
         }
 
@@ -303,6 +379,12 @@ namespace RallyCar
                 case Kind.RockArch: Add(list, o, V(-13f, 4f, 0f), V(6.6f, 10f, 9f)); Add(list, o, V(13f, 4f, 0f), V(6.6f, 10f, 9f)); break;
                 case Kind.Bridge: Add(list, o, V(-8.7f, 2f, 0f), V(0.5f, 5f, 30f)); Add(list, o, V(8.7f, 2f, 0f), V(0.5f, 5f, 30f)); break;
                 case Kind.NeonArch: for (int k = -2; k <= 2; k++) for (int s = -1; s <= 1; s += 2) Add(list, o, V(s * 9.4f, 1f, k * 5f), V(0.5f, 3f, 0.5f)); break;
+                case Kind.Gantry: for (int s = -1; s <= 1; s += 2) Add(list, o, V(s * 13.2f, 2f, 0f), V(0.6f, 5f, 0.6f)); break;
+                case Kind.Station:
+                    Add(list, o, V(0f, 1.8f, -7f), V(13f, 3.6f, 6f));
+                    for (int s = -1; s <= 1; s += 2) Add(list, o, V(s * 4f, 0.9f, 3f), V(1.2f, 1.8f, 3.4f));
+                    break;
+                case Kind.Turbine: Add(list, o, V(0f, 3f, 0f), V(3f, 6f, 3f)); break;
                 case Kind.Lamp: Add(list, o, V(0f, 1.5f, 0f), V(0.25f, 3f, 0.25f)); break;
                 case Kind.Containers: Add(list, o, V(0f, 2.6f, 0f), V(12.2f, 5.2f, 5f)); break;
                 case Kind.ParkedCar: Add(list, o, V(0f, 0.7f, 0f), V(1.8f, 1.4f, 4.3f)); break;
@@ -365,6 +447,10 @@ namespace RallyCar
                     for (int k = 0; k < 8; k++) for (int s = -1; s <= 1; s += 2) m.Cylinder(V(s * 1.05f, -5f, -7f + k * 4f), V(s * 1.05f, 0.7f, -7f + k * 4f), 0.11f, 0.11f, 6, Wood, Wood);
                     break;
                 case Kind.Windmill: Windmill(m); break;
+                case Kind.Gantry: Gantry(m, look); break;
+                case Kind.Station: Station(m, paint); break;
+                case Kind.Turbine: Turbine(m, look); break;
+                case Kind.Balloon: Balloon(m, look); break;
                 case Kind.WaterTower: WaterTower(m); break;
                 case Kind.RockArch: RockArch(m); break;
                 case Kind.Hoodoo: Hoodoo(m, look); break;
@@ -374,7 +460,7 @@ namespace RallyCar
                     // De frente para a pista: o braço avança sobre ela.
                     m.Cylinder(V(0f, -0.4f, 0f), V(0f, 7f, 0f), 0.10f, 0.06f, 6, Dark, Dark);
                     m.Cylinder(V(0f, 7f, 0f), V(0f, 7.35f, 2.2f), 0.05f, 0.04f, 5, Dark, Dark);
-                    m.Uv = Glow(night ? 2.6f : 0.05f);
+                    m.Uv = night ? NightGlow(2.6f) : Glow(0.05f);
                     m.Box(V(0f, 7.3f, 2.4f), V(0.3f, 0.09f, 0.8f), C(1f, 0.92f, 0.78f));
                     m.Uv = Plain;
                     break;
@@ -944,7 +1030,8 @@ namespace RallyCar
                 foreach (Item o in t.Items)
                 {
                     Vector3 front = V(Mathf.Sin(o.Yaw), 0f, Mathf.Cos(o.Yaw));
-                    if (o.Kind == Kind.Lamp) yield return new Lamp { Position = o.Position + front * 3f, Color = C(1f, 0.86f, 0.66f), Radius = 21f, Power = 1.1f };
+                    if (o.Kind == Kind.Lamp) yield return new Lamp { Position = o.Position + front * 3f, Color = C(1f, 0.86f, 0.66f), Radius = w.Map.Explore ? 24f : 21f, Power = w.Map.Explore ? 0.75f : 1.1f };
+                    else if (o.Kind == Kind.Station) yield return new Lamp { Position = o.Position + front * 3f, Color = C(0.95f, 0.97f, 1f), Radius = 24f, Power = 1.6f };
                     else if (o.Kind == Kind.Board) yield return new Lamp { Position = o.Position + front * 3f, Color = Neon[Looks(o.Kind, o.Variant) % Neon.Length], Radius = 11f, Power = 0.9f };
                     else if (o.Kind == Kind.Hologram) yield return new Lamp { Position = o.Position, Color = Neon[4], Radius = 32f, Power = 1f };
                     else if (o.Kind == Kind.NeonArch)
@@ -958,6 +1045,136 @@ namespace RallyCar
                     if (!b.House && Sign(b, out outward, out foot, out color, out text)) yield return new Lamp { Position = foot + outward * 3.5f, Color = color, Radius = 17f, Power = 1.15f };
                 }
             }
+        }
+
+        // ------------------------------------------------------------ mundo aberto
+        /// <summary>Nome da região que usa a ficha "map".</summary>
+        public static string PlaceOf(MapInfo map) { return map.Theme == Theme.Dry ? "SERTÃO" : map.Key == "aberto" ? "CAMPO" : map.Name; }
+        static readonly string[] Places = { "VALE BRANCO", "SERRA ALTA", "SERTAO", "CENTRO", "COSTA AZUL", "BOSQUE DOURADO", "CANION RUBRO", "CIDADE NEON" };
+
+        /// <summary>Pórtico de rodovia com duas placas verdes, uma para cada sentido.</summary>
+        static void Gantry(MeshBuilder m, int look)
+        {
+            Color board = C(0.02f, 0.23f, 0.13f), pole = C(0.46f, 0.48f, 0.50f);
+            for (int s = -1; s <= 1; s += 2)
+            {
+                m.Cylinder(V(s * 13.2f, -0.6f, 0f), V(s * 13.2f, 6.9f, 0f), 0.22f, 0.17f, 10, pole, pole);
+                m.Box(V(s * 13.2f, 0.25f, 0f), V(0.9f, 0.6f, 0.9f), Concrete);
+            }
+            for (int k = 0; k < 4; k++) m.Box(V(0f, k < 2 ? 5.9f : 6.7f, k % 2 == 0 ? -0.35f : 0.35f), V(26.4f, 0.11f, 0.11f), pole);
+            for (int k = 0; k < 22; k++) { float x = -13.2f + k * 1.2f, f = k % 2 == 0 ? 5.9f : 6.7f; for (int z = -1; z <= 1; z += 2) m.Cylinder(V(x, f, z * 0.35f), V(x + 1.2f, 12.6f - f, z * 0.35f), 0.035f, 0.035f, 4, pole, pole); }
+            for (int way = -1; way <= 1; way += 2)
+            {
+                // Quem vem de trás (way = -1) lê o que está à frente; as placas ficam sobre a mão de cada um.
+                int place = way < 0 ? look / 16 : look % 16;
+                float x = way < 0 ? 5.4f : -5.4f, z = way * 0.52f;
+                Vector3 right = V(-way, 0f, 0f), at = V(x, 6.3f, z);
+                m.Box(at, V(9.4f, 2.7f, 0.10f), board);
+                m.Uv = NightGlow(0.45f);
+                foreach (float y in new[] { -1.28f, 1.28f }) m.Box(at + V(0f, y, way * 0.055f), V(9.3f, 0.06f, 0.02f), White);
+                foreach (float u in new[] { -4.62f, 4.62f }) m.Box(at + V(u, 0f, way * 0.055f), V(0.06f, 2.6f, 0.02f), White);
+                StrokeText.Write(m, Places[place % Places.Length], at + V(0f, 0.42f, way * 0.06f), right, Vector3.up, 0.082f, White);
+                StrokeText.Write(m, "RODOVIA 77", at + V(0f, -0.72f, way * 0.06f), right, Vector3.up, 0.045f, White);
+                // Setas para as duas faixas.
+                for (int k = -1; k <= 1; k += 2)
+                {
+                    Vector3 a = at + right * (k * 3.4f) + V(0f, -0.72f, way * 0.06f);
+                    m.Facing(a + V(-0.28f, 0.02f, 0f), a + V(0f, -0.36f, 0f), a + V(0f, -0.36f, 0f), a + V(0.28f, 0.02f, 0f), V(0f, 0f, way), White);
+                    m.Box(a + V(0f, 0.15f, 0f), V(0.13f, 0.34f, 0.01f), White);
+                }
+                m.Uv = Plain;
+            }
+        }
+
+        /// <summary>Posto: cobertura iluminada, bombas, loja e totem de preços.</summary>
+        static void Station(MeshBuilder m, Color paint)
+        {
+            m.Box(V(0f, -0.35f, 0f), V(22f, 0.8f, 20f), C(0.43f, 0.43f, 0.44f));
+            // Loja.
+            m.Box(V(0f, 1.85f, -7f), V(13f, 3.7f, 6f), C(0.80f, 0.80f, 0.78f));
+            m.Box(V(0f, 3.75f, -7f), V(13.4f, 0.5f, 6.4f), paint);
+            m.Uv = NightGlow(0.9f);
+            for (int k = 0; k < 5; k++) if (k != 2) m.Box(V(-4.8f + k * 2.4f, 1.75f, -3.98f), V(2.1f, 2.2f, 0.05f), C(0.55f, 0.66f, 0.72f));
+            m.Uv = Plain;
+            m.Box(V(0f, 1.45f, -3.97f), V(2.0f, 2.5f, 0.06f), C(0.08f, 0.10f, 0.12f));
+            // Cobertura.
+            m.Box(V(0f, 5.2f, 3f), V(16f, 0.8f, 9f), White);
+            m.Box(V(0f, 5.2f, 3f), V(16.1f, 0.36f, 9.1f), paint);
+            m.Uv = NightGlow(2.4f);
+            for (int k = 0; k < 6; k++) m.Box(V(-5f + k % 3 * 5f, 4.78f, k < 3 ? 1f : 5f), V(1.6f, 0.05f, 0.9f), C(0.96f, 0.98f, 1f));
+            m.Uv = Plain;
+            for (int s = -1; s <= 1; s += 2)
+            {
+                m.Box(V(s * 4f, 0.13f, 3f), V(1.3f, 0.26f, 5f), Concrete);
+                foreach (float z in new[] { 1.1f, 4.9f }) m.Box(V(s * 4f, 2.5f, z), V(0.34f, 4.8f, 0.34f), White);
+                m.Box(V(s * 4f, 1.1f, 3f), V(0.75f, 1.7f, 1.1f), paint);
+                m.Uv = NightGlow(1.3f);
+                for (int k = -1; k <= 1; k += 2) m.Box(V(s * 4f + k * 0.385f, 1.55f, 3f), V(0.02f, 0.38f, 0.75f), C(0.60f, 0.85f, 0.95f));
+                m.Uv = Plain;
+                for (int k = -1; k <= 1; k += 2) m.Tube(new[] { V(s * 4f + k * 0.42f, 1.5f, 3.4f), V(s * 4f + k * 0.62f, 0.7f, 3.5f), V(s * 4f + k * 0.44f, 1.1f, 3.62f) }, 0.025f, 5, Black, false);
+            }
+            // Totem, lido de quem passa na rodovia.
+            m.Box(V(9.6f, 3.4f, 8.6f), V(0.5f, 7.4f, 2.4f), Dark);
+            for (int s = -1; s <= 1; s += 2)
+            {
+                m.Uv = NightGlow(1.1f);
+                m.Box(V(9.6f + s * 0.26f, 5.9f, 8.6f), V(0.03f, 1.9f, 2.2f), paint);
+                StrokeText.Write(m, "POSTO", V(9.6f + s * 0.29f, 5.9f, 8.6f), V(0f, 0f, s), Vector3.up, 0.052f, White);
+                StrokeText.Write(m, "5.99", V(9.6f + s * 0.27f, 4.1f, 8.6f), V(0f, 0f, s), Vector3.up, 0.055f, Yellow);
+                StrokeText.Write(m, "4.79", V(9.6f + s * 0.27f, 3.0f, 8.6f), V(0f, 0f, s), Vector3.up, 0.055f, Yellow);
+                m.Uv = Plain;
+            }
+        }
+
+        /// <summary>Torre eólica de 46 m.</summary>
+        static void Turbine(MeshBuilder m, int look)
+        {
+            m.Cylinder(V(0f, -2f, 0f), V(0f, 46f, 0f), 1.35f, 0.62f, 16, White, White);
+            m.Box(V(0f, 46.6f, -0.7f), V(1.6f, 1.6f, 4.4f), White);
+            m.Cylinder(V(0f, 46.6f, 1.4f), V(0f, 46.6f, 2.6f), 0.95f, 0.35f, 12, White, White);
+            for (int k = 0; k < 3; k++)
+            {
+                float a = (k * 120f + look * 37f) * Mathf.Deg2Rad;
+                Vector3 up = V(Mathf.Sin(a), Mathf.Cos(a), 0f), side = V(up.y, -up.x, 0f), hub = V(0f, 46.6f, 2f), last0 = Vector3.zero, last1 = Vector3.zero;
+                for (int j = 0; j <= 6; j++)
+                {
+                    float u = j / 6f, wide = j == 0 ? 0.5f : 1.45f * (1f - 0.86f * u);
+                    Vector3 c = hub + up * (0.6f + 21f * u), e0 = c - side * wide * 0.35f + V(0f, 0f, 0.35f * (1f - u)), e1 = c + side * wide * 0.65f - V(0f, 0f, 0.35f * (1f - u));
+                    if (j > 0) { Color t = j == 6 ? Red : White; m.Facing(last0, e0, e1, last1, Vector3.forward, t); m.Facing(last0 - V(0f, 0f, 0.12f), e0 - V(0f, 0f, 0.05f), e1 - V(0f, 0f, 0.05f), last1 - V(0f, 0f, 0.12f), Vector3.back, t); }
+                    last0 = e0; last1 = e1;
+                }
+            }
+            m.Uv = NightGlow(3f);
+            m.Box(V(0f, 47.6f, -1.6f), Vector3.one * 0.45f, C(1f, 0.06f, 0.04f));
+            m.Uv = Plain;
+        }
+
+        /// <summary>Balão de ar quente listrado.</summary>
+        static void Balloon(MeshBuilder m, int look)
+        {
+            Color a = Paints[look % Paints.Length], b = Paints[(look + 3) % Paints.Length];
+            const int around = 20, rows = 14;
+            float[] r = new float[rows + 1], y = new float[rows + 1];
+            for (int j = 0; j <= rows; j++)
+            {
+                float t = j / (float)rows, s = t * Mathf.PI;
+                y[j] = 4.5f + 17f * (1f - Mathf.Cos(s)) * 0.5f;
+                r[j] = Mathf.Max(0.9f * (1f - t), 8f * Mathf.Pow(Mathf.Sin(s), t < 0.5f ? 1.15f : 0.8f));
+            }
+            m.Uv = NightGlow(0.55f);
+            for (int j = 0; j < rows; j++)
+                for (int k = 0; k < around; k++)
+                {
+                    float u0 = k * 2f * Mathf.PI / around, u1 = (k + 1) * 2f * Mathf.PI / around;
+                    Vector3 d0 = V(Mathf.Sin(u0), 0f, Mathf.Cos(u0)), d1 = V(Mathf.Sin(u1), 0f, Mathf.Cos(u1));
+                    m.Facing(d0 * r[j] + V(0f, y[j], 0f), d0 * r[j + 1] + V(0f, y[j + 1], 0f), d1 * r[j + 1] + V(0f, y[j + 1], 0f), d1 * r[j] + V(0f, y[j], 0f), d0 + d1, j == 6 || j == 7 ? White : k / 2 % 2 == 0 ? a : b);
+                }
+            m.Uv = Plain;
+            m.Box(V(0f, 0.7f, 0f), V(1.7f, 1.3f, 1.7f), C(0.42f, 0.27f, 0.14f));
+            for (int k = 0; k < 4; k++) m.Cylinder(V(k % 2 * 1.5f - 0.75f, 1.3f, k / 2 * 1.5f - 0.75f), V((k % 2 * 2 - 1) * 0.6f, 4.6f, (k / 2 * 2 - 1) * 0.6f), 0.025f, 0.025f, 4, Dark, Dark);
+            m.Uv = NightGlow(4f);
+            m.Cylinder(V(0f, 2.4f, 0f), V(0f, 3.9f, 0f), 0.28f, 0.05f, 6, C(1f, 0.62f, 0.15f), C(1f, 0.35f, 0.05f));
+            m.Uv = Plain;
         }
 
         // ------------------------------------------------------------ ao longo da estrada
@@ -975,7 +1192,7 @@ namespace RallyCar
                     {
                         if (!Railed(t, d, side)) continue;
                         RoadPath.Sample a = t.At(d), b = t.At(d + step);
-                        Vector3 p = a.Position + a.Right * (side * edge) + Vector3.up * floor, q = b.Position + b.Right * (side * edge) + Vector3.up * floor, along = (q - p).normalized, inward = a.Right * -side, mid = (p + q) * 0.5f;
+                        Vector3 p = a.Position + a.Right * t.Out(side * edge) + Vector3.up * floor, q = b.Position + b.Right * t.Out(side * edge) + Vector3.up * floor, along = (q - p).normalized, inward = a.Right * -side, mid = (p + q) * 0.5f;
                         float length = (q - p).magnitude;
                         if (map.Rail == Rail.Steel)
                         {
@@ -1003,7 +1220,7 @@ namespace RallyCar
                         }
                         solids.Add(new Solid { Center = mid + Vector3.up * 0.4f, Size = V(0.3f, 1.3f, length + 0.1f), Yaw = Mathf.Atan2(along.x, along.z) });
                     }
-            if (map.Theme == Theme.Neon || map.Theme == Theme.Snow || map.Theme == Theme.Town) return;
+            if (map.Explore || map.Theme == Theme.Neon || map.Theme == Theme.Snow || map.Theme == Theme.Town) return;
             // Postes de madeira com três fios, sempre do mesmo lado.
             const float gap = 46f;
             for (float d = Mathf.Ceil(from / gap) * gap; d < to && d + gap < t.Length; d += gap)
@@ -1028,7 +1245,7 @@ namespace RallyCar
             TrackLayout t = w.Track;
             RoadPath.Sample s = t.At(d);
             float side = w.Map.Theme == Theme.Coast ? 1f : -1f, l, x, h;
-            p = s.Position + s.Right * (side * 15.5f);
+            p = s.Position + s.Right * t.Out(side * 15.5f);
             across = s.Right;
             t.Project(p.x, p.z, out l, out x, out h);
             p.y = w.GroundHeight(p.x, p.z);
@@ -1039,16 +1256,18 @@ namespace RallyCar
         static bool Railed(TrackLayout t, float d, int side)
         {
             RoadPath.Sample s = t.At(d + 2f);
-            float x = s.Position.x + s.Right.x * side * 14f, z = s.Position.z + s.Right.z * side * 14f;
+            float x = s.Position.x + s.Right.x * t.Out(side * 14f), z = s.Position.z + s.Right.z * t.Out(side * 14f);
             if (t.CityDistance(s.Position.x, s.Position.z) < 14f) return false;
             // As torres dos pórticos e o vão livre em volta deles.
-            for (int i = 0; i < t.Checkpoints.Length; i++) { float g = Mathf.Abs(Mathf.Repeat(d + 2f - t.Checkpoints[i] + t.Length * 0.5f, t.Length) - t.Length * 0.5f); if (g < (i == t.Checkpoints.Length - 1 ? 44f : 7f)) return false; }
+            for (int i = 0; !t.Map.Explore && i < t.Checkpoints.Length; i++) { float g = Mathf.Abs(Mathf.Repeat(d + 2f - t.Checkpoints[i] + t.Length * 0.5f, t.Length) - t.Length * 0.5f); if (g < (i == t.Checkpoints.Length - 1 ? 44f : 7f)) return false; }
             if (t.Map.Rail == Rail.Concrete) return true;
+            // Entradas das trilhas e avenidas, e os postos, ficam abertos.
+            for (int i = 0; t.Map.Explore && i < t.Extra.Length; i++) if (t.Extra[i].Near(x, z, 40f)) return false;
             bool sea = t.Coast(x, z) < 72f && t.Coast(s.Position.x, s.Position.z) > t.Coast(x, z) + 4f && Mathf.Repeat(d, 180f) < 130f;
             if (sea) return true;
             if (t.Map.Lake && t.LakeDistance(x, z) < 1.55f && t.LakeDistance(x, z) < t.LakeDistance(s.Position.x, s.Position.z)) return true;
             // Curva por perto, para a cerca começar antes e acabar depois dela.
-            for (float u = -12f; u <= 12f; u += 6f) { float bend = t.At(d + u).Curvature; if (Mathf.Abs(bend) > 1f / 75f && Mathf.Sign(bend) == -side) return true; }
+            for (float u = -12f; u <= 12f; u += 6f) { float bend = t.At(d + u).Curvature; if (Mathf.Abs(bend) > (t.Map.Explore ? 1f / 300f : 1f / 75f) && Mathf.Sign(bend) == -side) return true; }
             return false;
         }
     }

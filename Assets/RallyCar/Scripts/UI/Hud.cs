@@ -194,6 +194,7 @@ namespace RallyCar
             Tap("PAUSA", "PAUSA", TopRight, -36f, -30f, 150f, 92f, 34, delegate { TouchPad.Pause = true; });
             Tap("CÂMERA", "CÂMERA", TopRight, -200f, -30f, 170f, 92f, 34, delegate { TouchPad.NextCamera = true; });
             Tap("PISTA", "PISTA", TopRight, -384f, -30f, 150f, 92f, 34, delegate { TouchPad.Respawn = true; });
+            Tap("FAROL", "FAROL", TopRight, -548f, -30f, 150f, 92f, 34, delegate { TouchPad.Lights = true; });
         }
 
         void Hold(string label, string text, float x, float y, float width, float height, Color active, float rise, System.Action<float> changed)

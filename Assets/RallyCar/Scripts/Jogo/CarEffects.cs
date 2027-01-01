@@ -47,6 +47,25 @@ namespace RallyCar
         Color dust = Color.white, mud = new Color(0.20f, 0.14f, 0.10f, 1f);
         readonly float[] debt = new float[4];
 
+        /// <summary>Força do farol agora (0 = apagado), da luz de freio e cor da lâmpada, para HeadLights.</summary>
+        public float Beam { get; private set; }
+        public float BrakeGlow { get { return Mathf.Clamp01(brake * 0.2f) * 0.9f + 0.12f; } }
+        public Color LampColor { get; private set; }
+        /// <summary>Ligado por quem dirige ou pela noite.</summary>
+        public bool LightsOn;
+        /// <summary>Brilho da lâmpada apagada: luz de dia, ou nada quando quem dirige desligou.</summary>
+        public float Idle = 0.5f;
+        Vector3 lampAt;
+        float shownBeam = -1f, coneForce;
+        bool cones = true;
+        static readonly int Forca = Shader.PropertyToID("_Forca");
+
+        public void Lamp(out Vector3 position, out Vector3 forward)
+        {
+            position = transform.TransformPoint(lampAt);
+            forward = transform.forward;
+        }
+
         public void Setup(World scenery, bool isPlayer)
         {
             car = GetComponent<CarController>();
@@ -65,6 +84,7 @@ namespace RallyCar
             Renderer[] cones = LightCones.GetComponentsInChildren<Renderer>(true);
             cone = new Material(cones[0].sharedMaterial);
             foreach (Renderer r in cones) r.sharedMaterial = cone;
+            coneForce = cone.GetFloat(Forca);
             HeadLight.gameObject.SetActive(false);
             spray = MakeSpray(player ? 420 : 130);
             fire = MakeFire(player ? 160 : 60);
@@ -116,9 +136,9 @@ namespace RallyCar
             paint.SetVector(Tampas, spec.Lids);
             pipes = spec.Pipes(out exit);
             cone.SetColor(Cor, light);
-            HeadLight.color = light;
+            LampColor = light;
             float nose = spec.Keys[spec.Keys.Length - 1][0], height = spec.Cabin[6] + spec.Lift - 0.27f;
-            HeadLight.transform.localPosition = new Vector3(0f, height + 0.2f, nose);
+            lampAt = new Vector3(0f, height + 0.1f, nose + 0.05f);
             for (int i = 0; i < LightCones.transform.childCount; i++)
                 LightCones.transform.GetChild(i).localPosition = new Vector3((i == 0 ? -1f : 1f) * (spec.Open ? 0.30f : 0.55f), height, nose - 0.12f);
         }
@@ -137,8 +157,8 @@ namespace RallyCar
         public void SetQuality(float particles, bool cones, bool realLight)
         {
             amount = particles;
-            LightCones.SetActive(cones);
-            HeadLight.gameObject.SetActive(realLight && player);
+            this.cones = cones;
+            shownBeam = -1f;
         }
 
         public void ShowInterior(bool visible) { if (Interior.activeSelf != visible) Interior.SetActive(visible); }
@@ -312,6 +332,15 @@ namespace RallyCar
             float target = car.EffectiveBrake > 0.05f && car.Drivetrain.Gear >= 0 ? 5f : 0.4f;
             brake = Mathf.MoveTowards(brake, target, dt * 40f);
             dirt = Mathf.MoveTowards(dirt, 0.9f, dt * (muddy ? 0.03f : 0.004f) * Mathf.Clamp01(car.SpeedKmh / 60f));
+            // O farol acende e apaga em um instante, mas não de um quadro para o outro.
+            Beam = Mathf.MoveTowards(Beam, LightsOn ? 1f : 0f, dt * 6f);
+            if (Mathf.Abs(Beam - shownBeam) > 0.01f)
+            {
+                shownBeam = Beam;
+                paint.SetFloat(Farol, Mathf.Lerp(Idle, 2.8f, Beam));
+                cone.SetFloat(Forca, coneForce * Beam);
+                LightCones.SetActive(cones && Beam > 0.02f);
+            }
             // Só mexe no material quando o valor muda de verdade.
             if (Mathf.Abs(brake - shownBrake) > 0.01f) { shownBrake = brake; paint.SetFloat(Freio, brake); }
             if (Mathf.Abs(dirt - shownDirt) > 0.004f) { shownDirt = dirt; paint.SetFloat(Sujeira, dirt); }

@@ -17,6 +17,23 @@ namespace RallyCar
             public float Curvature;  // 1/m, positivo = curva para a direita
         }
 
+        /// <summary>
+        /// Metros a mais de cada lado, nas rodovias. Quem mede o afastamento lateral recebe a pista "encolhida" para a largura
+        /// comum: 6 é sempre a borda do asfalto. Out faz o caminho de volta, para metros de verdade.
+        /// </summary>
+        public float Wide { get; protected set; }
+        public float Out(float lateral)
+        {
+            float a = Mathf.Abs(lateral);
+            return Wide <= 0f ? lateral : a <= Edge ? lateral * (Edge + Wide) / Edge : lateral + Mathf.Sign(lateral) * Wide;
+        }
+        float In(float metres)
+        {
+            float a = Mathf.Abs(metres);
+            return Wide <= 0f ? metres : a <= Edge + Wide ? metres * Edge / (Edge + Wide) : metres - Mathf.Sign(metres) * Wide;
+        }
+        const float Edge = 6f;
+
         const float Spacing = 2f, CellSize = 40f;
         const int Stride = 4;
 
@@ -171,11 +188,29 @@ namespace RallyCar
             float along = Mathf.Clamp(dx * s.Forward.x + dz * s.Forward.z, -Step, Step);
             float side = dx * s.Right.x + dz * s.Right.z;
             lateral = Mathf.Sqrt(Mathf.Max(0f, bestSq - along * along)) * (side < 0f ? -1f : 1f);
+            lateral = In(lateral);
             distance = best * Step + along - Start;
             if (Closed) distance = Mathf.Repeat(distance, Length);
             int next = Index(best + (along >= 0f ? 1 : -1));
             roadHeight = s.Position.y + (Samples[next].Position.y - s.Position.y) * Mathf.Abs(along) / Step;
         }
+
+        /// <summary>Falso quando a estrada passa com certeza mais longe do que "range": bem mais barato que Project.</summary>
+        public bool Near(float x, float z, float range)
+        {
+            int cx = Mathf.FloorToInt(x / CellSize), cz = Mathf.FloorToInt(z / CellSize);
+            long key = ((long)cx << 32) ^ (uint)cz;
+            float min;
+            if (!reach.TryGetValue(key, out min))
+            {
+                float mx = (cx + 0.5f) * CellSize, mz = (cz + 0.5f) * CellSize;
+                min = float.MaxValue;
+                for (int i = 0; i < Samples.Length; i += Stride) min = Mathf.Min(min, SqDistance(i, mx, mz));
+                reach[key] = min = Mathf.Sqrt(min) - CellSize * 0.7072f - Stride * Step;
+            }
+            return min < range + Wide;
+        }
+        readonly Dictionary<long, float> reach = new Dictionary<long, float>();
 
         int[] Candidates(float x, float z)
         {

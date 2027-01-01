@@ -164,7 +164,16 @@ create or replace function interno.carro_ok(p_carro text, p_visual text) returns
 $$ select p_carro ~ '^[a-z]{2,20}$' and p_visual ~ '^[0-9]{1,2}(,[0-9]{1,2}){9}$' $$;
 
 create or replace function interno.mapa_ok(p_mapa text) returns boolean language sql immutable set search_path = '' as
-$$ select p_mapa in ('neve', 'serra', 'terra', 'aberto', 'litoral', 'canion', 'outono', 'neon') $$;
+$$ select p_mapa in ('neve', 'serra', 'terra', 'aberto', 'litoral', 'canion', 'outono', 'neon', 'mundo') $$;
+
+-- O mundo aberto é só para explorar: a sala dele nunca é de corrida.
+create or replace function interno.mundo_livre() returns trigger language plpgsql set search_path = '' as $$
+begin
+  if new.mapa = 'mundo' then new.modo := 'livre'; end if;
+  return new;
+end $$;
+drop trigger if exists mundo_livre on interno.salas;
+create trigger mundo_livre before insert or update on interno.salas for each row execute function interno.mundo_livre();
 
 -- ------------------------------------------------------------ contas
 create or replace function public.rally_criar_conta(p_gamertag text, p_senha text) returns jsonb

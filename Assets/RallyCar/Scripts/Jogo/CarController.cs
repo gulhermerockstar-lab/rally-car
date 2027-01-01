@@ -121,7 +121,7 @@ namespace RallyCar
         {
             RoadPath.Sample a = track.At(distance - 1.3f), b = track.At(distance + 1.3f), s = track.At(distance);
             Quaternion rotation = Quaternion.LookRotation(b.Position - a.Position, Vector3.up);
-            Vector3 position = s.Position + s.Right * lateral + Vector3.up * (0.18f + Raise);
+            Vector3 position = s.Position + s.Right * track.Out(lateral) + Vector3.up * (0.18f + Raise);
             Body.position = position;
             Body.rotation = rotation;
             transform.SetPositionAndRotation(position, rotation);

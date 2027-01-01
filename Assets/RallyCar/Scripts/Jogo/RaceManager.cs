@@ -97,6 +97,10 @@ namespace RallyCar
             Net = gameObject.AddComponent<Online>();
             Net.Setup(this);
             Quality.Setup(effects);
+            lamps = gameObject.AddComponent<HeadLights>();
+            lamps.Setup(this, effects);
+            Lamps = PlayerPrefs.GetInt(LampsKey, 0);
+            Atmosphere.Clock = PlayerPrefs.GetInt(ClockKey, 0);
             Fleet(1);
             Cars[0].Impact += PlayerHit;
             Dress(0, Profile.Car, Profile.Look(Profile.Car), Profile.Parts(Profile.Car));
@@ -375,7 +379,7 @@ namespace RallyCar
             Quality.EndRace();
             guide.Show(null, 0);
             yield return null;
-            Free = free;
+            Free = free || Map.Explore;
             ReadRecords();
             Shown = Profile.Car;
             Dress(0, Shown, Profile.Look(Shown), Profile.Parts(Shown));
@@ -565,6 +569,64 @@ namespace RallyCar
             Say("TRAÇADO " + LineNames[Profile.Line]);
         }
 
+        const string LampsKey = "rally.farol", ClockKey = "rally.hora";
+        HeadLights lamps;
+        public static readonly string[] LampNames = { "AUTOMÁTICO", "LIGADO", "DESLIGADO" }, ClockNames = { "DIA E NOITE", "SEMPRE DIA", "SEMPRE NOITE" };
+        /// <summary>Farol do jogador: 0 acende sozinho no escuro, 1 ligado, 2 desligado.</summary>
+        public int Lamps { get; private set; }
+
+        public void StepLamps(int way)
+        {
+            Lamps = (Lamps + way + 3) % 3;
+            PlayerPrefs.SetInt(LampsKey, Lamps);
+            Say("FAROL " + LampNames[Lamps]);
+        }
+
+        public void StepClock(int way)
+        {
+            Atmosphere.Clock = (Atmosphere.Clock + way + 3) % 3;
+            PlayerPrefs.SetInt(ClockKey, Atmosphere.Clock);
+        }
+
+        string region = "";
+        float regionTime;
+
+        /// <summary>Mundo aberto: diz o nome da região quando o jogador entra nela.</summary>
+        void NameRegion()
+        {
+            if (State != RaceState.Racing) return;
+            Vector3 p = Player.transform.position;
+            string now = World.Track.CityDistance(p.x, p.z) < 0f ? "CIDADE" : RallyCar.Props.PlaceOf(World.Tiles.SheetAt(p.x, p.z));
+            // Na fronteira espera um pouco, para não ficar trocando.
+            regionTime = now == region ? 0f : regionTime + Time.deltaTime;
+            if (regionTime < 1.2f) return;
+            region = now;
+            regionTime = 0f;
+            Say(now);
+        }
+
+        /// <summary>Hora do dia, neve caindo, faróis e o checkpoint aceso.</summary>
+        void LateUpdate()
+        {
+            if (State == RaceState.Loading || World.Track == null) return;
+            Vector3 eye = World.Eye.transform.position;
+            Atmosphere.Follow(World.Track.Biomes, eye, World.Track.CityLevel);
+            if (Map.Explore)
+            {
+                bool snowing = World.Tiles.SheetAt(eye.x, eye.z).Snowfall;
+                if (Snowfall.gameObject.activeSelf != snowing) Snowfall.gameObject.SetActive(snowing);
+            }
+            if (Map.Explore) NameRegion();
+            bool dark = Atmosphere.Night > 0.22f || Map.Snowfall;
+            for (int i = 0; i < Cars.Length; i++)
+            {
+                bool on = i == 0 && Lamps > 0 ? Lamps == 1 : dark;
+                effects[i].LightsOn = on;
+                effects[i].Idle = i == 0 && Lamps == 2 ? 0.03f : 0.5f;
+            }
+            World.MarkGate(Free || State == RaceState.Menu ? -1 : PlayerProgress.NextCheckpoint, Time.time);
+        }
+
         void Say(string text) { if (Message != null) Message(text); }
 
         // Sair da aba ou bloquear o celular pausa a corrida.
@@ -590,6 +652,7 @@ namespace RallyCar
             }
             if (PlayerInput.ToggleGearbox) ToggleGearbox();
             if (PlayerInput.ToggleLine && !Free) StepLine(1);
+            if (PlayerInput.Lights) StepLamps(1);
             if (State == RaceState.Racing)
             {
                 if (Manual && PlayerInput.ShiftUp) Player.Drivetrain.ShiftUp();
@@ -763,6 +826,7 @@ namespace RallyCar
             foreach (SideRoad road in World.Track.Extra)
             {
                 float d, l, h;
+                if (!road.Near(p.x, p.z, nearest)) continue;
                 road.Project(p.x, p.z, out d, out l, out h);
                 if (Mathf.Abs(l) < nearest) { nearest = Mathf.Abs(l); best = road; at = d; }
             }

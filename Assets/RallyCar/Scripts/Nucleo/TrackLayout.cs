@@ -22,6 +22,8 @@ namespace RallyCar
         public readonly float LakeLevel = float.MinValue, SeaLevel = float.MinValue;
         public readonly SideRoad[] Extra;
         public readonly float CityLevel;
+        /// <summary>Regiões do mundo aberto; nulo nos outros mapas.</summary>
+        public readonly Biomes Biomes;
 
         public TrackLayout() : this(MapInfo.All[0]) { }
 
@@ -29,6 +31,8 @@ namespace RallyCar
         {
             Map = map;
             Start = map.StartOffset;
+            Wide = map.Wide;
+            if (map.Zones != null) Biomes = new Biomes(map);
             if (HasCity) CityLevel = Mathf.Round(Base(map.CityMin.x + CitySize * 0.5f, map.CityMin.y + CitySize * 0.5f));
 
             List<Vector2> dense;
@@ -65,6 +69,13 @@ namespace RallyCar
                 for (int i = 0; i < count; i++)
                     if (LakeDistance(Samples[i].Position.x, Samples[i].Position.z) < 2.2f)
                         LakeLevel = Mathf.Min(LakeLevel, Samples[i].Position.y - 1.6f);
+                // Lago longe da rodovia: a beira é o ponto mais baixo do terreno em volta.
+                if (map.Explore)
+                    for (int k = 0; k < 32; k++)
+                    {
+                        float a = k * Mathf.PI / 16f;
+                        LakeLevel = Mathf.Min(LakeLevel, Natural(map.LakeCenter.x + Mathf.Sin(a) * map.LakeRadius.x * 1.4f, map.LakeCenter.y + Mathf.Cos(a) * map.LakeRadius.y * 1.4f) - 0.4f);
+                    }
             }
             if (map.Sea)
             {
@@ -73,7 +84,7 @@ namespace RallyCar
                     if (Coast(Samples[i].Position.x, Samples[i].Position.z) < 160f) SeaLevel = Mathf.Min(SeaLevel, Samples[i].Position.y - 2.2f);
             }
             Extra = new SideRoad[map.Extra.Length];
-            for (int i = 0; i < Extra.Length; i++) Extra[i] = new SideRoad(this, map.Extra[i]);
+            for (int i = 0; i < Extra.Length; i++) Extra[i] = new SideRoad(this, map.Extra[i], i);
         }
 
         // ------------------------------------------------------------ cidade
@@ -125,6 +136,8 @@ namespace RallyCar
         float Base(float x, float z)
         {
             float o = Map.Offset;
+            if (Biomes != null)
+                return Biomes.Get(Biomes.Field.Hills, x, z) * Noise.Smooth(x / Map.HillsScale + 3.7f + o, z / Map.HillsScale + 1.3f) + Biomes.Get(Biomes.Field.Bumps, x, z) * Noise.Smooth(x / 75f + o, z / 75f);
             return Map.Hills * Noise.Smooth(x / Map.HillsScale + 3.7f + o, z / Map.HillsScale + 1.3f) + Map.Bumps * Noise.Smooth(x / 75f + o, z / 75f);
         }
 
@@ -144,14 +157,26 @@ namespace RallyCar
         /// <summary>Platôs com degraus, como as mesas de um deserto.</summary>
         float Mesa(float x, float z)
         {
+            float tall = Biomes != null ? Biomes.Get(Biomes.Field.Mesa, x, z) : Map.Mesa;
+            if (tall < 0.05f) return 0f;
             float o = Map.Offset, n = 0.68f * Noise.Smooth(x / 88f + o, z / 88f) + 0.24f * Noise.Smooth(x / 34f, z / 34f + o) + 0.08f * Noise.Smooth(x / 13f, z / 13f);
-            return Map.Mesa * (Noise.SmoothStep(-0.10f, 0.03f, n) + 0.8f * Noise.SmoothStep(0.17f, 0.28f, n) + 0.7f * Noise.SmoothStep(0.40f, 0.50f, n));
+            return tall * (Noise.SmoothStep(-0.10f, 0.03f, n) + 0.8f * Noise.SmoothStep(0.17f, 0.28f, n) + 0.7f * Noise.SmoothStep(0.40f, 0.50f, n));
         }
 
         /// <summary>Quanto do segundo chão aparece, de 0 a 1.</summary>
         /// <param name="steep">Inclinação: 1 - normal.y.</param>
         public float GroundBlend(float x, float z, float steep)
         {
+            if (Biomes != null)
+            {
+                // Soma do que cada região faria aqui.
+                float slope = Biomes.Get(Biomes.Field.Slope, x, z), patches = Biomes.Get(Biomes.Field.Patches, x, z), town = Biomes.Get(Biomes.Field.Town, x, z), all = 0f;
+                if (slope > 0.01f) all += slope * Noise.SmoothStep(0.05f, 0.20f, steep + 0.05f * Noise.Smooth(x / 11f, z / 11f));
+                if (patches > 0.01f) all += patches * Noise.SmoothStep(-0.12f, 0.45f, 0.7f * Noise.Smooth(x / 34f + 5f, z / 34f) + 0.4f * Noise.Smooth(x / 9f, z / 9f));
+                if (town > 0.01f) all += town * (1f - Noise.SmoothStep(2f, 16f, CityDistance(x, z)));
+                float shore = Coast(x, z);
+                return shore < 80f ? Mathf.Max(all, 1f - Noise.SmoothStep(34f, 62f, shore + 7f * Noise.Smooth(x / 14f, z / 14f))) : all;
+            }
             switch (Map.Blend)
             {
                 case Blend.Shore: return 1f - Noise.SmoothStep(34f, 62f, Coast(x, z) + 7f * Noise.Smooth(x / 14f, z / 14f));
@@ -177,22 +202,30 @@ namespace RallyCar
             // Dentro da cidade o chão é a malha das ruas e calçadas; o terreno fica escondido embaixo.
             float city = CityDistance(x, z);
             if (city < 3f) return CityLevel - 0.9f * (1f - Noise.SmoothStep(-6f, 3f, city)) - (city < 0f ? 0f : 0.05f);
-            float d = Mathf.Abs(lateral);
+            float d = Mathf.Abs(lateral), edge = Biomes != null ? Biomes.Get(Biomes.Field.Edge, x, z) : Map.Edge, verge = Biomes != null ? Biomes.Get(Biomes.Field.Verge, x, z) : Map.Verge;
             float natural = Natural(x, z)
-                + Noise.SmoothStep(60f, 190f, d) * (Map.Edge + Map.Edge * 0.8333f * Noise.Smooth(x / 90f + 9f, z / 90f)) * (HasCity ? Noise.SmoothStep(10f, 160f, city) : 1f)
-                + 0.35f * Noise.Smooth(x / 17f, z / 17f) + (Map.Mesa > 0f ? Mesa(x, z) * Noise.SmoothStep(15f, 32f, d) : 0f);
-            float shoulder = road + 0.35f * Mathf.Min(1f, Map.Berm * 1.6f) + 0.3f * Noise.Smooth(x / 9f, z / 9f) * Mathf.Min(1f, Map.Berm * 1.6f) - (Map.Berm < 0.2f ? 0.25f : 0f);
-            float h = shoulder + (natural - shoulder) * Noise.SmoothStep(14f, Map.Verge, d);
+                + Noise.SmoothStep(60f, 190f, d) * (edge + edge * 0.8333f * Noise.Smooth(x / 90f + 9f, z / 90f)) * (HasCity ? Noise.SmoothStep(10f, 160f, city) : 1f)
+                + 0.35f * Noise.Smooth(x / 17f, z / 17f) + (Map.Mesa > 0f || Biomes != null ? Mesa(x, z) * Noise.SmoothStep(15f, 32f, d) : 0f);
+            float shoulder = road + 0.35f * Mathf.Min(1f, Map.Berm * 1.6f) + 0.3f * Noise.Smooth(x / 9f, z / 9f) * Mathf.Min(1f, Map.Berm * 1.6f) - (Map.Explore ? 0.10f : Map.Berm < 0.2f ? 0.25f : 0f);
+            float h = shoulder + (natural - shoulder) * Noise.SmoothStep(14f, verge, d);
 
+            float sink = 0f, free = 1f;
             for (int i = 0; i < Extra.Length; i++)
             {
                 float d2, l2, r2;
+                if (!Extra[i].Near(x, z, 62f)) continue;
                 Extra[i].Project(x, z, out d2, out l2, out r2);
                 l2 = Mathf.Abs(l2);
                 if (l2 > 62f) continue;
-                float keep = Noise.SmoothStep(9f, 34f, d);
+                float keep = Noise.SmoothStep(9f, 34f, d) * free;
                 h += (r2 - 0.25f - h) * (1f - Noise.SmoothStep(13f, 62f, l2)) * keep;
-                h -= 1.5f * (1f - Noise.SmoothStep(7f, 11.5f, l2)) * keep;
+                if (Map.Explore)
+                {
+                    // Quem veio antes manda no cruzamento, e o chão afunda embaixo de todas.
+                    free *= Noise.SmoothStep(9f, 34f, l2);
+                    sink = Mathf.Max(sink, 1f - Noise.SmoothStep(7f, 11.5f, l2));
+                }
+                else h -= 1.5f * (1f - Noise.SmoothStep(7f, 11.5f, l2)) * keep;
             }
             if (Map.Lake)
             {
@@ -213,7 +246,7 @@ namespace RallyCar
                     h += (beach - h) * (1f - Noise.SmoothStep(16f, 60f, coast)) * Noise.SmoothStep(10f, 30f, d);
                 }
             }
-            return h - 1.5f * (1f - Noise.SmoothStep(7f, 11.5f, d));
+            return h - 1.5f * Mathf.Max(sink, 1f - Noise.SmoothStep(7f, 11.5f, d));
         }
 
         /// <summary>Distância normalizada ao centro do lago, com margem irregular: menor que 1 = dentro dele.</summary>
@@ -257,11 +290,12 @@ namespace RallyCar
             for (int i = 0; i < Extra.Length; i++)
             {
                 float d, l, h;
+                if (!Extra[i].Near(x, z, RoadHalfWidth + 1f)) continue;
                 Extra[i].Project(x, z, out d, out l, out h);
                 if (Mathf.Abs(l) < RoadHalfWidth + 0.6f) return Extra[i].Surface;
             }
             if (Map.Sea && Coast(x, z) < 48f) return Surface.Sand;
-            return Map.Lake && LakeDistance(x, z) < 0.93f ? Map.Water ? Surface.Mud : Surface.Ice : Map.Ground;
+            return Map.Lake && LakeDistance(x, z) < 0.93f ? Map.Water ? Surface.Mud : Surface.Ice : Biomes != null ? Biomes.Sheets[Biomes.At(x, z)].Ground : Map.Ground;
         }
 
         /// <summary>Aderência de cada piso (multiplica a carga na roda).</summary>
@@ -302,10 +336,14 @@ namespace RallyCar
     public class SideRoad : RoadPath
     {
         public readonly Surface Surface;
+        /// <summary>Ficha que empresta as cores da pista; nula = as do próprio mapa.</summary>
+        public readonly MapInfo Look;
 
-        public SideRoad(TrackLayout main, RoadPlan plan)
+        /// <param name="before">Quantas estradas extras já estão prontas: esta se encaixa na altura delas nos cruzamentos.</param>
+        public SideRoad(TrackLayout main, RoadPlan plan, int before)
         {
             Surface = plan.Surface;
+            Look = plan.Look == null ? null : MapInfo.Of(plan.Look);
             Resample(Fillet(plan.Points, plan.Radii, false), false);
             for (int i = 0; i < Samples.Length; i++) Samples[i].Position.y = main.Natural(Samples[i].Position.x, Samples[i].Position.z);
             SmoothHeights(main.Map.RoadSmooth, 2);
@@ -318,6 +356,14 @@ namespace RallyCar
                 p.y = h - 0.09f * (1f - Noise.SmoothStep(5f, 14f, l)) + (p.y - h) * Noise.SmoothStep(8f, 70f, l);
                 float city = main.CityDistance(p.x, p.z);
                 p.y = main.CityLevel + (p.y - main.CityLevel) * Noise.SmoothStep(2f, 60f, city);
+                for (int k = 0; k < before && main.Biomes != null; k++)
+                {
+                    if (!main.Extra[k].Near(p.x, p.z, 45f)) continue;
+                    main.Extra[k].Project(p.x, p.z, out d, out l, out h);
+                    l = Mathf.Abs(l);
+                    if (l < 45f) p.y = h - 0.05f * (1f - Noise.SmoothStep(5f, 14f, l)) + (p.y - h) * Noise.SmoothStep(7f, 45f, l);
+                }
+                if (main.Biomes != null && main.Map.Lake && main.LakeDistance(p.x, p.z) < 2.2f) p.y = Mathf.Max(p.y, main.LakeLevel + 1.5f);
                 Samples[i].Position.y = p.y;
             }
             Orient();

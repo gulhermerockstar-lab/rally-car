@@ -7,12 +7,12 @@ namespace RallyCar
     public static class TouchPad
     {
         public static float Steer, Throttle, Brake, Handbrake;
-        public static bool ShiftUp, ShiftDown, NextCamera, Respawn, Pause;
+        public static bool ShiftUp, ShiftDown, NextCamera, Respawn, Pause, Lights;
 
         public static void Clear()
         {
             Steer = Throttle = Brake = Handbrake = 0f;
-            ShiftUp = ShiftDown = NextCamera = Respawn = Pause = false;
+            ShiftUp = ShiftDown = NextCamera = Respawn = Pause = Lights = false;
         }
 
         public static bool Take(ref bool flag)
@@ -35,6 +35,8 @@ namespace RallyCar
         public bool NextCamera { get; private set; }
         /// <summary>Troca o traçado ideal (tecla L).</summary>
         public bool ToggleLine { get; private set; }
+        /// <summary>Faróis (tecla F).</summary>
+        public bool Lights { get; private set; }
         public bool Respawn { get; private set; }
         public bool Pause { get; private set; }
 
@@ -48,7 +50,7 @@ namespace RallyCar
             Keyboard k = Keyboard.current;
             Gamepad g = Gamepad.current;
             float keySteer = 0f, keyThrottle = 0f, keyBrake = 0f, hand = 0f;
-            ShiftUp = ShiftDown = ToggleGearbox = NextCamera = Respawn = Pause = ToggleLine = false;
+            ShiftUp = ShiftDown = ToggleGearbox = NextCamera = Respawn = Pause = ToggleLine = Lights = false;
 
             if (k != null)
             {
@@ -64,6 +66,7 @@ namespace RallyCar
                 ToggleGearbox |= k.tKey.wasPressedThisFrame;
                 NextCamera |= k.cKey.wasPressedThisFrame;
                 ToggleLine |= k.lKey.wasPressedThisFrame;
+                Lights |= k.fKey.wasPressedThisFrame;
                 Respawn |= k.rKey.wasPressedThisFrame;
                 Pause |= k.escapeKey.wasPressedThisFrame || k.pKey.wasPressedThisFrame;
             }
@@ -85,6 +88,7 @@ namespace RallyCar
                 if (g.buttonSouth.isPressed) d.Handbrake = 1f;
                 ShiftUp |= g.rightShoulder.wasPressedThisFrame;
                 ShiftDown |= g.leftShoulder.wasPressedThisFrame;
+                Lights |= g.dpad.down.wasPressedThisFrame;
                 ToggleGearbox |= g.dpad.up.wasPressedThisFrame;
                 NextCamera |= g.buttonNorth.wasPressedThisFrame;
                 Respawn |= g.selectButton.wasPressedThisFrame;
@@ -100,6 +104,7 @@ namespace RallyCar
             NextCamera |= TouchPad.Take(ref TouchPad.NextCamera);
             Respawn |= TouchPad.Take(ref TouchPad.Respawn);
             Pause |= TouchPad.Take(ref TouchPad.Pause);
+            Lights |= TouchPad.Take(ref TouchPad.Lights);
             Drive = d;
         }
     }

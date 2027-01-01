@@ -16,7 +16,7 @@ namespace RallyCar
         /// <summary>Tamanho de um ponto do mapa de sombras calculado no carregamento.</summary>
         public const float ShadeTexel = 1.21875f;
 
-        public struct Tree { public Vector3 Position; public Vector3 Scale; public float Yaw; public int Variant; public bool NearRoad; }
+        public struct Tree { public Vector3 Position; public Vector3 Scale; public float Yaw; public int Variant, Flora; public bool NearRoad; }
         public struct Rock { public Vector3 Position; public Vector3 Scale; public float Yaw, Shade; public int Shape; public bool Fine; }
         public struct Building { public Vector3 Center, Size; public bool House; public Color Color; public int Seed; }
 
@@ -28,7 +28,14 @@ namespace RallyCar
             public readonly List<Building> Buildings = new List<Building>();
             public readonly List<Props.Item> Items = new List<Props.Item>();
             public float Low, High;
+            /// <summary>Região que manda no ladrilho (posição em Flora).</summary>
+            public int Region;
         }
+
+        /// <summary>Fichas que emprestam vegetação e pedras: uma por região no mundo aberto, ou só a do próprio mapa.</summary>
+        public readonly MapInfo[] Flora;
+        public int RegionAt(float x, float z) { return Track.Biomes == null ? 0 : Track.Biomes.At(x, z); }
+        public MapInfo SheetAt(float x, float z) { return Flora[RegionAt(x, z)]; }
 
         public readonly TrackLayout Track;
         public readonly MapInfo Map;
@@ -47,6 +54,7 @@ namespace RallyCar
         {
             Track = track;
             Map = track.Map;
+            Flora = track.Biomes != null ? track.Biomes.Sheets : new[] { Map };
             Columns = Map.TilesX;
             Rows = Map.TilesZ;
             cols = Columns * CellsPerTile + 1;
@@ -57,6 +65,7 @@ namespace RallyCar
             for (int i = 0; i < heights.Length; i++) heights[i] = float.MaxValue; // ainda não calculada
             Tiles = new Tile[Columns * Rows];
             for (int i = 0; i < Tiles.Length; i++) Tiles[i] = new Tile { X = i % Columns, Z = i / Columns };
+            foreach (Tile t in Tiles) { Vector2 c = TileCenter(t); t.Region = RegionAt(c.x, c.y); }
             PlanCity();
             Props.Plan(this);
             PlanTrees();
@@ -162,6 +171,7 @@ namespace RallyCar
             if (Track.HasCity && Track.CityDistance(x, z) < 0f) h = Track.CityLevel + (Track.OnBlock(x, z) ? TrackLayout.Curb : StreetDrop);
             for (int i = 0; i < Track.Extra.Length; i++)
             {
+                if (!Track.Extra[i].Near(x, z, TrackLayout.RoadMeshHalfWidth)) continue;
                 Track.Extra[i].Project(x, z, out distance, out lateral, out road);
                 if (Mathf.Abs(lateral) < TrackLayout.RoadMeshHalfWidth) h = Mathf.Max(h, road + Track.RoadProfile(lateral));
             }
@@ -226,7 +236,7 @@ namespace RallyCar
             RoadPath.Sample s = path.Samples[i];
             // Barranco irregular, como neve ou terra empurrada pela máquina.
             float d = Mathf.Abs(lateral), lump = Noise.SmoothStep(6.2f, 7.4f, d) * (1f - Noise.SmoothStep(8.9f, 9.6f, d)) * Mathf.Min(1f, Map.Berm * 1.4f);
-            Vector3 p = s.Position + s.Right * lateral;
+            Vector3 p = s.Position + s.Right * path.Out(lateral);
             p.y += Track.RoadProfile(lateral) + lump * 0.22f * Noise.Smooth(i * 0.42f, lateral * 0.8f + 30f);
             return p;
         }
@@ -284,14 +294,16 @@ namespace RallyCar
             Vector3[] p = new Vector3[(sectors + 1) * (rings + 1)];
             for (int r = 0; r <= rings; r++)
             {
-                float t = r / (float)rings, radius = 560f * size + 1250f * Mathf.Pow(t, 1.25f);
+                float t = r / (float)rings, radius = Map.Explore ? 1470f + 1900f * Mathf.Pow(t, 1.15f) : 560f * size + 1250f * Mathf.Pow(t, 1.25f);
                 for (int s = 0; s <= sectors; s++)
                 {
                     float a = (s % sectors) * 2f * Mathf.PI / sectors;
                     float x = Map.Center.x + Mathf.Sin(a) * radius, z = Map.Center.y + Mathf.Cos(a) * radius;
-                    float lift = Noise.SmoothStep(0f, 0.62f, t);
+                    float lift = Map.Explore ? Noise.SmoothStep(1950f, 2700f, radius) : Noise.SmoothStep(0f, 0.62f, t);
                     float range = 0.55f + 0.45f * Noise.Smooth(Mathf.Sin(a) * 1.7f + 4f + Map.Offset, Mathf.Cos(a) * 1.7f + 8f);
                     float y = -8f + 26f * Noise.Smooth(x / 160f, z / 160f) * (1f - lift) + lift * range * Map.Peaks * (90f + 420f * Mathf.Pow(Noise.Ridged(x / 520f + 3f, z / 520f, 5), 1.7f));
+                    // Em volta do mundo aberto as montanhas começam bem fora dele e sobem de baixo do chão.
+                    if (Map.Explore) y -= 70f * (1f - Noise.SmoothStep(1560f, 2050f, radius));
                     if (Map.Sea) y = Track.SeaLevel - 12f + (y - Track.SeaLevel + 12f) * Noise.SmoothStep(-0.42f, -0.02f, Mathf.Sin(a)); // horizonte aberto sobre o mar
                     p[r * (sectors + 1) + s] = new Vector3(x, y - (t > 0.9f ? 160f * (t - 0.9f) / 0.1f : 0f), z);
                 }
@@ -313,7 +325,7 @@ namespace RallyCar
         public float ExtraDistance(float x, float z)
         {
             float best = 9999f, d, l, h;
-            for (int i = 0; i < Track.Extra.Length; i++) { Track.Extra[i].Project(x, z, out d, out l, out h); best = Mathf.Min(best, Mathf.Abs(l)); }
+            for (int i = 0; i < Track.Extra.Length; i++) { if (!Track.Extra[i].Near(x, z, 60f)) { best = Mathf.Min(best, 60f); continue; } Track.Extra[i].Project(x, z, out d, out l, out h); best = Mathf.Min(best, Mathf.Abs(l)); }
             return best;
         }
 
@@ -328,22 +340,27 @@ namespace RallyCar
                     float x = originX + 14f + (i + Noise.Hash(i, j)) * step, z = originZ + 14f + (j + Noise.Hash(i + 977, j)) * step;
                     // O sorteio mais barato vem primeiro: a maioria dos pontos nem consulta a estrada.
                     float density = Noise.Smooth(x / 85f + 11f, z / 85f) * 0.62f + Noise.Smooth(x / 30f, z / 30f + 6f) * 0.3f;
-                    float chance = Mathf.Clamp01(0.10f + density * 0.95f) * Map.TreeDensity, luck = Noise.Hash(i, j + 4211);
+                    float chance = Mathf.Clamp01(0.10f + density * 0.95f), luck = Noise.Hash(i, j + 4211);
+                    if (luck > chance * 0.8f) continue;
+                    int region = RegionAt(x, z);
+                    MapInfo sheet = Flora[region];
+                    chance *= sheet.TreeDensity;
                     if (luck > chance * 0.62f) continue;
                     float distance, lateral, road;
                     Track.Project(x, z, out distance, out lateral, out road);
                     float d = Mathf.Abs(lateral), extra = ExtraDistance(x, z);
                     if (d < 13f || extra < 12.5f || Map.Lake && Track.LakeDistance(x, z) < 1.25f || Track.Coast(x, z) < 12f || Track.CityDistance(x, z) < 8f) continue;
                     // Bosques separados por campo aberto; mais árvores perto da pista, menos no fundo.
+                    if (Map.Explore) d = Mathf.Min(d, extra);
                     if (luck > chance * (d < 60f ? 0.62f : d < 150f ? 0.42f : 0.27f)) continue;
                     if (NearHouse(x, z) || !Free(x, z, 1.5f)) continue;
                     // Nada de árvore pendurada em paredão, e coqueiro gosta de praia.
                     float h = MeshHeight(x, z);
-                    if (Map.Mesa > 0f && Mathf.Abs(MeshHeight(x + 4f, z) - MeshHeight(x - 4f, z)) + Mathf.Abs(MeshHeight(x, z + 4f) - MeshHeight(x, z - 4f)) > 5f) continue;
+                    if (sheet.Mesa > 0f && Mathf.Abs(MeshHeight(x + 4f, z) - MeshHeight(x - 4f, z)) + Mathf.Abs(MeshHeight(x, z + 4f) - MeshHeight(x, z - 4f)) > 5f) continue;
                     float scale = 0.72f + 0.75f * Noise.Hash(i + 5, j + 99);
                     Tiles[TileIndex(x, z)].Trees.Add(new Tree
                     {
-                        Position = new Vector3(x, h - 0.25f, z), Variant = (int)(Noise.Hash(i + 31, j + 7) * 3.99f), Yaw = Noise.Hash(i, j + 17) * 6.28f,
+                        Position = new Vector3(x, h - 0.25f, z), Flora = region, Variant = (int)(Noise.Hash(i + 31, j + 7) * 3.99f), Yaw = Noise.Hash(i, j + 17) * 6.28f,
                         Scale = new Vector3(scale, scale * (0.9f + 0.3f * Noise.Hash(i + 3, j)), scale), NearRoad = d < 48f
                     });
                 }
@@ -353,36 +370,46 @@ namespace RallyCar
         /// <summary>Moitas na beira da estrada: enchem o que aparece de perto. São só enfeite, o carro passa por cima.</summary>
         void PlanShrubs()
         {
+            PlanShrubs(Track, 0);
+            if (Map.Explore) for (int i = 0; i < Track.Extra.Length; i++) PlanShrubs(Track.Extra[i], (i + 1) * 100003);
+        }
+
+        void PlanShrubs(RoadPath path, int salt)
+        {
             // Capim: canteiros encostados na pista e uma segunda fila mais solta.
-            for (float d = 0f; Map.Grass > 0f && d < Track.Length; d += 3.6f)
+            for (float d = 0f; Map.Grass > 0f && d < path.Length; d += Map.Explore ? 5.2f : 3.6f)
                 for (int row = 0; row < 4; row++)
                 {
-                    int k = (int)(d * 10f) + row * 50000, side = row % 2 * 2 - 1;
-                    if (Noise.Hash(k, 311) > Map.Grass * (row < 2 ? 0.85f : 0.55f) * (0.65f + 0.6f * Noise.Smooth(d / 19f + row * 9f, 3f))) continue;
-                    RoadPath.Sample s = Track.At(d + 2f * Noise.Hash(k, 312));
-                    float reach = row < 2 ? 10.1f + 1.6f * Noise.Hash(k, 313) : 14f + 8f * Noise.Hash(k, 313), x = s.Position.x + s.Right.x * side * reach, z = s.Position.z + s.Right.z * side * reach, distance, lateral, road;
+                    int k = (int)(d * 10f) + row * 50000 + salt, side = row % 2 * 2 - 1;
+                    if (Noise.Hash(k, 311) > (row < 2 ? 0.85f : 0.55f) * (0.65f + 0.6f * Noise.Smooth(d / 19f + row * 9f, 3f))) continue;
+                    RoadPath.Sample s = path.At(d + 2f * Noise.Hash(k, 312));
+                    float reach = row < 2 ? 10.1f + 1.6f * Noise.Hash(k, 313) : 14f + 8f * Noise.Hash(k, 313), x = s.Position.x + s.Right.x * path.Out(side * reach), z = s.Position.z + s.Right.z * path.Out(side * reach), distance, lateral, road;
                     Track.Project(x, z, out distance, out lateral, out road);
                     if (Mathf.Abs(lateral) < 9.9f || ExtraDistance(x, z) < 11f || Track.CityDistance(x, z) < 4f || Track.Coast(x, z) < 40f || Map.Lake && Track.LakeDistance(x, z) < 1.12f || !Inside(x, z, 14f) || Track.GroundBlend(x, z, 0f) > 0.7f && Map.Blend != Blend.Patches) continue;
+                    int region = RegionAt(x, z);
+                    if (Noise.Hash(k, 317) > Flora[region].Grass) continue;
                     float size = 0.75f + 0.5f * Noise.Hash(k, 314);
                     // Os tufos seguem o chão: um canteiro em ladeira forte ficaria flutuando.
                     float low = 99999f, high = -99999f;
                     for (int c = 0; c < 4; c++) { float g = GroundHeight(x + (c % 2 * 2 - 1) * 1.4f * size, z + (c / 2 * 2 - 1) * 1.4f * size); low = Mathf.Min(low, g); high = Mathf.Max(high, g); }
                     if (high - low > 0.55f) continue;
-                    Tiles[TileIndex(x, z)].Trees.Add(new Tree { Position = new Vector3(x, low * 0.6f + high * 0.4f - 0.03f, z), Variant = Vegetation.Variants + Vegetation.Shrubs + k % Vegetation.Tufts, Yaw = Noise.Hash(k, 315) * 6.28f, Scale = new Vector3(size, size, size) });
+                    Tiles[TileIndex(x, z)].Trees.Add(new Tree { Position = new Vector3(x, low * 0.6f + high * 0.4f - 0.03f, z), Flora = region, Variant = Vegetation.Variants + Vegetation.Shrubs + k % Vegetation.Tufts, Yaw = Noise.Hash(k, 315) * 6.28f, Scale = new Vector3(size, size, size) });
                 }
             if (Map.Shrubs <= 0f) return;
-            for (float d = 0f; d < Track.Length; d += 3.4f)
+            for (float d = 0f; d < path.Length; d += Map.Explore ? 5f : 3.4f)
                 for (int side = -1; side <= 1; side += 2)
                 {
-                    int k = (int)(d * 10f) + (side + 1) * 40000;
+                    int k = (int)(d * 10f) + (side + 1) * 40000 + salt;
                     float clump = 0.5f + 0.5f * Noise.Smooth(d / 26f + side * 40f, 7f);
-                    if (Noise.Hash(k, 301) > clump * Map.Shrubs) continue;
-                    RoadPath.Sample s = Track.At(d);
+                    if (Noise.Hash(k, 301) > clump) continue;
+                    RoadPath.Sample s = path.At(d);
                     float reach = 10.6f + 17f * Mathf.Pow(Noise.Hash(k, 302), 1.6f), size = 0.7f + 0.9f * Noise.Hash(k, 303);
-                    float x = s.Position.x + s.Right.x * side * reach, z = s.Position.z + s.Right.z * side * reach, distance, lateral, road;
+                    float x = s.Position.x + s.Right.x * path.Out(side * reach), z = s.Position.z + s.Right.z * path.Out(side * reach), distance, lateral, road;
                     Track.Project(x, z, out distance, out lateral, out road);
                     if (Mathf.Abs(lateral) < 10.2f || ExtraDistance(x, z) < 11f || Track.CityDistance(x, z) < 6f || Track.Coast(x, z) < 14f || Map.Lake && Track.LakeDistance(x, z) < 1.1f || !Free(x, z, 0.8f) || !Inside(x, z, 14f)) continue;
-                    Tiles[TileIndex(x, z)].Trees.Add(new Tree { Position = new Vector3(x, GroundHeight(x, z) - 0.08f, z), Variant = Vegetation.Variants + k % Vegetation.Shrubs, Yaw = Noise.Hash(k, 304) * 6.28f, Scale = new Vector3(size, size * (0.75f + 0.4f * Noise.Hash(k, 305)), size) });
+                    int region = RegionAt(x, z);
+                    if (Noise.Hash(k, 301) > clump * Flora[region].Shrubs) continue;
+                    Tiles[TileIndex(x, z)].Trees.Add(new Tree { Position = new Vector3(x, GroundHeight(x, z) - 0.08f, z), Flora = region, Variant = Vegetation.Variants + k % Vegetation.Shrubs, Yaw = Noise.Hash(k, 304) * 6.28f, Scale = new Vector3(size, size * (0.75f + 0.4f * Noise.Hash(k, 305)), size) });
                 }
         }
 
@@ -413,7 +440,8 @@ namespace RallyCar
                     Track.Project(x, z, out distance, out lateral, out road);
                     float d = Mathf.Abs(lateral), lake = Map.Lake ? Track.LakeDistance(x, z) : 9f;
                     bool shore = lake > 1.02f && lake < 1.3f;
-                    if (d < 14.5f || lake < 1.02f || Noise.Hash(i + 9, j + 900) > (shore ? 0.75f : Map.RockChance)) continue;
+                    if (d < 14.5f || lake < 1.02f || Noise.Hash(i + 9, j + 900) > (shore ? 0.75f : Map.Explore ? 0.34f : Map.RockChance)) continue;
+                    if (Map.Explore && !shore && Noise.Hash(i + 9, j + 900) > SheetAt(x, z).RockChance) continue;
                     if (ExtraDistance(x, z) < 14f || Track.CityDistance(x, z) < 10f || NearHouse(x, z) || !Free(x, z, 2f) || Track.Coast(x, z) < -6f) continue;
                     float size = 0.6f + 1.9f * Mathf.Pow(Noise.Hash(i + 70, j), 2f);
                     Tiles[TileIndex(x, z)].Rocks.Add(new Rock
@@ -438,8 +466,9 @@ namespace RallyCar
             }
             MeshBuilder m = new MeshBuilder();
             foreach (Rock r in t.Rocks) m.Append((r.Fine ? fineRocks : plainRocks)[r.Shape], r.Position, r.Yaw, r.Scale, r.Shade);
-            if (Map.Stone != Color.white)
-                for (int i = 0; i < m.Colors.Count; i++) { Color c = m.Colors[i]; m.Colors[i] = new Color(Mathf.Min(1f, c.r * Map.Stone.r), Mathf.Min(1f, c.g * Map.Stone.g), Mathf.Min(1f, c.b * Map.Stone.b), c.a); }
+            MapInfo sheet = Flora[t.Region];
+            if (sheet.Stone != Color.white)
+                for (int i = 0; i < m.Colors.Count; i++) { Color c = m.Colors[i]; m.Colors[i] = new Color(Mathf.Min(1f, c.r * sheet.Stone.r), Mathf.Min(1f, c.g * sheet.Stone.g), Mathf.Min(1f, c.b * sheet.Stone.b), c.a); }
             return m;
         }
 
@@ -447,7 +476,7 @@ namespace RallyCar
         public MeshBuilder Cards(Tile t)
         {
             MeshBuilder m = new MeshBuilder();
-            foreach (Tree k in t.Trees) if (k.Variant < Vegetation.Variants) Vegetation.Card(m, Map.Trees, k.Variant, k.Position, k.Yaw, k.Scale); // moita não aparece de longe
+            foreach (Tree k in t.Trees) if (k.Variant < Vegetation.Variants) Vegetation.Card(m, Flora[k.Flora].Trees, k.Variant, k.Position, k.Yaw, k.Scale); // moita não aparece de longe
             return m.Vertices.Count == 0 ? null : m;
         }
 
@@ -501,12 +530,13 @@ namespace RallyCar
         void PlanHouses()
         {
             // Casas de sítio espalhadas pelo campo, com a porta para a estrada.
-            for (int k = 0; k < 60 && houses.Count < Map.Houses; k++)
+            int tries = Map.Explore ? 260 : 60;
+            for (int k = 0; k < tries && houses.Count < Map.Houses; k++)
             {
-                RoadPath path = k % 3 == 2 && Track.Extra.Length > 0 ? (RoadPath)Track.Extra[k / 3 % Track.Extra.Length] : Track;
-                RoadPath.Sample s = path.At((k + 0.5f * Noise.Hash(k, 61)) / 60f * path.Length);
+                RoadPath path = (Map.Explore ? k % 4 != 0 : k % 3 == 2) && Track.Extra.Length > 0 ? (RoadPath)Track.Extra[(Map.Explore ? k * 7 : k / 3) % Track.Extra.Length] : Track;
+                RoadPath.Sample s = path.At((Map.Explore ? Noise.Hash(k, 61) : (k + 0.5f * Noise.Hash(k, 61)) / 60f) * path.Length);
                 float side = Noise.Hash(k, 62) < 0.5f ? -1f : 1f, away = 25f + 16f * Noise.Hash(k, 63);
-                Vector3 p = s.Position + s.Right * (side * away);
+                Vector3 p = s.Position + s.Right * path.Out(side * away);
                 float d, l, h;
                 Track.Project(p.x, p.z, out d, out l, out h);
                 if (Mathf.Abs(l) < 22f || ExtraDistance(p.x, p.z) < 22f || Track.CityDistance(p.x, p.z) < 40f || Track.Coast(p.x, p.z) < 45f || Map.Lake && Track.LakeDistance(p.x, p.z) < 1.3f || !Inside(p.x, p.z, 40f)) continue;
@@ -515,7 +545,7 @@ namespace RallyCar
                 if (high - low > 1.6f || NearHouse(p.x, p.z)) continue;
                 houses.Add(p);
                 bool turned = Mathf.Abs(s.Right.x) > 0.7f;
-                Add(new Building { Center = new Vector3(p.x, high + 1.3f, p.z), Size = new Vector3(turned ? 8f : 11f, 3.8f, turned ? 11f : 8f), House = true, Color = Map.Theme == Theme.Coast ? new Color(0.78f, 0.77f, 0.73f, 1f) : Map.Theme == Theme.Autumn ? new Color(0.34f, 0.21f, 0.12f, 1f) : Walls[k % 5], Seed = k });
+                Add(new Building { Center = new Vector3(p.x, high + 1.3f, p.z), Size = new Vector3(turned ? 8f : 11f, 3.8f, turned ? 11f : 8f), House = true, Color = SheetAt(p.x, p.z).Theme == Theme.Coast ? new Color(0.78f, 0.77f, 0.73f, 1f) : SheetAt(p.x, p.z).Theme == Theme.Autumn || SheetAt(p.x, p.z).Theme == Theme.Snow ? new Color(0.34f, 0.21f, 0.12f, 1f) : Walls[k % 5], Seed = k });
             }
         }
 
@@ -685,7 +715,7 @@ namespace RallyCar
         {
             Vector3 lo = b.Center - b.Size * 0.5f, hi = b.Center + b.Size * 0.5f;
             m.Uv = Plain;
-            Color wall = new Color(Mathf.Min(1f, b.Color.r * 1.25f), Mathf.Min(1f, b.Color.g * 1.25f), Mathf.Min(1f, b.Color.b * 1.25f), 1f), tile = Map.Theme == Theme.Autumn ? new Color(0.20f, 0.13f, 0.10f, 1f) : Map.Theme == Theme.Coast ? new Color(0.16f, 0.36f, 0.52f, 1f) : new Color(0.48f, 0.22f, 0.13f, 1f), wood = new Color(0.25f, 0.16f, 0.10f, 1f), glass = new Color(0.10f, 0.13f, 0.16f, 1f);
+            Color wall = new Color(Mathf.Min(1f, b.Color.r * 1.25f), Mathf.Min(1f, b.Color.g * 1.25f), Mathf.Min(1f, b.Color.b * 1.25f), 1f), tile = SheetAt(b.Center.x, b.Center.z).Theme == Theme.Snow && Map.Explore ? new Color(0.90f, 0.92f, 0.95f, 1f) : SheetAt(b.Center.x, b.Center.z).Theme == Theme.Autumn ? new Color(0.20f, 0.13f, 0.10f, 1f) : SheetAt(b.Center.x, b.Center.z).Theme == Theme.Coast ? new Color(0.16f, 0.36f, 0.52f, 1f) : new Color(0.48f, 0.22f, 0.13f, 1f), wood = new Color(0.25f, 0.16f, 0.10f, 1f), glass = new Color(0.10f, 0.13f, 0.16f, 1f);
             m.Box(b.Center, b.Size, wall);
             // Telhado de duas águas com beiral.
             float over = 0.6f, ridge = hi.y + 2.1f;
@@ -703,8 +733,11 @@ namespace RallyCar
                 // Porta e janelas nas duas frentes.
                 Vector3 f = s * (k * (hs - over + 0.03f)), q = new Vector3(b.Center.x, lo.y, b.Center.z) + f;
                 m.Box(q + Vector3.up * 1.7f, new Vector3(1.1f, 2.4f, 0.08f), u, Vector3.up, s, wood);
+                // Janelas acesas quando anoitece, menos em algumas casas.
+                if (Map.Cycle && Noise.Hash((int)b.Center.x, (int)b.Center.z) < 0.8f) m.Uv = Props.NightGlow(9f);
                 m.Box(q + u * 2.8f + Vector3.up * 2.1f, new Vector3(1.4f, 1.1f, 0.08f), u, Vector3.up, s, glass);
                 m.Box(q - u * 2.8f + Vector3.up * 2.1f, new Vector3(1.4f, 1.1f, 0.08f), u, Vector3.up, s, glass);
+                m.Uv = Plain;
             }
             m.Box(t + u * (hu * 0.5f) + Vector3.up * 0.1f, new Vector3(0.7f, 1.6f, 0.7f), new Color(0.40f, 0.28f, 0.22f, 1f));
         }
@@ -810,13 +843,13 @@ namespace RallyCar
                 }
             }
 
-            float treeHeight = Vegetation.HeightOf(Map.Trees);
             foreach (Tile tile in Tiles)
             {
                 foreach (Tree t in tile.Trees)
                 {
                     if (t.Variant >= Vegetation.Variants) continue;
-                    float top = treeHeight * t.Scale.y;
+                    TreeKind kind = Flora[t.Flora].Trees;
+                    float top = Vegetation.HeightOf(kind) * t.Scale.y;
                     for (float s = 0.6f; s < top / slope * 1.15f; s += ShadeTexel)
                     {
                         float x = t.Position.x - sx * s, z = t.Position.z - sz * s;
@@ -824,7 +857,7 @@ namespace RallyCar
                         // Altura da árvore que a luz atravessa para chegar neste ponto do chão.
                         float cut = (Height(gi * 2, gj * 2) + s * slope - t.Position.y) / top;
                         if (cut > 1f) break;
-                        float r = Vegetation.Shape(Map.Trees, cut) * t.Scale.x;
+                        float r = Vegetation.Shape(kind, cut) * t.Scale.x;
                         if (r <= 0f) continue;
                         int reach = Mathf.CeilToInt(r / ShadeTexel);
                         for (int k = -reach; k <= reach; k++)
