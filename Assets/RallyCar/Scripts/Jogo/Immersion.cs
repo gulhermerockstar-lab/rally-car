@@ -35,6 +35,7 @@ namespace RallyCar
                 UnityEngine.AudioListener ear = UnityEngine.Object.FindFirstObjectByType<UnityEngine.AudioListener>();
                 if (ear == null) return;
                 glass = ear.gameObject.AddComponent<UnityEngine.AudioLowPassFilter>();
+                ear.gameObject.AddComponent<SoundLimiter>(); // depois do filtro
             }
             glass.enabled = amount > 0.01f;
             glass.cutoffFrequency = 20000f * UnityEngine.Mathf.Pow(1500f / 20000f, amount);

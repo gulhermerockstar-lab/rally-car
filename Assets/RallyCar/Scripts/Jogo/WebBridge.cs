@@ -14,6 +14,7 @@ namespace RallyCar
 #if UNITY_WEBGL && !UNITY_EDITOR
         [DllImport("__Internal")] static extern int RallyIsTouch();
         [DllImport("__Internal")] static extern void RallyEnterRace();
+        [DllImport("__Internal")] static extern float RallyMemory();
         [DllImport("__Internal")] static extern void RallyToggleFullscreen();
         [DllImport("__Internal")] static extern int RallyScreenMode();
         [DllImport("__Internal")] static extern float RallyInset(int side);
@@ -34,6 +35,8 @@ namespace RallyCar
         public static void NetState(string text) { RallyNetState(text); }
 
         public static bool IsTouch { get { return RallyIsTouch() != 0; } }
+        /// <summary>Memória do aparelho em GB; 0 quando não dá para saber.</summary>
+        public static float Memory { get { return RallyMemory(); } }
         /// <summary>No celular, tenta tela cheia e trava na horizontal ao começar a corrida.</summary>
         public static void EnterRace() { RallyEnterRace(); }
         public static void ToggleFullscreen() { RallyToggleFullscreen(); }
@@ -59,6 +62,7 @@ namespace RallyCar
         public static void Vibrate(int ms, int force) { if (web != null) web.CallStatic("vibrate", ms, force); }
 
         public static bool IsTouch { get { return true; } }
+        public static float Memory { get { return SystemInfo.systemMemorySize / 1024f; } }
         public static void EnterRace() { }
         public static void ToggleFullscreen() { }
         /// <summary>O aplicativo já ocupa a tela toda: o botão de tela cheia some.</summary>
@@ -67,6 +71,7 @@ namespace RallyCar
         public static Vector4 SafeInsets { get { return ScreenInsets(); } }
 #else
         public static bool IsTouch { get { return Application.isMobilePlatform; } }
+        public static float Memory { get { return SystemInfo.systemMemorySize / 1024f; } }
         public static void EnterRace() { }
         public static void ToggleFullscreen() { Screen.fullScreen = !Screen.fullScreen; }
         public static ScreenMode Mode { get { return Screen.fullScreen ? ScreenMode.Active : ScreenMode.Available; } }

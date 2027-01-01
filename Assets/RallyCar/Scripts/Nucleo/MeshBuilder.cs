@@ -166,21 +166,26 @@ namespace RallyCar
         public MeshBuilder Smoothed(float angle)
         {
             float limit = Mathf.Cos(angle * Mathf.Deg2Rad);
-            Dictionary<long, List<int>> shared = new Dictionary<long, List<int>>();
-            for (int i = 0; i < Vertices.Count; i++)
+            // Vértices no mesmo lugar em corrente (o seguinte de cada um), e não em uma lista por lugar: no navegador, milhares
+            // de listas pequenas enchem uma memória que nunca é devolvida.
+            int total = Vertices.Count;
+            Dictionary<long, int> places = new Dictionary<long, int>(total / 3);
+            int[] first = new int[total], after = new int[total];
+            for (int i = total - 1; i >= 0; i--)
             {
                 long k = Quantize(Vertices[i], 1000f);
-                List<int> list;
-                if (!shared.TryGetValue(k, out list)) shared[k] = list = new List<int>();
-                list.Add(i);
+                int head;
+                after[i] = places.TryGetValue(k, out head) ? head : -1;
+                places[k] = i;
             }
+            for (int i = 0; i < total; i++) first[i] = places[Quantize(Vertices[i], 1000f)];
             MeshBuilder m = new MeshBuilder();
             Dictionary<Key, int> welded = new Dictionary<Key, int>();
             int[] map = new int[Vertices.Count];
             for (int i = 0; i < Vertices.Count; i++)
             {
                 Vector3 sum = Vector3.zero;
-                foreach (int j in shared[Quantize(Vertices[i], 1000f)])
+                for (int j = first[i]; j >= 0; j = after[j])
                 {
                     if (Vector3.Dot(Normals[i], Normals[j]) < limit) continue;
                     // Peso pela área da face.

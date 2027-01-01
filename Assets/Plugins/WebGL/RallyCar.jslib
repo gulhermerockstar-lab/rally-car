@@ -7,6 +7,10 @@ mergeInto(LibraryManager.library, {
   RallyEnterRace: function () {
     if (window.rallyEnterRace) window.rallyEnterRace();
   },
+  // Memória do aparelho em GB, arredondada pelo navegador; 0 quando ele não diz (Safari e Firefox).
+  RallyMemory: function () {
+    return navigator.deviceMemory || 0;
+  },
   RallyToggleFullscreen: function () {
     if (window.rallyToggleFullscreen) window.rallyToggleFullscreen();
   },

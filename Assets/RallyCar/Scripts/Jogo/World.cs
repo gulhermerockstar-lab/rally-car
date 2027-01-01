@@ -449,10 +449,9 @@ namespace RallyCar
         Piece Fixed(string label, MeshBuilder data, Material material, bool solid)
         {
             Piece p = Take(label, material);
-            p.Near = Keep(data.ToMesh(label));
+            // Peça fixa não muda mais: basta a cópia da placa de vídeo, em formato menor. A sólida a física ainda lê.
+            p.Near = Keep(solid ? data.ToMesh(label) : data.ToSealed(label));
             Show(p, solid);
-            // Peça fixa não muda mais: basta a cópia da placa de vídeo.
-            if (!solid && Application.isPlaying) p.Near.UploadMeshData(true);
             return p;
         }
 

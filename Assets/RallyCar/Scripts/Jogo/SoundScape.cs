@@ -90,7 +90,7 @@ namespace RallyCar
             float night = race.Atmosphere.Night, rain = sky == Weather.Kind.Storm ? 1f : sky == Weather.Kind.Rain ? 0.65f : 0f, blow = sky == Weather.Kind.Storm ? 1f : sky == Weather.Kind.Snow ? 0.6f : 0f;
             falling = Mathf.MoveTowards(falling, rain, dt * 0.35f);
             // Correndo, o motor e o vento cobrem o resto.
-            float level = ControlSettings.Ambient * (1f - 0.55f * Mathf.Clamp01(race.Player.SpeedKmh / 160f)) * (1f - 0.45f * Ear.Inside) * (race.State == RaceState.Menu ? 0.8f : 1f);
+            float level = ControlSettings.Ambient * (1f - 0.55f * Mathf.Clamp01(race.Player.SpeedKmh / 160f)) * (1f - 0.45f * Ear.Inside) * SoundMix.Under(Ear.Duck, 0.7f) * (race.State == RaceState.Menu ? 0.8f : 1f);
             Bed(cityBed, ref city, town * (1f - 0.35f * night) * 0.62f * level, 0, dt);
             Bed(leavesBed, ref leaves, wood * (0.30f + 0.5f * blow) * level, 1, dt);
             Bed(windBed, ref breeze, Mathf.Clamp01(open + blow * 0.5f) * 0.50f * level, 2, dt);

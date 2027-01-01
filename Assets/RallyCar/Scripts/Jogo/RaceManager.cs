@@ -162,6 +162,23 @@ namespace RallyCar
         }
 
         // ------------------------------------------------------------ mapa
+        long heap;
+
+        /// <summary>
+        /// Um quadro da tela de carregamento: faz quantas etapas couberem em 45 ms, em vez de uma etapa (às vezes de 1 ms) por
+        /// quadro. Falso quando acabou. No navegador a memória só cresce: o que já foi usado na montagem é liberado no caminho.
+        /// </summary>
+        bool Work(IEnumerator work)
+        {
+            float stop = Time.realtimeSinceStartup + 0.045f;
+            bool more = true;
+            while (more && Time.realtimeSinceStartup < stop) more = work.MoveNext();
+            long now = GC.GetTotalMemory(false);
+            if (now < heap) heap = now; // o coletor já passou sozinho
+            if (now - heap > (GraphicsQuality.IsMobile ? 24L : 64L) << 20) { GC.Collect(); heap = now; }
+            return more;
+        }
+
         /// <summary>Troca de mapa: a tela de carregamento fica por cima enquanto o cenário é montado.</summary>
         public void LoadMap(int map, bool race, bool free)
         {
@@ -182,12 +199,13 @@ namespace RallyCar
             // Atrás dela nada se vê: sem desenhar o 3D, o mapa fica pronto bem mais cedo em aparelho fraco.
             World.Eye.enabled = false;
             loaded = map;
+            heap = GC.GetTotalMemory(false);
             MapInfo info = MapInfo.All[map];
             Weather.Begin(info, info.Snowfall);
             Atmosphere.Prepare(info, Weather.Now);
             IEnumerator sky = Atmosphere.Wait();
             IEnumerator work = World.Load(info, p => Loading = p);
-            while (work.MoveNext()) yield return null;
+            while (Work(work)) yield return null;
 
             Atmosphere.Apply(info);
             while (sky.MoveNext()) yield return null;
@@ -205,12 +223,13 @@ namespace RallyCar
             if (race)
             {
                 work = Ready(free);
-                while (work.MoveNext()) yield return null;
+                while (Work(work)) yield return null;
             }
             else ToMenu();
             World.Eye.enabled = true;
             World.ReviewAll();
             // O que sobrou da montagem sai da memória agora, e não no meio da corrida.
+            MeshExtensions.Trim();
             Resources.UnloadUnusedAssets();
             System.GC.Collect();
             yield return null;
@@ -422,7 +441,7 @@ namespace RallyCar
                 for (int i = 1; i < people; i++) { Dress(i, Net.Car(i), Net.Look(i), null); yield return null; }
             }
             IEnumerator pick = PickRivals(people, rivals, middle, Versus ? 0.35f : Profile.Parts(Shown).Stage, Versus ? Net.Level : (int)Profile.Level);
-            while (pick.MoveNext()) yield return null;
+            while (Work(pick)) yield return null;
             PickGrid();
             if (Free && !Versus && World.Traffic != null) foreach (int made in World.Traffic.Prepare()) yield return null;
             // Só depois de vestidos: um carro ligado sem ficha não tem física.
@@ -1060,6 +1079,7 @@ namespace RallyCar
             {
                 BestLap = p.LastLap;
                 PlayerPrefs.SetFloat(BestLapKey + Suffix, BestLap);
+                Profile.Later(); // mesmo que a corrida não termine
             }
             if (!p.Finished)
             {
