@@ -49,15 +49,15 @@ namespace RallyCar
         {
             CarMeshes near = new CarMeshes(spec, look, true), far = new CarMeshes(spec, look, false);
             MeshBuilder bodyFar = far.Body(), leftFar = far.Wheel(-1), rightFar = far.Wheel(1);
-            Mesh left = near.Wheel(-1).ToSealed("Roda esquerda"), right = near.Wheel(1).ToSealed("Roda direita"), a = leftFar.ToSealed("Roda esquerda leve"), b = rightFar.ToSealed("Roda direita leve");
-            if (steering == null) steering = CarMeshes.SteeringWheel().ToSealed("Volante");
+            Mesh left = near.Wheel(-1).ToMesh("Roda esquerda"), right = near.Wheel(1).ToMesh("Roda direita"), a = leftFar.ToMesh("Roda esquerda leve"), b = rightFar.ToMesh("Roda direita leve");
+            if (steering == null) steering = CarMeshes.SteeringWheel().ToMesh("Volante");
             return new Set
             {
-                // A carroceria amassa: a batida lê os vértices dela, então esta fica na memória.
+                // Todas ficam na memória: a batida e as peças que se soltam leem os vértices durante o jogo.
                 Body = near.Body().ToMesh("Carroceria"), BodyFar = bodyFar.ToMesh("Carroceria leve"),
                 Near = new[] { left, right, left, right }, Far = new[] { a, b, a, b },
-                Interior = near.Interior().ToSealed("Interior"), Steering = steering,
-                Distant = Whole(spec, bodyFar, leftFar, rightFar).ToSealed("Carro ao longe")
+                Interior = near.Interior().ToMesh("Interior"), Steering = steering,
+                Distant = Whole(spec, bodyFar, leftFar, rightFar).ToMesh("Carro ao longe")
             };
         }
 

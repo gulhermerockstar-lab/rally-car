@@ -20,7 +20,7 @@ namespace RallyCar
 
         /// <summary>
         /// Malha que não muda mais: depois de ir para a placa de vídeo, a cópia da memória é apagada. Não serve para quem lê os
-        /// vértices depois (carroceria, que amassa) nem para quem é preenchida de novo.
+        /// vértices depois (as de CarModels, que amassam e se soltam) nem para quem é preenchida de novo.
         /// </summary>
         public static Mesh ToSealed(this MeshBuilder data, string name)
         {
