@@ -644,7 +644,7 @@ namespace RallyCar
             if (PlayerInput.Pause && (Escape == null || !Escape())) SetPaused(State != RaceState.Paused);
             CameraRig.Front = PlayerInput.Front && State != RaceState.Paused;
             if (State == RaceState.Paused) return;
-            if (PlayerInput.Look.sqrMagnitude > 0.03f) TouchPad.Look += PlayerInput.Look * (190f * Time.unscaledDeltaTime);
+            if (PlayerInput.Look.sqrMagnitude > 0.03f) { TouchPad.Look += PlayerInput.Look * (190f * Time.unscaledDeltaTime); TouchPad.Parked = false; }
 
             if (PlayerInput.NextCamera && State != RaceState.Finished) {
                 CameraRig.Next();

@@ -11,6 +11,8 @@ namespace RallyCar
         /// <summary>Dedo ou mouse arrastando a câmera: graus andados desde o último quadro, e se continua encostado.</summary>
         public static Vector2 Look;
         public static bool Looking;
+        /// <summary>A câmera foi deixada virada pelo dedo ou mouse: fica ali até dois toques ou a troca de câmera. Center pede a volta.</summary>
+        public static bool Parked, Center;
 
         public static void Clear()
         {
