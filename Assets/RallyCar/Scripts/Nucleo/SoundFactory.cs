@@ -10,62 +10,14 @@ namespace RallyCar
     {
         public const int Rate = 22050;
         /// <summary>Laço de motor e o giro exato em que foi gravado; o tom é ajustado por RPM / Rpm.</summary>
-        public class EngineLoop { public float[] Data; public float Rpm; }
+        public class EngineLoop { public float[] Data; public float Rpm; public int Cycles; }
 
-        /// <summary>
-        /// Motor montado como no carro de verdade: cada queima solta um pulso de pressão que passa pelo escapamento,
-        /// e o escapamento ressoa sempre nas mesmas frequências, em qualquer giro. É isso que dá corpo ao som.
-        /// </summary>
+        /// <summary>Ronco do escapamento em um giro e uma carga; as outras camadas do motor estão em EngineSynth.</summary>
         /// <param name="load">0 = sem acelerador (abafado); 1 = carga total (aberto e rouco).</param>
-        public static EngineLoop Engine(CarSpec spec, float rpm, float load)
-        {
-            // Número inteiro de ciclos de duas voltas, para o laço fechar sem estalo.
-            int cycles = Mathf.Max(6, Mathf.RoundToInt(rpm / 120f * 0.75f));
-            int n = Mathf.RoundToInt(cycles * 120f / rpm * Rate);
-            float exact = cycles * 120f * Rate / n;
-            int fires = cycles * spec.Cylinders;
-            float[] dry = new float[n];
-            float decay = Mathf.Lerp(260f, 150f, load) * (0.7f + rpm / 9000f), hiss = Mathf.Lerp(0.10f, 0.55f, load) * (1f + spec.Loud * 0.9f);
-            for (int f = 0; f < fires; f++)
-            {
-                int cylinder = f % spec.Cylinders;
-                // Cilindros diferentes entre si: força e instante. "Rough" separa o borbulhar de um V8 do canto de um seis em linha.
-                float force = 1f + (Noise.Hash(cylinder, 61) - 0.5f) * 1.1f * spec.Rough + (Noise.Hash(f, 62) - 0.5f) * 0.16f;
-                float shift = (Noise.Hash(cylinder, 63) - 0.5f) * 0.42f * spec.Rough;
-                float start = (f + 0.5f + shift) * n / fires;
-                int from = Mathf.CeilToInt(start), length = Mathf.Min(n, (int)(Rate * 7f / decay));
-                for (int k = 0; k < length; k++)
-                {
-                    float t = (from + k - start) / Rate, e = Mathf.Exp(-t * decay) * Mathf.Clamp01(t * Mathf.Lerp(2500f, 6000f, load));
-                    float noise = Noise.Hash(f * 997 + k, 64) - 0.5f;
-                    // Pressão e, logo depois, a onda de retorno.
-                    dry[(from + k) % n] += force * e * (Mathf.Cos(t * decay * 1.9f) + noise * hiss);
-                }
-            }
-            // Escapamento e carroceria: ressonâncias fixas em hertz, mais graves em motor grande.
-            float size = 1f / spec.Depth;
-            float[] hertz = { 88f * size, 178f * size, 395f * size, 820f * size, 1750f }, gain = { 1.35f, 1.0f, 0.62f, Mathf.Lerp(0.16f, 0.42f, load) * (1f + 1.1f * spec.Loud), Mathf.Lerp(0.03f, 0.22f, load) * (1f + 1.8f * spec.Loud) };
-            // Escapamento aberto ronca mais grave no peito e mais áspero em cima.
-            gain[0] *= 1f + 0.35f * spec.Loud;
-            float[] wet = new float[n];
-            for (int i = 0; i < n; i++) wet[i] = dry[i] * Mathf.Lerp(0.22f, 0.55f, load);
-            for (int r = 0; r < hertz.Length; r++) Resonate(dry, wet, hertz[r], r < 2 ? 2.2f : 3.2f, gain[r]);
-            // Saturação leve: soma harmônicos e segura os picos, como um escapamento no limite.
-            float scale = Drive(wet, Mathf.Lerp(0.9f, 1.7f, load) * (1f + 0.55f * spec.Loud));
-            float low = 0f, cut = Mathf.Lerp(0.30f, 0.85f, load) + 0.12f * spec.Loud;
-            for (int pass = 0; pass < 2; pass++)
-                for (int i = 0; i < n; i++)
-                {
-                    float x = wet[i] * scale;
-                    x = x / Mathf.Sqrt(1f + x * x);
-                    low += (x - low) * cut;
-                    if (pass == 1) dry[i] = low;
-                }
-            return new EngineLoop { Data = Level(dry, 0.30f, 0.92f), Rpm = exact };
-        }
+        public static EngineLoop Engine(CarSpec spec, float rpm, float load) { return EngineSynth.Exhaust(spec, rpm, load); }
 
         /// <summary>Filtro ressonante aplicado em círculo: duas passagens, para o começo já ouvir o fim do laço.</summary>
-        static void Resonate(float[] from, float[] into, float hertz, float q, float gain)
+        public static void Resonate(float[] from, float[] into, float hertz, float q, float gain)
         {
             float w = 6.2831853f * hertz / Rate, alpha = Mathf.Sin(w) / (2f * q), a0 = 1f + alpha;
             float b = alpha / a0, a1 = -2f * Mathf.Cos(w) / a0, a2 = (1f - alpha) / a0;
@@ -80,23 +32,11 @@ namespace RallyCar
         }
 
         /// <summary>Fator que leva o volume médio do sinal até "level".</summary>
-        static float Drive(float[] a, float level)
+        public static float Drive(float[] a, float level)
         {
             float sum = 0f;
             for (int i = 0; i < a.Length; i++) sum += a[i] * a[i];
             return level / Mathf.Sqrt(Mathf.Max(sum / a.Length, 1e-9f));
-        }
-
-        /// <summary>Iguala o volume médio (o que se ouve) e garante um teto de pico, sem cortar a onda.</summary>
-        static float[] Level(float[] a, float rms, float peak)
-        {
-            float mean = 0f, max = 1e-6f;
-            for (int i = 0; i < a.Length; i++) mean += a[i];
-            mean /= a.Length;
-            for (int i = 0; i < a.Length; i++) { a[i] -= mean; max = Mathf.Max(max, Mathf.Abs(a[i])); }
-            float k = Mathf.Min(Drive(a, rms), peak / max);
-            for (int i = 0; i < a.Length; i++) a[i] *= k;
-            return a;
         }
 
         /// <summary>Assobio da turbina: agudo com ar por cima.</summary>
@@ -134,18 +74,22 @@ namespace RallyCar
             return Normalize(a, 0.8f);
         }
 
-        /// <summary>Estouro no escapamento ao tirar o pé em giro alto.</summary>
+        /// <summary>Estouro no escapamento ao tirar o pé em giro alto: estalo seco, sopro grave e o eco dentro do tubo.</summary>
         public static float[] Pop(int seed)
         {
-            int n = Rate * 16 / 100;
+            int n = Rate * 20 / 100, pipe = (int)(Rate * (0.0092f + 0.003f * Noise.Hash(seed, 74)));
             float[] a = new float[n];
-            float low = 0f, hertz = 95f + Noise.Hash(seed, 73) * 60f;
+            EngineSynth.Dice dice = new EngineSynth.Dice(80 + seed);
+            float low = 0f, hertz = 95f + Noise.Hash(seed, 73) * 60f, second = 0.022f + 0.02f * Noise.Hash(seed, 75);
             for (int i = 0; i < n; i++)
             {
-                float t = (float)i / Rate, w = Noise.Hash(i, 80 + seed) * 2f - 1f;
-                low += (w - low) * 0.45f;
-                a[i] = (Mathf.Sin(6.2831853f * hertz * t * (1f - t * 1.5f)) * Mathf.Exp(-t * 34f) * 1.2f + low * Mathf.Exp(-t * 60f) * 1.4f) * Mathf.Clamp01(t * 2500f) * Mathf.Clamp01((n - i) / 300f);
+                float t = (float)i / Rate, w = dice.Both(), late = t - second;
+                low += (w - low) * 0.55f;
+                float crack = w * Mathf.Exp(-t * 420f) * 1.1f + low * Mathf.Exp(-t * 75f) * 1.7f + (late > 0f ? low * Mathf.Exp(-late * 110f) * 0.8f : 0f);
+                float x = Mathf.Sin(6.2831853f * hertz * t * (1f - t * 1.5f)) * Mathf.Exp(-t * 30f) * 1.0f + crack;
+                a[i] = x + (i >= pipe ? a[i - pipe] * -0.42f : 0f);
             }
+            for (int i = 0; i < n; i++) a[i] = Shape(a[i] * 1.5f) * Mathf.Clamp01((n - i) / 400f);
             return Normalize(a, 0.9f);
         }
 
@@ -233,59 +177,26 @@ namespace RallyCar
             return Normalize(a, 0.6f);
         }
 
-        /// <summary>Neve sendo pisada pelos pneus: chiado grave com grãos.</summary>
-        public static float[] Rolling()
-        {
-            int n = Rate * 2, fade = Rate / 4;
-            float[] a = new float[n + fade];
-            float low = 0f, lower = 0f, grain = 0f;
-            for (int i = 0; i < a.Length; i++)
-            {
-                float w = Noise.Hash(i, 11) * 2f - 1f;
-                low += (w - low) * 0.22f;
-                lower += (low - lower) * 0.05f;
-                if (Noise.Hash(i, 12) > 0.996f) grain = 0.5f + Noise.Hash(i, 13);
-                grain *= 0.985f;
-                a[i] = (low - lower) * (0.55f + grain) + lower * 1.4f;
-            }
-            return Normalize(Loop(a, n, fade), 0.7f);
-        }
-
-        /// <summary>Derrapagem na neve: raspagem mais aguda e contínua.</summary>
-        public static float[] Skid()
-        {
-            int n = Rate * 2, fade = Rate / 4;
-            float[] a = new float[n + fade];
-            float x1 = 0f, x2 = 0f, slow = 0f;
-            for (int i = 0; i < a.Length; i++)
-            {
-                float w = Noise.Hash(i, 21) * 2f - 1f;
-                slow += (Noise.Hash(i, 22) * 2f - 1f - slow) * 0.002f;
-                // Ressonador perto de 1,1 kHz com leve variação.
-                float f = 0.31f + slow * 2.2f, r = 0.93f;
-                float y = w * 0.25f + 2f * r * Mathf.Cos(f) * x1 - r * r * x2;
-                x2 = x1;
-                x1 = y;
-                a[i] = y * 0.6f + w * 0.12f;
-            }
-            return Normalize(Loop(a, n, fade), 0.7f);
-        }
-
+        /// <summary>Ar correndo na lataria: sopro largo, com rajadas curtas e um assobio fraco nas frestas.</summary>
         public static float[] Wind()
         {
             int n = Rate * 4, fade = Rate;
             float[] a = new float[n + fade];
-            float l1 = 0f, l2 = 0f, gust = 0.5f;
+            EngineSynth.Dice dice = new EngineSynth.Dice(31);
+            float l1 = 0f, l2 = 0f, mid = 0f, gust = 0f, x1 = 0f, x2 = 0f;
             for (int i = 0; i < a.Length; i++)
             {
-                float w = Noise.Hash(i, 31) * 2f - 1f;
-                gust += (Noise.Hash(i / 2400, 32) - gust) * 0.0004f;
-                float k = 0.02f + gust * 0.05f;
-                l1 += (w - l1) * k;
-                l2 += (l1 - l2) * k;
-                a[i] = l2 * (0.5f + gust);
+                float w = dice.Both();
+                gust += (dice.Both() - gust) * 0.0005f;
+                l1 += (w - l1) * 0.035f;
+                l2 += (l1 - l2) * 0.08f;
+                mid += (w - mid) * 0.22f;
+                float y = w * 0.05f + 1.9202f * x1 - 0.9604f * x2; // fresta: por volta de 720 Hz
+                x2 = x1;
+                x1 = y;
+                a[i] = (l2 * 2.6f + (mid - l1) * 0.34f + y * 0.035f) * Mathf.Clamp(1f + gust * 16f, 0.35f, 1.9f);
             }
-            return Normalize(Loop(a, n, fade), 0.7f);
+            return EngineSynth.Even(Loop(a, n, fade), 0.17f);
         }
 
         /// <summary>Troca de marcha: clique metálico seguido do sopro da turbina.</summary>
@@ -305,23 +216,6 @@ namespace RallyCar
             return Normalize(a, 0.8f);
         }
 
-        /// <summary>Batida: pancada grave, lata e neve.</summary>
-        public static float[] Crash()
-        {
-            int n = Rate * 6 / 10;
-            float[] a = new float[n];
-            float low = 0f;
-            for (int i = 0; i < n; i++)
-            {
-                float t = (float)i / Rate, w = Noise.Hash(i, 51) * 2f - 1f;
-                low += (w - low) * 0.12f;
-                float thump = Mathf.Sin(6.2832f * (62f * t + 30f * (1f - Mathf.Exp(-t * 18f)) / 18f)) * Mathf.Exp(-t * 14f) * 1.3f;
-                float metal = (Mathf.Sin(t * 6.2832f * 417f) + Mathf.Sin(t * 6.2832f * 683f) + 0.7f * Mathf.Sin(t * 6.2832f * 1190f)) * Mathf.Exp(-t * 24f) * 0.28f;
-                a[i] = (thump + metal + low * Mathf.Exp(-t * 9f) * 2.2f) * Mathf.Clamp01((n - i) / 400f);
-            }
-            return Normalize(a, 0.95f);
-        }
-
         /// <summary>Bipe da largada e dos checkpoints.</summary>
         public static float[] Beep(float hertz, float seconds)
         {
@@ -336,7 +230,7 @@ namespace RallyCar
         }
 
         /// <summary>Emenda o fim no começo com transição suave.</summary>
-        static float[] Loop(float[] a, int n, int fade)
+        public static float[] Loop(float[] a, int n, int fade)
         {
             float[] o = new float[n];
             for (int i = 0; i < n; i++)
@@ -348,9 +242,9 @@ namespace RallyCar
             return o;
         }
 
-        static float Shape(float x) { return x / (1f + Mathf.Abs(x)); }
+        public static float Shape(float x) { return x / (1f + Mathf.Abs(x)); }
 
-        static float[] Normalize(float[] a, float peak)
+        public static float[] Normalize(float[] a, float peak)
         {
             float mean = 0f, max = 1e-6f;
             for (int i = 0; i < a.Length; i++) mean += a[i];

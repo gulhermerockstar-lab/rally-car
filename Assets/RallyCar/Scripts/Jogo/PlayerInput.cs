@@ -81,26 +81,29 @@ namespace RallyCar
                 Pause |= k.escapeKey.wasPressedThisFrame || k.pKey.wasPressedThisFrame;
             }
 
-            // Tecla é tudo ou nada: aqui ela vira um movimento suave, mais lento em alta velocidade.
-            float rate = Mathf.Lerp(4.2f, 2.3f, Mathf.Clamp01(speedKmh / 130f));
-            steer = Mathf.MoveTowards(steer, keySteer, dt * (keySteer == 0f || keySteer * steer < 0f ? rate * 1.9f : rate));
+            // Tecla é tudo ou nada: aqui ela vira um movimento suave, mais lento em alta velocidade. Um toque curto corrige
+            // pouco; segurando, a direção ganha embalo. Trocar de lado ou soltar volta depressa.
+            float rate = Mathf.Lerp(4.4f, 2.3f, Mathf.Clamp01(speedKmh / 130f)) * ControlSettings.Sensitivity;
+            bool back = keySteer == 0f || keySteer * steer < 0f;
+            steer = Mathf.MoveTowards(steer, keySteer, dt * rate * (back ? 1.9f : 0.72f + 0.55f * Mathf.Abs(steer)));
             throttle = Mathf.MoveTowards(throttle, keyThrottle * ThrottleLimit, dt * (keyThrottle > 0f ? 3.2f : 7f));
             brake = Mathf.MoveTowards(brake, keyBrake, dt * (keyBrake > 0f ? 3.5f : 8f));
 
             DriveInput d = new DriveInput { Steer = steer, Throttle = throttle, Brake = brake, Handbrake = hand };
             if (g != null)
             {
-                float x = g.leftStick.x.ReadValue();
-                x = Mathf.Sign(x) * Mathf.Pow(Mathf.Abs(x), 1.5f); // mais precisão perto do centro
+                float x = ControlSettings.Stick(g.leftStick.x.ReadUnprocessedValue());
                 if (Mathf.Abs(x) > Mathf.Abs(d.Steer)) d.Steer = x;
-                d.Throttle = Mathf.Max(d.Throttle, g.rightTrigger.ReadValue());
-                d.Brake = Mathf.Max(d.Brake, g.leftTrigger.ReadValue());
+                d.Throttle = Mathf.Max(d.Throttle, ControlSettings.Trigger(g.rightTrigger.ReadValue()));
+                d.Brake = Mathf.Max(d.Brake, ControlSettings.Trigger(g.leftTrigger.ReadValue()));
                 if (g.buttonSouth.isPressed) d.Handbrake = 1f;
                 ShiftUp |= g.rightShoulder.wasPressedThisFrame;
                 ShiftDown |= g.leftShoulder.wasPressedThisFrame;
                 Map |= g.dpad.down.wasPressedThisFrame;
                 Front |= g.rightStickButton.isPressed;
                 Look = g.rightStick.ReadValue();
+                if (Look.sqrMagnitude < 0.0225f) Look = Vector2.zero;
+                ToggleLine |= g.dpad.left.wasPressedThisFrame;
                 ToggleGearbox |= g.dpad.up.wasPressedThisFrame;
                 NextCamera |= g.buttonNorth.wasPressedThisFrame;
                 Respawn |= g.selectButton.wasPressedThisFrame;
