@@ -20,6 +20,18 @@ namespace RallyCar
         public float Spring = 38000f, Damper = 4200f, Travel = 0.24f, AntiRoll = 9000f, MassHeight = 0.36f;
         /// <summary>Quanto sofre menos na neve funda, na lama e na grama: 1 = nada.</summary>
         public float OffRoad;
+        /// <summary>Motor a diesel, e motor atrás da cabine (a batida que o machuca vem de trás).</summary>
+        public bool Diesel, RearEngine;
+
+        /// <summary>Tipo de motor, pela ficha e pelas peças montadas.</summary>
+        public EngineKind Engine { get { return Diesel ? EngineKind.Diesel : Turbo >= 0.6f ? EngineKind.Turbo : Cylinders >= 8 ? EngineKind.V8 : EngineKind.Aspirated; } }
+
+        /// <summary>
+        /// Diferenciais. Lock: quanto o do eixo consegue mandar para a roda que gira menos (0 = aberto, 1 = bloqueado).
+        /// Center: quanto o central passa de um eixo para o outro; só existe na tração integral.
+        /// </summary>
+        public float Lock { get { return OffRoad >= 0.5f ? 0.70f : Front <= 0f || Grip >= 1.08f ? 0.32f : 0.28f; } }
+        public float Center { get { return Front <= 0f || Front >= 1f ? 0f : OffRoad >= 0.5f ? 0.30f : 0.18f; } }
 
         // Som.
         public int Cylinders = 4;
@@ -133,7 +145,7 @@ namespace RallyCar
             new CarSpec
             {
                 Key = "buggy", Look = new[] { 2, 6, 0, 4, 4, 2 }, Brand = "CALANGO", Name = "DUNA 2", Kind = "BUGGY", Summary = "Só tubos e motor: salta como ninguém", Price = 5200,
-                Mass = 860f, Torque = 0.98f, Redline = 8200f, FinalDrive = 5.8f, Front = 0.35f, Grip = 0.98f, Brakes = 0.8f, SteerSlow = 38f, SteerFast = 14.5f,
+                RearEngine = true, Mass = 860f, Torque = 0.98f, Redline = 8200f, FinalDrive = 5.8f, Front = 0.35f, Grip = 0.98f, Brakes = 0.8f, SteerSlow = 38f, SteerFast = 14.5f,
                 Spring = 27000f, Damper = 3300f, Travel = 0.36f, AntiRoll = 6500f, MassHeight = 0.40f, OffRoad = 0.6f,
                 Cylinders = 4, Depth = 0.85f, Rough = 0.7f, Turbo = 0.2f, Wing = 0, Open = true, Lamps = 2, RoofLamps = true, Spare = true,
                 WheelRadius = 0.38f, TyreWidth = 0.28f, HalfTrack = 0.88f, FrontAxle = 1.32f, RearAxle = -1.22f, Arch = 0.45f, Lift = 0.10f,
@@ -148,7 +160,7 @@ namespace RallyCar
             new CarSpec
             {
                 Key = "classico", Look = new[] { 7, 1, 0, 4, 1, 1 }, Brand = "SOLARE", Name = "1968 CORSÁRIO", Kind = "CLÁSSICO", Summary = "Charme antigo e traseira solta", Price = 6500,
-                Mass = 980f, Torque = 0.90f, Redline = 7600f, FinalDrive = 4.9f, Front = 0f, Grip = 1.02f, Brakes = 0.92f, SteerSlow = 37f, SteerFast = 14f,
+                RearEngine = true, Mass = 980f, Torque = 0.90f, Redline = 7600f, FinalDrive = 4.9f, Front = 0f, Grip = 1.02f, Brakes = 0.92f, SteerSlow = 37f, SteerFast = 14f,
                 Spring = 30000f, Damper = 3400f, Travel = 0.25f, AntiRoll = 7000f, MassHeight = 0.34f,
                 Cylinders = 6, Depth = 1.05f, Rough = 0.6f, Turbo = 0f, Wing = 0, Round = true, Lamps = 2,
                 WheelRadius = 0.32f, TyreWidth = 0.20f, HalfTrack = 0.74f, FrontAxle = 1.20f, RearAxle = -1.16f, Arch = 0.395f,
@@ -163,7 +175,7 @@ namespace RallyCar
             new CarSpec
             {
                 Key = "prototipo", Look = new[] { 4, 5, 3, 0, 2, 4 }, Low = true, Brand = "KAIRÓS", Name = "K1 PROTO", Kind = "PROTÓTIPO", Summary = "O mais rápido de todos", Price = 12000,
-                Mass = 1080f, Torque = 1.38f, Redline = 8400f, FinalDrive = 4.75f, Grip = 1.12f, Brakes = 1.25f, SteerSlow = 34f, SteerFast = 13f,
+                RearEngine = true, Mass = 1080f, Torque = 1.38f, Redline = 8400f, FinalDrive = 4.75f, Grip = 1.12f, Brakes = 1.25f, SteerSlow = 34f, SteerFast = 13f,
                 Spring = 42000f, Damper = 5000f, Travel = 0.22f, AntiRoll = 13000f, MassHeight = 0.29f,
                 Cylinders = 5, Depth = 1f, Rough = 0.45f, Turbo = 1.3f, Wing = 4, Lamps = 0,
                 WheelRadius = 0.34f, TyreWidth = 0.27f, HalfTrack = 0.84f, FrontAxle = 1.34f, RearAxle = -1.30f, Arch = 0.43f,

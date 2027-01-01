@@ -13,7 +13,7 @@ namespace RallyCar
             new CarSpec
             {
                 Key = "hipercarro", Street = true, Brand = "KAIRÓS", Name = "ÉTER H1", Kind = "HIPERCARRO", Summary = "1300 cavalos: só para quem tem coragem", Price = 30000, Low = true, Look = new[] { 5, 2, 3, 7, 2, 0 },
-                Mass = 1420f, Torque = 3.05f, Redline = 8800f, FinalDrive = 3.45f, Front = 0.40f, Grip = 1.28f, Brakes = 1.7f, SteerSlow = 33f, SteerFast = 12f, AntiRoll = 18000f, Spring = 50000f, Damper = 6000f, Travel = 0.20f, MassHeight = 0.26f,
+                RearEngine = true, Mass = 1420f, Torque = 3.05f, Redline = 8800f, FinalDrive = 3.45f, Front = 0.40f, Grip = 1.28f, Brakes = 1.7f, SteerSlow = 33f, SteerFast = 12f, AntiRoll = 18000f, Spring = 50000f, Damper = 6000f, Travel = 0.20f, MassHeight = 0.26f,
                 Cylinders = 12, Depth = 1.25f, Rough = 0.3f, Turbo = 1.1f, Wing = 2, Lamps = 0,
                 WheelRadius = 0.36f, TyreWidth = 0.32f, HalfTrack = 0.88f, FrontAxle = 1.44f, RearAxle = -1.40f, Arch = 0.45f,
                 Keys = new[]
