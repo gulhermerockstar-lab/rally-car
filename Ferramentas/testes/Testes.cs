@@ -94,7 +94,8 @@ public static class Testes
                             built++;
                         }
                     }
-        Malha(CarMeshes.SteeringWheel(), "volante", box);
+        for (int i = 0; i < CarMeshes.Wheels; i++) Malha(CarMeshes.SteeringWheel(i), "volante " + i, box);
+        Malha(CarMeshes.Driver(), "piloto", box);
         return built + " montagens; maior carroceria " + most + " vértices de perto e " + far + " de longe";
     }
 

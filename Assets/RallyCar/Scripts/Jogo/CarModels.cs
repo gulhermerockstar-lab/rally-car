@@ -13,10 +13,10 @@ namespace RallyCar
         {
             public string Key;
             /// <summary>Near e Far: as quatro rodas, de perto e de longe.</summary>
-            public Mesh Body, BodyFar, Interior, Steering, Distant;
+            public Mesh Body, BodyFar, Interior, Steering, Driver, Distant;
             public Mesh[] Near, Far;
             public int Users;
-            /// <summary>As malhas só deste conjunto; o volante é de todos.</summary>
+            /// <summary>As malhas só deste conjunto; volante e piloto são de todos.</summary>
             public IEnumerable<Mesh> All() { yield return Body; yield return BodyFar; for (int i = 0; i < (Near[2] == Near[0] ? 2 : 4); i++) { yield return Near[i]; yield return Far[i]; } yield return Interior; yield return Distant; }
         }
 
@@ -52,21 +52,38 @@ namespace RallyCar
             return s;
         }
 
-        /// <summary>O volante é o mesmo em todos os carros.</summary>
-        static Mesh steering;
+        /// <summary>Volantes (corrida, rua e clássico) e piloto, divididos por todos os carros.</summary>
+        static readonly Mesh[] steering = new Mesh[CarMeshes.Wheels];
+        static Mesh driver;
+
+        /// <summary>Carroceria com um segundo grupo de triângulos, só das janelas: é o que CarInterior desenha como vidro transparente.</summary>
+        static Mesh Glazed(MeshBuilder data, CarSpec spec)
+        {
+            Mesh m = data.ToMesh("Carroceria");
+            float glass = spec.Model != null ? CarMeshes.Glass : CarMeshes.Canopy;
+            List<int> panes = new List<int>();
+            for (int i = 0; i < data.Triangles.Count; i += 3)
+                if (data.Uvs[data.Triangles[i]].y == glass) { panes.Add(data.Triangles[i]); panes.Add(data.Triangles[i + 1]); panes.Add(data.Triangles[i + 2]); }
+            if (panes.Count == 0) return m;
+            m.subMeshCount = 2;
+            m.SetTriangles(panes, 1);
+            return m;
+        }
 
         static Set Car(CarSpec spec, CarLook look)
         {
             CarMeshes near = new CarMeshes(spec, look, true), far = new CarMeshes(spec, look, false);
             MeshBuilder bodyFar = far.Body(), leftFar = far.Wheel(-1), rightFar = far.Wheel(1);
             Mesh left = near.Wheel(-1).ToMesh("Roda esquerda"), right = near.Wheel(1).ToMesh("Roda direita"), a = leftFar.ToMesh("Roda esquerda leve"), b = rightFar.ToMesh("Roda direita leve");
-            if (steering == null) steering = CarMeshes.SteeringWheel().ToMesh("Volante");
+            int wheel = CarMeshes.WheelOf(spec);
+            if (steering[wheel] == null) steering[wheel] = CarMeshes.SteeringWheel(wheel).ToMesh("Volante");
+            if (driver == null) driver = CarMeshes.Driver().ToMesh("Piloto");
             return new Set
             {
                 // Todas ficam na memória: a batida e as peças que se soltam leem os vértices durante o jogo.
-                Body = near.Body().ToMesh("Carroceria"), BodyFar = bodyFar.ToMesh("Carroceria leve"),
+                Body = Glazed(near.Body(), spec), BodyFar = bodyFar.ToMesh("Carroceria leve"),
                 Near = new[] { left, right, left, right }, Far = new[] { a, b, a, b },
-                Interior = near.Interior().ToMesh("Interior"), Steering = steering,
+                Interior = near.Interior().ToMesh("Interior"), Steering = steering[wheel], Driver = driver,
                 Distant = Whole(spec, bodyFar, leftFar, rightFar).ToMesh("Carro ao longe")
             };
         }
@@ -84,6 +101,13 @@ namespace RallyCar
         public static Mesh DistantOf(Mesh bodyFar)
         {
             for (int i = sets.Count - 1; i >= 0; i--) if (sets[i].BodyFar == bodyFar) return sets[i].Distant;
+            return null;
+        }
+
+        /// <summary>O conjunto que usa este interior.</summary>
+        public static Set Of(Mesh interior)
+        {
+            for (int i = sets.Count - 1; i >= 0; i--) if (sets[i].Interior == interior) return sets[i];
             return null;
         }
 
