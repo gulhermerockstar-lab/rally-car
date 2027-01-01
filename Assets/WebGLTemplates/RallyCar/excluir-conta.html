@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>Rally Car: excluir conta</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>body { max-width: 30em; margin: 0 auto; padding: 24px 20px 60px; font: 18px/1.5 system-ui, sans-serif; color: #16202c; background: #fff; } label { display: block; margin: 14px 0; } input { display: block; box-sizing: border-box; width: 100%; min-height: 48px; font: inherit; padding: 0 12px; border: 1px solid #66788c; border-radius: 6px; } button { font: inherit; font-weight: 700; min-height: 48px; padding: 0 20px; border: 0; border-radius: 6px; color: #fff; background: #b02417; } button:disabled { opacity: .5; } a { color: #b02417; } #aviso { font-weight: 700; }</style>
+</head>
+<body>
+  <h1>Excluir conta do Rally Car</h1>
+  <p>Apaga para sempre o gamertag, a senha, as moedas, os carros e os recordes da conta. Não fica nenhuma cópia no jogo e não dá para desfazer.</p>
+  <form id="f">
+    <label>Gamertag <input id="g" maxlength="16" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
+    <label>Senha <input id="s" type="password" maxlength="72" autocomplete="current-password" required></label>
+    <button id="b" type="submit">Excluir para sempre</button>
+  </form>
+  <p id="aviso" role="alert"></p>
+  <p><a href="privacidade.html">Política de privacidade</a></p>
+  <script src="servidor.js"></script>
+  <script>
+    (function () {
+      var $ = function (id) { return document.getElementById(id); }, server = window.rallyServidor;
+      function call(name, body) {
+        return fetch(server.url + "/rest/v1/rpc/rally_" + name, { method: "POST", headers: { "Content-Type": "application/json", apikey: server.chave }, body: JSON.stringify(body) })
+          .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); });
+      }
+      $("f").addEventListener("submit", function (e) {
+        e.preventDefault();
+        if (!confirm("Excluir a conta " + $("g").value.trim() + " para sempre?")) return;
+        $("b").disabled = true; $("aviso").textContent = "Excluindo";
+        call("entrar", { p_gamertag: $("g").value.trim(), p_senha: $("s").value })
+          .then(function (r) { return r.erro ? r : call("excluir_conta", { p_token: r.token, p_senha: $("s").value }); })
+          .then(function (r) { $("aviso").textContent = r.erro || "Conta excluída."; if (!r.erro) $("f").reset(); })
+          .catch(function () { $("aviso").textContent = "Sem conexão com o servidor. Tente de novo."; })
+          .then(function () { $("b").disabled = false; });
+      });
+    })();
+  </script>
+</body>
+</html>

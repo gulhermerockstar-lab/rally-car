@@ -24,3 +24,7 @@
 .vscode/
 .idea/
 .DS_Store
+/Assets/StreamingAssets/web/
+/Assets/StreamingAssets/web.meta
+*.keystore
+*.jks

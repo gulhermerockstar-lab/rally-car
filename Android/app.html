@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<!-- Página interna do aplicativo Android (Assets/Plugins/Android/RallyWeb.java). Usa os mesmos arquivos da página do navegador. -->
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>Rally Car</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <link rel="stylesheet" href="pagina.css">
+  <style>html, body { background: transparent; }</style>
+</head>
+<body>
+  <div id="unity-canvas" tabindex="-1"></div>
+  <section id="online" role="dialog" aria-modal="true" aria-labelledby="online-titulo" hidden>
+    <div class="folha">
+      <header><h2 id="online-titulo">ONLINE</h2><button id="online-fechar" type="button" aria-label="Fechar">✕</button></header>
+      <p id="online-aviso" role="alert" hidden></p>
+      <div id="online-corpo"></div>
+    </div>
+  </section>
+  <script>
+    window.rallyInstance = { SendMessage: function (who, method, text) { RallyAndroid.send(method, text === undefined ? "" : String(text)); } };
+    window.rallyPronto = function () { rallyOnline.jogoPronto(); rallyMusica.comecar(); };
+    window.rallyVolume = function (v) { rallyMusica.volume(parseFloat(v)); };
+    window.rallyFechar = function () { document.getElementById("online-fechar").click(); };
+  </script>
+  <script src="audio.js"></script>
+  <script src="servidor.js"></script>
+  <script src="online.js"></script>
+  <script>
+    (function () {
+      var panel = document.getElementById("online"), last = false;
+      new MutationObserver(function () { if (last !== !panel.hidden) { last = !panel.hidden; RallyAndroid.show(last); } }).observe(panel, { attributes: true, attributeFilter: ["hidden"] });
+      // Com o teclado aberto, o campo escolhido sobe para a parte visível.
+      window.addEventListener("resize", function () { var a = document.activeElement; if (a && a.tagName === "INPUT") a.scrollIntoView({ block: "center" }); });
+    })();
+  </script>
+</body>
+</html>

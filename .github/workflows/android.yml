@@ -1,0 +1,122 @@
+# Gera o aplicativo Android: RallyCar.aab (Play Store) e RallyCar.apk (instalar direto), e testa em um celular virtual.
+# Roda quando o número de Android/versao.txt muda, ou pela aba Actions > "Aplicativo Android" > Run workflow.
+# Os arquivos saem com assinatura de teste: a da loja é posta depois com a sua chave (Android/LEIA-ME.md).
+name: Aplicativo Android
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/**"]
+    paths: ["Android/versao.txt", "Android/teste/**"]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gerar:
+    name: Gerar com a Unity
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v6
+
+      # Mudou só o teste: o aplicativo já gerado é reaproveitado.
+      - name: Procurar um aplicativo pronto
+        id: jogo
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          soma=$(git ls-files -s -- Assets Packages ProjectSettings Android/app.html Android/versao.txt | sha256sum | cut -c1-16)
+          nome="rally-car-android-$soma"
+          echo "nome=$nome" >> "$GITHUB_OUTPUT"
+          echo "versao=$(tr -dc 0-9 < Android/versao.txt)" >> "$GITHUB_OUTPUT"
+          execucao=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$nome&per_page=20" --jq '[.artifacts[]|select(.expired|not)][0].workflow_run.id // empty')
+          if [ -n "$execucao" ] && gh run download "$execucao" -R "$GITHUB_REPOSITORY" -n "$nome" -D saida; then echo "pronto=sim" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Liberar espaço em disco
+        if: steps.jogo.outputs.pronto != 'sim'
+        run: sudo rm -rf /usr/local/lib/android/sdk/ndk /opt/ghc /usr/share/dotnet /opt/hostedtoolcache/CodeQL; df -h / | tail -1
+
+      - uses: actions/cache@v5
+        if: steps.jogo.outputs.pronto != 'sim'
+        with:
+          path: Library
+          key: library-android-${{ steps.jogo.outputs.nome }}-${{ github.run_id }}
+          restore-keys: library-android-
+
+      - uses: game-ci/unity-builder@v6
+        if: steps.jogo.outputs.pronto != 'sim'
+        env:
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          targetPlatform: Android
+          buildName: RallyCar
+          androidExportType: androidAppBundle
+          androidTargetSdkVersion: AndroidApiLevel36
+          buildMethod: RallyCar.EditorTools.AndroidBuild.Run
+          customParameters: -versao ${{ steps.jogo.outputs.versao }}
+          versioning: None
+          allowDirtyBuild: true
+
+      # O .apk sai do mesmo .aab que vai para a loja.
+      - name: Tirar o APK
+        if: steps.jogo.outputs.pronto != 'sim'
+        run: |
+          mkdir -p saida
+          cp "$(find build -name '*.aab' | head -1)" saida/RallyCar.aab
+          curl -sSfL -o bundletool.jar https://github.com/google/bundletool/releases/download/1.18.1/bundletool-all-1.18.1.jar
+          java -jar bundletool.jar build-apks --mode=universal --bundle=saida/RallyCar.aab --output=tudo.apks
+          unzip -p tudo.apks universal.apk > saida/RallyCar.apk
+          java -jar bundletool.jar dump manifest --bundle=saida/RallyCar.aab > saida/manifesto.xml
+          ls -la saida
+
+      - uses: actions/upload-artifact@v6
+        if: steps.jogo.outputs.pronto != 'sim'
+        with:
+          name: ${{ steps.jogo.outputs.nome }}
+          path: saida
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: apk-para-teste
+          path: saida/RallyCar.apk
+          retention-days: 3
+
+  testar:
+    name: Testar em um celular virtual
+    needs: gerar
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          name: apk-para-teste
+      - name: Ligar a aceleração do emulador
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Navegador do outro jogador
+        run: cd Android/teste && npm init -y > /dev/null && npm i playwright@1.56 > /dev/null && npx playwright install --with-deps chromium-headless-shell > /dev/null
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          disable-animations: true
+          script: bash Android/teste/emulador.sh
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: teste-android
+          path: fotos

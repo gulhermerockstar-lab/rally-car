@@ -249,6 +249,24 @@ begin
   return '{"ok":true}';
 end $$;
 
+-- Apaga a conta de vez: progresso, sessões e lugar na sala vão junto (on delete cascade). Exigência da Play Store.
+create or replace function public.rally_excluir_conta(p_token text, p_senha text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare c interno.contas := interno.quem(p_token, true);
+begin
+  if c.id is null then return interno.erro('sessao'); end if;
+  if c.admin then return interno.erro('Conta de administrador não pode ser excluída pelo jogo.'); end if;
+  if interno.muitas('troca', c.id::text, 8, interval '10 minutes') then return interno.erro('Muitas tentativas. Espere 10 minutos.'); end if;
+  if extensions.crypt(left(coalesce(p_senha, ''), 200), c.senha) <> c.senha then
+    perform interno.anotar('troca', c.id::text);
+    return interno.erro('A senha não confere.');
+  end if;
+  perform interno.fila();
+  perform interno.largar(c.id);
+  delete from interno.contas where id = c.id;
+  return '{"ok":true}';
+end $$;
+
 create or replace function public.rally_salvar(p_token text, p_dados text) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare c interno.contas := interno.quem(p_token); r integer;

@@ -165,7 +165,16 @@ namespace RallyCar
 
         /// <summary>30 quadros sempre iguais parecem mais lisos que 45 irregulares.</summary>
         public bool Halved { get { return Rate == 1 || Rate == 0 && PlayerPrefs.GetInt(SlowKey, 0) == 1; } }
-        void Pace() { QualitySettings.vSyncCount = Halved && !single ? 2 : 0; }
+        void Pace()
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            // No aplicativo, -1 quer dizer 30 por segundo: o ritmo é pedido pelo número.
+            QualitySettings.vSyncCount = 0;
+            Application.targetFrameRate = Halved && !single ? 30 : 60;
+#else
+            QualitySettings.vSyncCount = Halved && !single ? 2 : 0;
+#endif
+        }
 
         /// <summary>Em uma tela que já anda a 30 (economia de energia), "um quadro sim, outro não" daria 15: aí usa todos.</summary>
         void WatchPace()

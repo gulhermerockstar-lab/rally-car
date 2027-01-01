@@ -79,7 +79,7 @@
     page = name; drawn = "";
     $("online").hidden = false;
     warn("");
-    ({ desligado: off, entrar: login, trocar: change, conta: account, salas: rooms, sala: lobby })[name]();
+    ({ desligado: off, entrar: login, trocar: change, conta: account, excluir: erase, salas: rooms, sala: lobby })[name]();
     $("online").scrollTop = 0;
   }
   function close() {
@@ -131,7 +131,22 @@
   }
   function account() {
     put("CONTA", [el("p", {}, [tag(me)]), el("p", { textContent: me.admin ? "Administrador: moedas infinitas e comando em todas as salas." : "Moedas, carros e recordes ficam guardados nesta conta e aparecem em qualquer aparelho." }),
-      el("div", { className: "linha" }, [button("VOLTAR ÀS SALAS", function () { show("salas"); }, true), button("TROCAR SENHA", function () { show("trocar"); }), button("SAIR DA CONTA", logout)])]);
+      el("div", { className: "linha" }, [button("VOLTAR ÀS SALAS", function () { show("salas"); }, true), button("TROCAR SENHA", function () { show("trocar"); }), button("SAIR DA CONTA", logout), me.admin ? null : button("EXCLUIR CONTA", function () { show("excluir"); })]),
+      el("small", {}, [el("a", { href: "https://gulhermerockstar-lab.github.io/rally-car/privacidade.html", target: "_blank", rel: "noopener", textContent: "Política de privacidade" })])]);
+  }
+  function erase() {
+    var s = field("Senha", { type: "password", maxLength: 72 }, { autocomplete: "current-password" });
+    put("EXCLUIR CONTA", [el("p", { textContent: "A conta " + me.gamertag + " será apagada para sempre, com moedas, carros e recordes. Não dá para desfazer." }),
+      form([s.box, el("div", { className: "linha" }, [button("VOLTAR", function () { show("conta"); }), el("button", { type: "submit", className: "principal", textContent: "EXCLUIR PARA SEMPRE" })])], function () {
+        run("excluir_conta", { senha: s.input.value }, function () {
+          pending = ""; token = ""; write("rally.sessao", ""); me = null; room = null;
+          clearTimeout(pollTimer);
+          endNet();
+          game("AccountOut");
+          show("entrar");
+          warn("Conta excluída.");
+        });
+      })]);
   }
   function logout() {
     var wait = pending ? call("salvar", { dados: pending }) : Promise.resolve();

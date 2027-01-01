@@ -45,3 +45,4 @@ canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; o
 .folha .codigo { font-size: 40px; font-weight: 900; letter-spacing: .12em; line-height: 1.1; -webkit-user-select: text; user-select: text; }
 #online-fechar { width: 48px; padding: 0; }
 #online-aviso { background: #ffb53e; color: #0a1018; font-weight: 700; border-radius: 6px; padding: 10px 12px; }
+.folha a { color: #ffb53e; }

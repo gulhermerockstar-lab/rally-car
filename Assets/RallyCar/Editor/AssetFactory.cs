@@ -93,6 +93,8 @@ namespace RallyCar.EditorTools
             web.maxTextureSize = 1024;
             web.format = color ? TextureImporterFormat.ASTC_6x6 : TextureImporterFormat.ASTC_5x5;
             i.SetPlatformTextureSettings(web);
+            web.name = "Android";
+            i.SetPlatformTextureSettings(web);
             i.SaveAndReimport();
             return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
         }
@@ -126,6 +128,8 @@ namespace RallyCar.EditorTools
             web.overridden = true;
             web.maxTextureSize = 1024;
             web.format = TextureImporterFormat.ASTC_4x4; // o degradê do céu mostra faixas com mais compressão
+            importer.SetPlatformTextureSettings(web);
+            web.name = "Android";
             importer.SetPlatformTextureSettings(web);
             importer.SaveAndReimport();
             return AssetDatabase.LoadAssetAtPath<Texture2D>(path);

@@ -1,0 +1,18 @@
+#!/bin/bash
+# Instala o jogo no emulador, abre, fotografa e joga uma partida online contra um jogador no navegador.
+P=com.rallycar.game; mkdir -p fotos
+foto() { adb exec-out screencap -p > "fotos/$1.png"; }
+adb install -r RallyCar.apk || exit 1
+adb shell settings put global window_animation_scale 0
+adb shell settings put secure immersive_mode_confirmations confirmed
+adb logcat -c
+adb shell monkey -p $P -c android.intent.category.LAUNCHER 1 > /dev/null
+(adb logcat -v time > fotos/registro.txt) &
+for i in 1 2 3 4 5 6; do sleep 15; foto "abrir$i"; done
+timeout 900 node Android/teste/online.js; saida=$?
+foto fim
+adb shell dumpsys meminfo $P | head -40 > fotos/memoria.txt
+vivo=$(adb shell pidof $P)
+grep -E "FATAL|CRASH|Exception|RallyWeb|signal [0-9]+" fotos/registro.txt | tail -60
+echo "processo: ${vivo:-FECHOU}   online: $saida"
+[ -n "$vivo" ] && [ $saida -eq 0 ]
