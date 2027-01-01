@@ -25,14 +25,17 @@ namespace RallyCar
 
         const float Hold = 2.5f;
         float yaw, pitch, rest;
+        bool centering;
 
-        /// <summary>Gira a câmera pelo dedo, mouse ou analógico; andando, volta sozinha para trás do carro.</summary>
+        /// <summary>Gira a câmera pelo dedo, mouse ou analógico. Do dedo e do mouse ela fica onde foi deixada; do analógico, andando, volta sozinha.</summary>
         void Turn(float dt)
         {
             Vector2 move = TouchPad.Look;
             TouchPad.Look = Vector2.zero;
+            if (TouchPad.Center) { TouchPad.Center = TouchPad.Parked = false; centering = true; }
             if (Front)
             {
+                TouchPad.Parked = centering = false;
                 yaw = Mathf.LerpAngle(yaw, 180f, 1f - Mathf.Exp(-dt * 12f));
                 pitch = Mathf.Lerp(pitch, 0f, 1f - Mathf.Exp(-dt * 12f));
                 rest = Hold - 0.2f;
@@ -42,24 +45,26 @@ namespace RallyCar
             if (held)
             {
                 rest = 0f;
+                centering = false;
                 yaw = Mathf.Repeat(yaw + move.x + 180f, 360f) - 180f;
                 pitch = Mathf.Clamp(pitch - move.y * 0.5f, -22f, 50f);
             }
             else rest += dt;
             if (!Outside) yaw = Mathf.Clamp(yaw, -140f, 140f);
             // Parado ou destruído, a câmera fica onde foi deixada.
-            if (!held && rest > Hold && car.SpeedKmh > 8f && !car.Wrecked)
+            if (!held && (centering || !TouchPad.Parked && rest > Hold && car.SpeedKmh > 8f && !car.Wrecked))
             {
-                float k = 1f - Mathf.Exp(-dt * 4f);
+                float k = 1f - Mathf.Exp(-dt * (centering ? 9f : 4f));
                 yaw = Mathf.Lerp(yaw, 0f, k);
                 pitch = Mathf.Lerp(pitch, 0f, k);
                 if (Mathf.Abs(yaw) < 0.1f) yaw = 0f;
                 if (Mathf.Abs(pitch) < 0.1f) pitch = 0f;
+                if (yaw == 0f && pitch == 0f) centering = false;
             }
         }
 
         /// <summary>Volta a câmera para trás do carro.</summary>
-        void Straight() { yaw = pitch = 0f; rest = Hold; TouchPad.Look = Vector2.zero; }
+        void Straight() { yaw = pitch = 0f; rest = Hold; centering = TouchPad.Parked = TouchPad.Center = false; TouchPad.Look = Vector2.zero; }
 
         /// <summary>Altura do carro sem os pulinhos da suspensão. Acompanha ladeiras sem atraso, porque também aprende a velocidade de subida.</summary>
         float Ride(float y, float dt)

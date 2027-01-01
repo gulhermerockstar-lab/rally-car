@@ -69,7 +69,7 @@ O site precisa ser `https://`. Itch.io e GitHub Pages já são.
 | Subir e descer marcha (manual) | E / Q | RB / LB | + / – |
 | Automático ou manual | T | Direcional para cima | Menu ou pausa |
 | Câmera | C | Y / △ | CÂMERA |
-| Girar a câmera | Arrastar com o mouse; V mostra a frente | Analógico direito; apertado, mostra a frente | Arrastar o dedo fora dos botões |
+| Girar a câmera | Arrastar com o mouse (fica onde parar; dois cliques centralizam); V mostra a frente | Analógico direito; apertado, mostra a frente | Arrastar o dedo fora dos botões (fica onde parar; dois toques centralizam) |
 | Voltar à pista ou restaurar o carro | R | Select | PISTA ou o botão grande que aparece quando o carro está preso ou perdido |
 | Abrir o mapa (mundo aberto) | M | Direcional para baixo | Toque no mapinha |
 | Traçado ideal | L | Direcional para a esquerda | Tela de mapas ou Opções |

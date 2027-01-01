@@ -188,16 +188,26 @@ namespace RallyCar
     public class LookArea : MonoBehaviour, IPointerDownHandler, IDragHandler, IPointerUpHandler
     {
         int finger = int.MinValue;
+        float tapped = -9f;
+        bool dragged;
 
         void OnDisable() { finger = int.MinValue; TouchPad.Looking = false; }
-        public void OnPointerDown(PointerEventData e) { if (finger == int.MinValue) finger = e.pointerId; }
-        public void OnPointerUp(PointerEventData e) { if (e.pointerId == finger) { finger = int.MinValue; TouchPad.Looking = false; } }
+        public void OnPointerDown(PointerEventData e) { if (finger == int.MinValue) { finger = e.pointerId; dragged = false; } }
+        public void OnPointerUp(PointerEventData e)
+        {
+            if (e.pointerId != finger) return;
+            finger = int.MinValue;
+            TouchPad.Looking = false;
+            if (dragged) { tapped = -9f; return; }
+            // Dois toques rápidos: a câmera volta para trás do carro.
+            if (Time.unscaledTime - tapped < 0.4f) { TouchPad.Center = true; tapped = -9f; } else tapped = Time.unscaledTime;
+        }
 
         public void OnDrag(PointerEventData e)
         {
             if (e.pointerId != finger) return;
             // Metade da altura da tela dá meia volta.
-            TouchPad.Looking = true;
+            TouchPad.Looking = TouchPad.Parked = dragged = true;
             TouchPad.Look += e.delta * (360f / Mathf.Max(1, Screen.height));
         }
     }
