@@ -267,13 +267,20 @@ begin
   return '{"ok":true}';
 end $$;
 
-create or replace function public.rally_salvar(p_token text, p_dados text) returns jsonb
+-- p_revisao é a versão que o aparelho conhece. Se outro aparelho gravou depois dela, nada é trocado: volta a conta atual e o
+-- jogo junta as duas. Sem p_revisao (versões antigas do jogo), grava por cima como antes.
+drop function if exists public.rally_salvar(text, text);
+create or replace function public.rally_salvar(p_token text, p_dados text, p_revisao integer default null) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare c interno.contas := interno.quem(p_token); r integer;
 begin
   if c.id is null then return interno.erro('sessao'); end if;
   if p_dados is null or length(p_dados) > 8000 or p_dados !~ '^rally\.moedas=[0-9]{1,8}(\n|$)' then return interno.erro('Progresso inválido.'); end if;
-  update interno.contas set dados = p_dados, revisao = revisao + 1 where id = c.id returning revisao into r;
+  update interno.contas set dados = p_dados, revisao = revisao + 1 where id = c.id and (p_revisao is null or revisao = p_revisao) returning revisao into r;
+  if r is null then
+    select k.* into c from interno.contas k where k.id = c.id;
+    return interno.resposta(c, p_token) || jsonb_build_object('conflito', true);
+  end if;
   return jsonb_build_object('revisao', r);
 end $$;
 

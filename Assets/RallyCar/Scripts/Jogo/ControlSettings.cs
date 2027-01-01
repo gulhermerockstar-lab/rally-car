@@ -47,7 +47,9 @@ namespace RallyCar
         /// <param name="v">De 0 a 1 na barra.</param>
         public static void SetSensitivity(float v, bool done) { sense = Mathf.Lerp(MinSense, MaxSense, v); Save(SenseKey, sense, done); }
         public static void SetDeadZone(float v, bool done) { dead = v * MaxDead; Save(DeadKey, dead, done); }
-        public static void SetAmbient(float v, bool done) { ambient = v; Save(AmbientKey, ambient, done); }
+        public static void SetAmbient(float v, bool done) { ambient = v; Save(AmbientKey, ambient, done); if (done) Profile.Touch(); }
+        /// <summary>Os valores guardados mudaram por fora (entrou em uma conta): lê de novo.</summary>
+        public static void Forget() { read = false; }
         public static void SetTiltLevel(float v) { level = Mathf.Clamp(v, -35f, 35f); Save(LevelKey, level, true); }
         public static void ToggleRumble() { rumble = !Rumble; Save(RumbleKey, rumble ? 1 : 0); Shake(0.6f, 0.6f, 200); }
         public static void TogglePanel() { panel = SimplePanel ? 0 : 1; Save(PanelKey, panel); }

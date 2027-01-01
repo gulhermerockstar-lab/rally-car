@@ -25,10 +25,10 @@
     var body = {}, stop = window.AbortController ? new AbortController() : null, timer = stop && setTimeout(function () { stop.abort(); }, 12000);
     if (name !== "entrar" && name !== "criar_conta") body.p_token = token;
     for (var k in args || {}) body["p_" + k] = args[k];
-    return fetch(base + "/rest/v1/rpc/rally_" + name, { method: "POST", headers: { "Content-Type": "application/json", apikey: key }, body: JSON.stringify(body), signal: stop ? stop.signal : undefined, keepalive: name === "sair_sala" })
-      .then(function (r) { if (!r.ok) throw new Error("banco " + r.status); return r.json(); })
+    return fetch(base + "/rest/v1/rpc/rally_" + name, { method: "POST", headers: { "Content-Type": "application/json", apikey: key }, body: JSON.stringify(body), signal: stop ? stop.signal : undefined, keepalive: name === "sair_sala" || name === "salvar" })
+      .then(function (r) { if (!r.ok) { var e = new Error("banco " + r.status); e.codigo = r.status; throw e; } return r.json(); })
       .then(function (r) { clearTimeout(timer); return r || { erro: "O servidor não respondeu direito." }; },
-        function (e) { clearTimeout(timer); console.warn("Rally Car online: " + e.message); return { erro: "Sem conexão com o servidor. Confira a internet e tente de novo.", rede: true }; });
+        function (e) { clearTimeout(timer); console.warn("Rally Car online: " + e.message); return { erro: "Sem conexão com o servidor. Confira a internet e tente de novo.", rede: true, codigo: e.codigo }; });
   }
   // Mostra o erro na tela; sessão vencida volta para a entrada.
   function run(name, args, done) {
@@ -113,7 +113,8 @@
     show("salas");
   }
   function enter(r) {
-    me = { gamertag: r.gamertag, admin: r.admin, trocar: false };
+    pending = ""; // pode ser de outra conta; o que faltar desta, o jogo manda de novo
+    me = { gamertag: r.gamertag, admin: r.admin, trocar: false, revisao: r.revisao };
     game("AccountIn", r.gamertag + ";" + (r.admin ? 1 : 0) + ";" + r.revisao + ";" + (r.poder ? 1 : 0) + "\n" + (r.dados || ""));
   }
 
@@ -149,9 +150,13 @@
       })]);
   }
   function logout() {
-    var wait = pending ? call("salvar", { dados: pending }) : Promise.resolve();
+    // O que mudou agora há pouco sobe antes de a sessão acabar; se não der, o jogo guarda no aparelho para a próxima entrada.
+    var old = token, who = me;
+    game("SaveNow");
+    var left = pending;
     pending = "";
-    wait.then(function () { return call("sair"); });
+    lastSave.then(function () { return left ? call("salvar", plain ? { token: old, dados: left } : { token: old, dados: left, revisao: who.revisao }) : null; })
+      .then(function () { return call("sair", { token: old }); });
     token = ""; write("rally.sessao", ""); me = null; room = null;
     endNet();
     game("AccountOut");
@@ -398,18 +403,24 @@
   function endNet() { endRace(); hang(); }
 
   // ---------------------------------------------------------------- gravação do progresso
-  var pending = "", saving = false;
+  var pending = "", saving = false, asked = 0, plain = false, lastSave = Promise.resolve();
   function flushSave() {
     if (!pending || saving || !token || !me || me.trocar) return;
-    var data = pending;
+    var data = pending, number = asked, who = me, args = { dados: data };
+    // A revisão impede gravar por cima do que outro aparelho salvou; um banco ainda sem ela responde 404.
+    if (!plain) args.revisao = me.revisao;
     pending = ""; saving = true;
-    call("salvar", { dados: data }).then(function (r) {
+    lastSave = call("salvar", args).then(function (r) {
       saving = false;
+      if (!r.erro && !r.conflito && r.revisao !== undefined) who.revisao = r.revisao;
+      if (me !== who) { flushSave(); return; } // saiu ou trocou de conta no meio
       if (r.erro === "sessao") { expired(); return; }
+      if (r.codigo === 404 && !plain) { plain = true; if (!pending) pending = data; flushSave(); return; }
       if (r.rede) { if (!pending) pending = data; setTimeout(flushSave, 10000); return; }
       // Recusado pelo banco: avisa e guarda; a próxima gravação do jogo tenta de novo.
       if (r.erro) { if (!pending) pending = data; warn("O progresso não foi salvo na conta: " + r.erro); return; }
-      if (r.revisao !== undefined) game("AccountSaved", r.revisao);
+      if (r.conflito) { enter(r); return; } // o jogo junta os dois e grava de novo
+      if (r.revisao !== undefined) game("AccountSaved", r.revisao + ";" + number);
       flushSave();
     });
   }
@@ -425,7 +436,7 @@
       if (room) { show("sala"); poll(0); return; }
       show("salas");
     },
-    salvar: function (data) { pending = data; flushSave(); },
+    salvar: function (data) { asked++; if (!me) return; pending = data; flushSave(); },
     evento: function (text) {
       var p = text.split(";");
       if (p[0] === "carro") car(p.slice(1).join(";"));
@@ -446,17 +457,18 @@
       var now = Date.now();
       if (relay && now - race.sent > 220) { race.sent = now; say({ t: "p", d: text }); }
     },
-    jogoPronto: function () { if (ready && token) restore(false); },
+    jogoPronto: function () { if (ready && token && !me) restore(false); },
     situacao: function () { return { conta: me, sala: room && room.codigo, corrida: race && { largou: race.went, ligacoes: Object.keys(race.others).map(function (s) { var c = race.others[s].ch; return s + ":" + (c ? c.readyState : "canal"); }) } }; }
   };
   // Sessão guardada no aparelho: entra sozinho ao abrir o jogo.
+  var again = 0;
   function restore(visible) {
     if (visible) busy(true);
     call("minha_conta").then(function (r) {
       if (visible) busy(false);
       if (me) return;
       if (r.erro === "sessao") { expired(); return; }
-      if (r.erro) { if (page === "entrar") warn(r.erro); return; }
+      if (r.erro) { if (page === "entrar") warn(r.erro); if (r.rede) { clearTimeout(again); again = setTimeout(function () { if (token && !me) restore(false); }, 15000); } return; }
       if (r.trocar_senha) me = { gamertag: r.gamertag, admin: r.admin, trocar: true }; else enter(r);
       if (page === "entrar") show(me.trocar ? "trocar" : "salas");
     });
@@ -472,5 +484,7 @@
     }, true);
   });
   window.addEventListener("pagehide", function () { if (room) { say({ t: "saiu" }); call("sair_sala"); } });
-  window.addEventListener("online", flushSave);
+  window.addEventListener("online", function () { if (ready && token && !me) restore(false); else flushSave(); });
+  // Página escondida ou fechando: o jogo entrega na hora o que ia juntar por mais alguns segundos.
+  ["visibilitychange", "pagehide"].forEach(function (n) { (n === "pagehide" ? window : document).addEventListener(n, function () { if (me && (n === "pagehide" || document.hidden)) game("SaveNow"); }); });
 })();

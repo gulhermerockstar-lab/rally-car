@@ -193,7 +193,9 @@ namespace UnityEngine
 
     public static class PlayerPrefs
     {
-        static readonly Dictionary<string, object> all = new Dictionary<string, object>();
+        static Dictionary<string, object> all = new Dictionary<string, object>();
+        /// <summary>Troca os dados pelos de outro aparelho e devolve os de antes.</summary>
+        public static Dictionary<string, object> Swap(Dictionary<string, object> other) { Dictionary<string, object> old = all; all = other; return old; }
         public static void DeleteAll() { all.Clear(); }
         public static void DeleteKey(string k) { all.Remove(k); }
         public static bool HasKey(string k) { return all.ContainsKey(k); }

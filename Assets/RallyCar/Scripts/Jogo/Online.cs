@@ -40,6 +40,8 @@ namespace RallyCar
         int sequence;
         bool leading;
         bool wantSave;
+        /// <summary>Gravações pedidas à página desde que o jogo abriu; ela devolve o número da que o banco confirmou.</summary>
+        int asked;
 
         /// <summary>Verdadeiro em uma corrida entre jogadores.</summary>
         public bool Active { get; private set; }
@@ -123,13 +125,36 @@ namespace RallyCar
             Refresh();
         }
 
-        /// <summary>A página confirma que gravou no banco e informa a revisão nova.</summary>
+        /// <summary>A página confirma que gravou no banco: revisão nova;número do pedido. Se já há um pedido mais novo, ainda falta gravar.</summary>
         [Preserve]
-        public void AccountSaved(string revision)
+        public void AccountSaved(string data)
         {
+            string[] p = data.Split(';');
             int r;
-            if (Tag.Length > 0 && int.TryParse(revision, out r)) Profile.MarkSaved(r, !wantSave);
+            if (Tag.Length > 0 && int.TryParse(p[0], out r)) Profile.MarkSaved(r, !wantSave && (p.Length < 2 || Part(p, 1) == asked));
         }
+
+        /// <summary>
+        /// Grava já o que está esperando: a página ou o aplicativo pode fechar. Chamado pelo próprio jogo ao perder o foco e pela
+        /// página ao ser escondida, fechada ou ao sair da conta.
+        /// </summary>
+        [Preserve]
+        public void SaveNow()
+        {
+            Profile.Flush();
+            if (wantSave) Save();
+        }
+
+        void Save()
+        {
+            wantSave = false;
+            if (Tag.Length == 0) return;
+            asked++;
+            WebBridge.SaveAccount(Profile.Send());
+        }
+
+        void OnApplicationFocus(bool focus) { if (!focus) SaveNow(); }
+        void OnApplicationPause(bool pause) { if (pause) SaveNow(); }
 
         /// <summary>Volta do painel: atualiza o carro mostrado na sala.</summary>
         [Preserve]
@@ -137,6 +162,9 @@ namespace RallyCar
 
         void Refresh()
         {
+            // As preferências de som vieram junto com a conta.
+            ControlSettings.Forget();
+            WebBridge.Music(Profile.MusicVolume * Profile.Volume);
             race.ReadRecords();
             if (race.State == RaceState.Menu) race.ShowCar(Profile.Car);
             if (AccountChanged != null) AccountChanged();
@@ -154,8 +182,7 @@ namespace RallyCar
         {
             Deliver();
             if (!wantSave || Time.unscaledTime < saveAt) return;
-            wantSave = false;
-            WebBridge.SaveAccount(Profile.Export());
+            Save();
         }
 
         // ------------------------------------------------------------ avisos que chegam durante o carregamento

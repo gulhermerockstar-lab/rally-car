@@ -6,7 +6,7 @@ using RallyCar;
 using UnityEngine;
 
 /// <summary>Cada método "Testa..." é um teste: falha ao lançar uma exceção.</summary>
-public static class Testes
+public static partial class Testes
 {
     static int checks;
 

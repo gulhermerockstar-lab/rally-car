@@ -1060,6 +1060,7 @@ namespace RallyCar
             {
                 BestLap = p.LastLap;
                 PlayerPrefs.SetFloat(BestLapKey + Suffix, BestLap);
+                Profile.Later(); // mesmo que a corrida não termine
             }
             if (!p.Finished)
             {
