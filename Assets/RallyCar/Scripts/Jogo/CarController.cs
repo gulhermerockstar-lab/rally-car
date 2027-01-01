@@ -484,7 +484,7 @@ namespace RallyCar
             for (int i = 0; i < 4; i++)
             {
                 WheelCollider w = Wheels[i];
-                if (Tyres[i] == Tyre.Lost) { w.motorTorque = 0f; w.brakeTorque = Spec.Mass * 0.9f; continue; }
+                if (Tyres[i] == Tyre.Lost) { w.motorTorque = 0f; w.brakeTorque = limp <= 0f ? Spec.Mass * 0.9f : 0f; Scrape(w, 1f); continue; }
                 bool rear = i >= 2;
                 float rolling = w.rpm * RpmToRad * w.radius;
                 float slip = (rolling - ForwardSpeed) / Mathf.Max(Mathf.Abs(ForwardSpeed), 4f);
@@ -506,10 +506,22 @@ namespace RallyCar
                 // Parado e sem comando: segura o carro em ladeira.
                 else if (throttle < 0.02f && EffectiveBrake < 0.02f && Mathf.Abs(ForwardSpeed) < 0.5f) brake += 400f;
                 // Pneu murcho rola pesado e puxa o carro para o lado dele.
-                if (Tyres[i] == Tyre.Burst) brake += Spec.Mass * 0.22f;
+                if (Tyres[i] == Tyre.Burst) Scrape(w, 0.7f);
                 if (limp <= 0f) brake += Spec.Mass * 1.2f;
                 w.brakeTorque = brake;
             }
+        }
+
+        /// <summary>
+        /// Cubo no chão ou pneu murcho seguram o carro daquele lado, em m/s² do peso dele. Não pode ser freio: com qualquer
+        /// roda freada, a física da Unity prende o carro parado no lugar e ele não arranca mais.
+        /// </summary>
+        void Scrape(WheelCollider w, float drag)
+        {
+            Vector3 at = w.transform.position, v = Body.GetPointVelocity(at);
+            v.y = 0f;
+            float speed = v.magnitude;
+            if (speed > 0.05f && GroundedWheels > 0) Body.AddForceAtPosition(v * (-Body.mass * drag * Mathf.Clamp01(speed / 2f) / speed), at - transform.up * (Spec.WheelRadius * 0.8f));
         }
 
         /// <summary>Na largada o motor responde ao acelerador, mas o carro não sai do lugar.</summary>
