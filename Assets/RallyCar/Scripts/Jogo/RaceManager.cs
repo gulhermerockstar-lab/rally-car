@@ -354,6 +354,9 @@ namespace RallyCar
             for (int i = 0; i < Racers; i++) order[i] = i;
             if (Versus) Array.Sort(order, (a, b) => Net.Row(a).CompareTo(Net.Row(b)));
             for (int k = 0; k < Racers; k++) rows[order[k]] = grid[k];
+            if (!Free || Versus) return;
+            // No passeio os outros saem na hora: atrás de quem ainda está parado, batiam na traseira dele.
+            for (int k = 1; k < Racers; k++) if (rows[k] == Racers - 1) { rows[k] = rows[0]; rows[0] = Racers - 1; break; }
         }
 
         /// <summary>Grid de dois em dois, na ordem sorteada.</summary>
