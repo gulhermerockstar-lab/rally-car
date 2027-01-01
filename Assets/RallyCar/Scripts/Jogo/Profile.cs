@@ -158,7 +158,10 @@ namespace RallyCar
 
         public static void ResetLook(int car)
         {
-            looks[car] = CarLook.For(CarSpec.All[car]);
+            // As peças do criador têm o botão delas: aqui só voltam as cores e os acessórios.
+            CarLook old = looks[car], look = CarLook.For(CarSpec.All[car]);
+            look.Nose = old.Nose; look.Tail = old.Tail; look.Cab = old.Cab; look.Kit = old.Kit; look.Armor = old.Armor; look.Spikes = old.Spikes;
+            looks[car] = look;
             SaveLook(car);
         }
 
