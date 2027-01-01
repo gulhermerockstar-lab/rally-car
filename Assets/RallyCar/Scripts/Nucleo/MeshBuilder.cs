@@ -202,6 +202,71 @@ namespace RallyCar
             return m;
         }
 
+        /// <summary>
+        /// Versão para longe: junta em um ponto só tudo que cai no mesmo cubo de "cell" metros e joga fora os triângulos que
+        /// somem com isso. Cada lado da peça guarda a sua normal e a sua cor, para a luz continuar batendo igual.
+        /// </summary>
+        public MeshBuilder Reduced(float cell)
+        {
+            Dictionary<long, int> places = new Dictionary<long, int>();
+            List<Vector3> sums = new List<Vector3>();
+            List<int> counts = new List<int>();
+            int[] place = new int[Vertices.Count];
+            for (int i = 0; i < Vertices.Count; i++)
+            {
+                long k = Quantize(Vertices[i], 1f / cell);
+                int at;
+                if (!places.TryGetValue(k, out at)) { places[k] = at = sums.Count; sums.Add(Vector3.zero); counts.Add(0); }
+                place[i] = at;
+                sums[at] += Vertices[i];
+                counts[at]++;
+            }
+            MeshBuilder m = new MeshBuilder() { Floor = Floor };
+            Dictionary<Key, int> welded = new Dictionary<Key, int>();
+            int[] map = new int[Vertices.Count];
+            for (int i = 0; i < map.Length; i++) map[i] = -1;
+            HashSet<Key> made = new HashSet<Key>();
+            for (int t = 0; t + 2 < Triangles.Count; t += 3)
+            {
+                int a = place[Triangles[t]], b = place[Triangles[t + 1]], c = place[Triangles[t + 2]];
+                if (a == b || b == c || a == c) continue;
+                Vector3 pa = sums[a] / counts[a], pb = sums[b] / counts[b], pc = sums[c] / counts[c], face = Vector3.Cross(pb - pa, pc - pa);
+                if (face.sqrMagnitude < 1e-10f) continue;
+                // O mesmo triângulo, começando por qualquer uma das pontas, só entra uma vez.
+                int low = Mathf.Min(a, Mathf.Min(b, c));
+                Key same;
+                same.P = low == a ? (long)b << 32 | (uint)c : low == b ? (long)c << 32 | (uint)a : (long)a << 32 | (uint)b;
+                same.N = low;
+                same.C = 0;
+                if (!made.Add(same)) continue;
+                for (int k = 0; k < 3; k++)
+                {
+                    int i = Triangles[t + k];
+                    if (map[i] < 0)
+                    {
+                        Vector3 n = Normals[i];
+                        float x = Mathf.Abs(n.x), y = Mathf.Abs(n.y), z = Mathf.Abs(n.z);
+                        Color o = Colors[i];
+                        Key key;
+                        key.P = place[i];
+                        key.N = x >= y && x >= z ? n.x > 0f ? 0 : 1 : y >= z ? n.y > 0f ? 2 : 3 : n.z > 0f ? 4 : 5;
+                        key.C = (int)(o.r * 7f) * 64 + (int)(o.g * 7f) * 8 + (int)(o.b * 7f) + Mathf.RoundToInt(Uvs[i].x * 4f) * 4096 + Mathf.RoundToInt(Uvs[i].y * 4f) * 65536;
+                        int index;
+                        if (!welded.TryGetValue(key, out index))
+                        {
+                            if (Ids.Count > 0) m.Id = (int)Ids[i].x;
+                            welded[key] = index = m.Vertex(sums[place[i]] / counts[place[i]], n, Uvs[i], o);
+                        }
+                        else m.Normals[index] += n;
+                        map[i] = index;
+                    }
+                    m.Triangles.Add(map[i]);
+                }
+            }
+            for (int i = 0; i < m.Normals.Count; i++) m.Normals[i] = m.Normals[i].sqrMagnitude > 1e-6f ? m.Normals[i].normalized : Vector3.up;
+            return m;
+        }
+
         /// <summary>Posição em milímetros empacotada em 63 bits; cobre de -1000 m a +1000 m sem colisão.</summary>
         static long Quantize(Vector3 v, float k)
         {

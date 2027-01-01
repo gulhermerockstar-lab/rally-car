@@ -11,10 +11,13 @@ namespace RallyCar
     /// Qualidade Baixa, Média e Alta, escolhida pelo aparelho. Se o jogo ficar abaixo da meta, reduz nesta ordem:
     /// efeitos pesados, resolução e, por último, o nível. Quando sobra folga, devolve na ordem contrária.
     /// Metas: 60 FPS no computador e em celulares bons; no mínimo 30 nos fracos.
+    /// Se tirar qualidade não der ganho nenhum (tela de 30 ou 50 Hz, economia de energia), ela volta.
+    /// Sombras, efeitos e distância de visão escolhidos nas opções valem por cima de tudo isso.
     /// </summary>
     public class GraphicsQuality : MonoBehaviour
     {
-        const string Key = "rally.qualidade", StepKey = "rally.ajuste", RateKey = "rally.fps", SlowKey = "rally.trinta"; // qualidade -1 = automática
+        const string Key = "rally.qualidade", StepKey = "rally.ajuste", RateKey = "rally.fps", SlowKey = "rally.trinta", // qualidade -1 = automática
+                     ShadowKey = "rally.sombras", EffectKey = "rally.efeitos", SightKey = "rally.visao", RhythmKey = "rally.ritmo";
 
         public Volume Volume;
         public VolumeProfile[] Profiles = new VolumeProfile[3];
@@ -42,8 +45,14 @@ namespace RallyCar
         // Celular: a economia aprendida em uma corrida vale para as próximas. Mudar a imagem no meio dela trava.
         static readonly int[] StepRelief = { 0, 1, 1, 2, 3, 3 };
         static readonly float[] StepScale = { 1f, 0.96f, 0.92f, 0.88f, 0.82f, 0.76f };
-        int step, seconds, heavy;
-        float total;
+        int step, seconds, heavy, good, learns, firstStep, ceiling;
+        float total, firstMean;
+        // Medida do que a economia rendeu, para não trocar qualidade por nada.
+        int cuts, failures;
+        float before, cap, slowSum, sinceRaise = 999f;
+        bool single, even;
+        QualityTier firstTier;
+        int steady;
         bool racing, rescued;
         UniversalRenderPipelineAsset asset;
         ScriptableRendererFeature occlusion;
@@ -73,6 +82,11 @@ namespace RallyCar
             cars = effects;
             // Web: -1 deixa o navegador marcar o ritmo (requestAnimationFrame), sem quadros duplicados.
             Application.targetFrameRate = -1;
+            Shadows = PlayerPrefs.GetInt(ShadowKey, 1) == 1;
+            Effects = PlayerPrefs.GetInt(EffectKey, 1) == 1;
+            SightScale = Mathf.Clamp(PlayerPrefs.GetFloat(SightKey, 1f), LeastSight, MostSight);
+            // Esta tela já mostrou que não passa deste ritmo: não tira qualidade à toa outra vez.
+            cap = PlayerPrefs.GetFloat(RhythmKey, 0f);
             int saved = PlayerPrefs.GetInt(Key, -1);
             Automatic = saved < 0;
             Apply(Automatic ? Opening() : (QualityTier)Mathf.Clamp(saved, 0, 2));
@@ -87,6 +101,54 @@ namespace RallyCar
             return learned >= 0 && learned / 10 < (int)best ? (QualityTier)(learned / 10) : best;
         }
 
+        // ------------------------------------------------------------ escolhas do jogador
+        public const float LeastSight = 0.6f, MostSight = 1.3f;
+        /// <summary>Sombras em tempo real. Sem elas ficam a sombra de contato do carro e a sombra pronta do cenário.</summary>
+        public bool Shadows { get; private set; } = true;
+        /// <summary>Brilho da luz, oclusão em tela, reflexos do lago e do cenário no carro, e todas as partículas.</summary>
+        public bool Effects { get; private set; } = true;
+        /// <summary>Distância de visão do cenário, de 0,6 a 1,3.</summary>
+        public float SightScale { get; private set; } = 1f;
+
+        public void SetShadows(bool on)
+        {
+            Shadows = on;
+            PlayerPrefs.SetInt(ShadowKey, on ? 1 : 0);
+            Chosen();
+        }
+
+        public void SetEffects(bool on)
+        {
+            Effects = on;
+            PlayerPrefs.SetInt(EffectKey, on ? 1 : 0);
+            Chosen();
+        }
+
+        public void SetSightScale(float scale)
+        {
+            SightScale = Mathf.Clamp(scale, LeastSight, MostSight);
+            PlayerPrefs.SetFloat(SightKey, SightScale);
+            Chosen();
+        }
+
+        void Chosen()
+        {
+            PlayerPrefs.Save();
+            Relieve(Relief);
+            Forget();
+            Settle();
+            if (Changed != null) Changed();
+        }
+
+        /// <summary>A carga do aparelho mudou: o que foi medido antes não vale mais.</summary>
+        void Forget()
+        {
+            cuts = failures = lifts = slow = 0;
+            cap = slowSum = 0f;
+            PlayerPrefs.DeleteKey(RhythmKey);
+            good = learns = ceiling = 0;
+        }
+
         // ------------------------------------------------------------ ritmo
         /// <summary>0 = automático, 1 = 30 por segundo, 2 = 60 por segundo.</summary>
         public int Rate { get { return Mathf.Clamp(PlayerPrefs.GetInt(RateKey, 0), 0, 2); } }
@@ -96,12 +158,27 @@ namespace RallyCar
             PlayerPrefs.SetInt(RateKey, (Rate + way + 3) % 3);
             PlayerPrefs.DeleteKey(SlowKey);
             PlayerPrefs.Save();
+            single = false;
+            Forget();
             Pace();
         }
 
         /// <summary>30 quadros sempre iguais parecem mais lisos que 45 irregulares.</summary>
         public bool Halved { get { return Rate == 1 || Rate == 0 && PlayerPrefs.GetInt(SlowKey, 0) == 1; } }
-        void Pace() { QualitySettings.vSyncCount = Halved ? 2 : 0; }
+        void Pace() { QualitySettings.vSyncCount = Halved && !single ? 2 : 0; }
+
+        /// <summary>Em uma tela que já anda a 30 (economia de energia), "um quadro sim, outro não" daria 15: aí usa todos.</summary>
+        void WatchPace()
+        {
+            if (!Halved || single) { crawl = 0; return; }
+            crawl = Fps < 18f ? crawl + 1 : 0;
+            if (crawl < 4) return;
+            single = true;
+            crawl = 0;
+            Pace();
+            Settle();
+        }
+        int crawl;
 
         // ------------------------------------------------------------ aprendizado do celular
         public void StartRace()
@@ -109,8 +186,9 @@ namespace RallyCar
             Settle();
             racing = true;
             rescued = false;
-            seconds = heavy = 0;
+            seconds = heavy = steady = 0;
             total = 0f;
+            if (failures < 2) lifts = 0;
         }
 
         /// <summary>Entre uma corrida e outra dá para trocar a imagem sem ninguém ver.</summary>
@@ -120,16 +198,65 @@ namespace RallyCar
             racing = false;
             if (!IsMobile || seconds < 12) return;
             float mean = total / seconds, goal = Halved ? 27f : 50f;
-            if (mean >= goal && heavy < seconds / 4) return;
+            // Aparelho preso neste ritmo: só volta a mexer se ele mudar.
+            if (cap > 0f && mean > cap * 0.85f && mean < cap * 1.2f) return;
+            if (cap > 0f) { cap = 0f; PlayerPrefs.DeleteKey(RhythmKey); }
+            if (mean >= goal && heavy < seconds / 4)
+            {
+                learns = 0;
+                good = heavy == 0 && mean >= goal * 1.08f ? good + 1 : 0;
+                Recover();
+                PlayerPrefs.Save();
+                return;
+            }
+            good = 0;
+            if (learns == 0) { firstMean = mean; firstStep = step; }
+            else if (learns >= 3 && steady > seconds / 2 && mean < firstMean * 1.05f)
+            {
+                // Três reduções e nada mudou: a imagem não era o problema.
+                step = firstStep;
+                learns = 0;
+                cap = mean;
+                PlayerPrefs.SetFloat(RhythmKey, cap);
+                Remember((int)Tier);
+                Step();
+                PlayerPrefs.Save();
+                return;
+            }
+            ceiling = Mathf.Max(ceiling, (2 - (int)Tier) * 10 + step + 1);
+            learns++;
             Learn(mean < goal * 0.7f ? 2 : 1);
             PlayerPrefs.Save();
         }
+
+        /// <summary>Depois de algumas corridas com folga devolve um degrau: um dia quente não pode deixar o jogo feio para sempre.</summary>
+        void Recover()
+        {
+            if (step > 0)
+            {
+                // O degrau que já falhou nesta visita não é tentado de novo.
+                if (good < 2 || (2 - (int)Tier) * 10 + step - 1 < ceiling) return;
+                good = 0;
+                step--;
+                Remember((int)Tier);
+                Step();
+                return;
+            }
+            if (good < 4) return;
+            good = 0;
+            if (Rate == 0 && PlayerPrefs.GetInt(SlowKey, 0) == 1 && !paceTried) { paceTried = true; PlayerPrefs.DeleteKey(SlowKey); Pace(); return; }
+            if (!Automatic || Tier >= Detect() || (2 - (int)Tier - 1) * 10 + StepScale.Length - 1 < ceiling) return;
+            step = StepScale.Length - 1;
+            Remember((int)Tier + 1);
+            Apply(Tier + 1);
+        }
+        bool paceTried;
 
         void Learn(int more)
         {
             if (step >= StepScale.Length - 1)
             {
-                if (Automatic && Tier > QualityTier.Low) { step = 0; Remember((int)Tier - 1); Apply(Tier - 1); return; }
+                if (Automatic && Tier > QualityTier.Low) { step = learns = 0; Remember((int)Tier - 1); Apply(Tier - 1); return; }
                 if (Rate == 0) { PlayerPrefs.SetInt(SlowKey, 1); Pace(); }
                 return;
             }
@@ -153,7 +280,7 @@ namespace RallyCar
             Automatic = next > 2;
             PlayerPrefs.SetInt(Key, Automatic ? -1 : next);
             PlayerPrefs.Save();
-            lifts = 0;
+            Forget();
             PlayerPrefs.DeleteKey(StepKey);
             PlayerPrefs.DeleteKey(SlowKey);
             Pace();
@@ -224,21 +351,28 @@ namespace RallyCar
         {
             Relief = level;
             bool low = Tier == QualityTier.Low, high = Tier == QualityTier.High;
+            int picked = level;
+            if (!Effects) level = MaxRelief; // efeitos desligados nas opções; a sombra segue a economia de verdade
             // 1: oclusão em tela e metade das partículas. 2: reflexo do lago, reflexo do cenário no carro e sombra mais curta. 3: bloom.
             Enable<Bloom>(level < 3);
             if (occlusion != null) occlusion.SetActive(level < 1);
             if (Reflection != null) Reflection.Configure(low || level >= 2 ? 0 : high ? 720 : 400, high && level < 1 ? 1 : 2);
             // Reflexo do cenário no carro: computador na Média ou na Alta, enquanto houver folga.
             if (Probe != null) Probe.Configure(low || IsMobile || level >= 2 ? 0 : high ? 128 : 64, high ? 260f : 160f, high ? 0.22f : 0.4f);
-            if (asset != null) asset.shadowDistance = baseShadow * (level >= 2 ? 0.7f : 1f);
-            if (asset != null) asset.shadowCascadeCount = level >= 1 ? Mathf.Min(cascades, 2) : cascades;
+            if (asset != null) asset.shadowDistance = baseShadow * (picked >= 2 ? 0.7f : 1f);
+            if (asset != null) asset.shadowCascadeCount = picked >= 1 ? Mathf.Min(cascades, 2) : cascades;
             float particles = (low ? 0.45f : high ? 1f : 0.75f) * (level >= 1 ? 0.6f : 1f);
             if (Snow != null) Snow.SetAmount(particles);
             if (Weather != null) Weather.SetAmount(particles);
             dust = particles;
+            // Só os carros têm níveis de detalhe da Unity. O de perto tem 38 mil triângulos e vai até 24 m; no aparelho fraco, até 14 m.
+            QualitySettings.lodBias = low ? 0.6f : (high ? 1f : 0.8f) * (picked >= 2 ? 0.8f : 1f);
+            float sight = SightScale * (picked >= MaxRelief ? 0.85f : 1f);
+            if (Scenery != null && Scenery.Sight != sight) { Scenery.Sight = sight; Scenery.SetQuality(Tier); }
             for (int i = 0; i < cars.Length; i++) Dress(cars[i]);
             if (Main != null)
             {
+                Main.GetUniversalAdditionalCameraData().renderShadows = Shadows;
                 // Sem FXAA: no WebGL ele guarda a imagem em textura sem filtro, e a ampliação vira blocos. Quem suaviza é o MSAA.
                 Main.GetUniversalAdditionalCameraData().antialiasing = AntialiasingMode.None;
             }
@@ -278,14 +412,18 @@ namespace RallyCar
             Array.Copy(recent, sorted, recent.Length);
             Array.Sort(sorted, 0, filled);
             WorstMs = sorted[Mathf.Clamp(Mathf.CeilToInt(filled * 0.99f) - 1, 0, filled - 1)];
+            // Ritmo de relógio: quase todos os quadros duram o mesmo.
+            even = sorted[Mathf.Clamp((int)(filled * 0.9f), 0, filled - 1)] < FrameMs * 1.2f;
             if (settle > 0f) { settle -= 1f; return; }
             if (asset == null || Time.timeScale == 0f) return;
+            WatchPace();
 
             if (IsMobile)
             {
                 if (!racing) return;
                 seconds++;
                 total += Fps;
+                if (even) steady++;
                 if (Fps < (Halved ? 25f : 45f)) heavy++;
                 // Só mexe no meio da corrida se estiver mesmo sem condição de jogar, e uma vez só.
                 slow = Fps < 22f ? slow + 1 : 0;
@@ -293,7 +431,7 @@ namespace RallyCar
                 rescued = true;
                 slow = 0;
                 Learn(2);
-                seconds = heavy = 0;
+                seconds = heavy = steady = 0;
                 total = 0f;
                 settle = 2f;
                 return;
@@ -301,13 +439,41 @@ namespace RallyCar
 
             // Telas de 60 Hz marcam 59 a 60.
             float goal = Halved ? 30f : 60f, floor = goal * 0.88f;
-            slow = Fps < floor ? slow + 1 : 0;
+            sinceRaise += 1f;
+            if (cap > 0f)
+            {
+                // Preso em um ritmo que não depende da imagem: espera ele mudar de verdade.
+                slow = Fps < cap * 0.8f || Fps > cap * 1.15f ? slow + 1 : 0;
+                if (slow >= 4) Forget();
+                return;
+            }
+            if (Fps < floor) { slow++; slowSum += Fps; } else slow = 0;
+            if (slow == 0) slowSum = 0f;
             fast = Fps > goal * 0.965f && WorstMs < 1500f / goal ? fast + 1 : 0;
-            if (slow >= 3) { slow = 0; settle = 1f; Reduce(); }
-            else if (fast >= 12 && lifts < 6) { fast = 0; settle = 1f; Raise(); }
+            if (slow >= 3)
+            {
+                float mean = slowSum / slow;
+                slow = 0;
+                slowSum = 0f;
+                settle = 1f;
+                if (cuts == 0) { before = mean; firstTier = Tier; }
+                // Subiu e logo caiu: aquele degrau não cabe neste aparelho.
+                if (sinceRaise < 25f) { failures++; lifts = MostLifts; sinceRaise = 999f; }
+                if (Reduce()) { cuts++; return; }
+                // Nada mais a tirar. Se nem assim melhorou, e o ritmo é de relógio, o limite é outro: a imagem boa não custa nada.
+                if (cuts < 3 || !even || mean > before * 1.05f) return;
+                cap = mean;
+                PlayerPrefs.SetFloat(RhythmKey, cap);
+                PlayerPrefs.Save();
+                Apply(firstTier);
+            }
+            else if (fast >= 12 && lifts < MostLifts) { fast = 0; settle = 1f; Raise(); }
         }
 
-        void Reduce()
+        const int MostLifts = 6;
+
+        /// <summary>Tira um degrau. Devolve false quando não há mais o que tirar.</summary>
+        bool Reduce()
         {
             // Primeiro saem os efeitos; a nitidez é a última a cair, e pouco: imagem embaçada incomoda mais.
             if (Relief < 2) Relieve(Relief + 1);
@@ -315,6 +481,8 @@ namespace RallyCar
             else if (Relief < MaxRelief) Relieve(Relief + 1);
             else if (Automatic && Tier > QualityTier.Low) Apply(Tier - 1);
             else if (scale > baseScale * 0.82f) SetScale(scale - baseScale * 0.08f);
+            else return false;
+            return true;
         }
 
         /// <summary>Poucas tentativas por corrida, para a imagem não ficar oscilando.</summary>
@@ -324,6 +492,8 @@ namespace RallyCar
             else if (Relief > 0) Relieve(Relief - 1);
             else return;
             lifts++;
+            cuts = 0;
+            sinceRaise = 0f;
         }
 
         void SetScale(float value)

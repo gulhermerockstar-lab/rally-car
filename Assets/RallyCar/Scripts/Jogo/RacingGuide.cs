@@ -30,7 +30,7 @@ namespace RallyCar
         {
             track = layout;
             if (filter.sharedMesh != null) Destroy(filter.sharedMesh);
-            filter.sharedMesh = new RacingLine(layout).Ribbon(layout).ToMesh("Tracado");
+            filter.sharedMesh = new RacingLine(layout).Ribbon(layout).ToSealed("Tracado");
         }
 
         /// <param name="target">Carro que está na pista, ou null para esconder.</param>

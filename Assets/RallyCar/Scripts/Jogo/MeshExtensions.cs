@@ -18,6 +18,17 @@ namespace RallyCar
             return m;
         }
 
+        /// <summary>
+        /// Malha que não muda mais: depois de ir para a placa de vídeo, a cópia da memória é apagada. Não serve para quem lê os
+        /// vértices depois (as de CarModels, que amassam e se soltam) nem para quem é preenchida de novo.
+        /// </summary>
+        public static Mesh ToSealed(this MeshBuilder data, string name)
+        {
+            Mesh m = data.ToMesh(name);
+            if (Application.isPlaying) m.UploadMeshData(true);
+            return m;
+        }
+
         /// <summary>Preenche uma malha que já existe: é assim que os ladrilhos do mundo aberto são reaproveitados.</summary>
         public static void Fill(this MeshBuilder data, Mesh m)
         {

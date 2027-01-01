@@ -72,6 +72,7 @@ namespace RallyCar
         readonly string[] names = new string[MaxCars];
         readonly AiDriver[] drivers = new AiDriver[MaxCars];
         readonly CarEffects[] effects = new CarEffects[MaxCars];
+        readonly CarDistance[] distances = new CarDistance[MaxCars];
         readonly CarAudio[] audios = new CarAudio[MaxCars];
         CarAudio.Bank bank;
         AudioSource voice;
@@ -126,6 +127,8 @@ namespace RallyCar
                 foreach (Transform t in car.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = i == 0 ? PlayerLayer : RivalLayer;
                 effects[i] = car.GetComponent<CarEffects>();
                 effects[i].Setup(World, i == 0);
+                distances[i] = car.gameObject.AddComponent<CarDistance>();
+                distances[i].Setup();
                 audios[i] = car.GetComponent<CarAudio>();
                 audios[i].Setup(bank, i == 0);
                 int me = i;
@@ -154,6 +157,7 @@ namespace RallyCar
             spec = CarBuild.Apply(spec, look);
             Cars[i].Configure(spec, look.Raise);
             effects[i].Dress(spec, look);
+            distances[i].Dress();
             audios[i].Tune(spec);
         }
 
@@ -378,7 +382,7 @@ namespace RallyCar
             Time.timeScale = 1f;
             AudioListener.pause = false;
             CameraRig.Orbit = true;
-            CameraRig.Snap();
+            Cut();
         }
 
         public void StartRace() { StartRace(Free); }
@@ -458,29 +462,20 @@ namespace RallyCar
             Countdown = Free ? 0.05f : 3.6f; // o passeio começa na hora
             lastBeep = 4f;
             State = RaceState.Countdown;
-            CameraRig.Snap();
+            Cut();
             Quality.StartRace();
             if (Versus) Net.Loaded();
         }
 
         /// <summary>Corrida ou passeio da sala: carrega o mapa dela, mesmo que o jogador não o tenha comprado.</summary>
-        public void StartOnline()
-        {
-            if (State == RaceState.Loading) { StartCoroutine(StartWhenReady()); return; }
-            LoadMap(Net.Map, true, Net.FreeRoam);
-        }
-
-        IEnumerator StartWhenReady()
-        {
-            while (State == RaceState.Loading) yield return null;
-            if (Versus) LoadMap(Net.Map, true, Net.FreeRoam);
-        }
+        public void StartOnline() { LoadMap(Net.Map, true, Net.FreeRoam); }
 
         /// <summary>Todos os aparelhos carregaram.</summary>
         public void Release() { Waiting = false; }
 
         public void RemoteLeft(int i, string who, bool finished)
         {
+            if (i >= Cars.Length) return;
             Cars[i].gameObject.SetActive(false);
             if (!finished) Say(who + " SAIU");
             if (ResultsChanged != null) ResultsChanged();
@@ -645,7 +640,7 @@ namespace RallyCar
                 Player.Input = new DriveInput { Throttle = rev > 0.65f ? 1f : 0f };
             }
             if (State == RaceState.Loading || State == RaceState.Menu) return;
-            if (PlayerInput.Pause) SetPaused(State != RaceState.Paused);
+            if (PlayerInput.Pause && (Escape == null || !Escape())) SetPaused(State != RaceState.Paused);
             CameraRig.Front = PlayerInput.Front && State != RaceState.Paused;
             if (State == RaceState.Paused) return;
             if (PlayerInput.Look.sqrMagnitude > 0.03f) TouchPad.Look += PlayerInput.Look * (190f * Time.unscaledDeltaTime);
@@ -969,6 +964,9 @@ namespace RallyCar
             Ride(new Vector3(x, 0f, z));
         }
 
+        /// <summary>Quem mostra os menus pode usar o Esc para voltar uma tela; devolve true quando usou.</summary>
+        public Func<bool> Escape;
+
         /// <summary>O jogador pediu o mapa grande; quem mostra é o menu.</summary>
         public bool MapWanted;
 
@@ -1029,6 +1027,16 @@ namespace RallyCar
             Player.Roll(8f);
             ghost = 2f;
             Physics.IgnoreLayerCollision(PlayerLayer, RivalLayer, true);
+            Cut();
+        }
+
+        /// <summary>
+        /// Corte da câmera para o carro. Ela sai de longe (do aquecimento, do mapa, do último checkpoint): é preciso levá-la
+        /// antes, senão o cenário é revisto do lugar antigo e a pista debaixo do carro demora a aparecer.
+        /// </summary>
+        void Cut()
+        {
+            World.Eye.transform.position = Player.transform.position + Vector3.up * 2f;
             CameraRig.Snap();
         }
 

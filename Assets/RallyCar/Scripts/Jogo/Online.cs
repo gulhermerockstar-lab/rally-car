@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 using UnityEngine;
@@ -151,9 +152,48 @@ namespace RallyCar
 
         void Update()
         {
+            Deliver();
             if (!wantSave || Time.unscaledTime < saveAt) return;
             wantSave = false;
             WebBridge.SaveAccount(Profile.Export());
+        }
+
+        // ------------------------------------------------------------ avisos que chegam durante o carregamento
+        struct Notice { public char Kind; public string Data; }
+        readonly List<Notice> held = new List<Notice>();
+
+        /// <summary>
+        /// Atrás da tela de carregamento os carros estão sendo montados com os dados da corrida atual: trocar esses dados no
+        /// meio quebrava a montagem e prendia o jogo ali. O aviso espera o mapa ficar pronto, na ordem em que chegou.
+        /// </summary>
+        bool Hold(char kind, string data)
+        {
+            if (race.State != RaceState.Loading) return false;
+            if (kind == 'i' || kind == 'e')
+            {
+                // Largada nova ou fim da sala: o que estava guardado de uma largada que nem começou não vale mais.
+                int from = held.FindIndex(n => n.Kind == 'i');
+                if (from >= 0) held.RemoveRange(from, held.Count - from);
+            }
+            held.Add(new Notice { Kind = kind, Data = data });
+            return true;
+        }
+
+        /// <summary>Há uma largada nova esperando: o que chega agora já é dela, e não da corrida que está na memória.</summary>
+        bool Expecting { get { for (int i = 0; i < held.Count; i++) if (held[i].Kind == 'i') return true; return false; } }
+
+        void Deliver()
+        {
+            while (held.Count > 0 && race.State != RaceState.Loading)
+            {
+                Notice n = held[0];
+                held.RemoveAt(0);
+                if (n.Kind == 'i') OnlineStart(n.Data);
+                else if (n.Kind == 'v') OnlineGo();
+                else if (n.Kind == 's') OnlineLeft(n.Data);
+                else if (n.Kind == 'c') OnlineFinish(n.Data);
+                else OnlineEnd();
+            }
         }
 
         // ------------------------------------------------------------ corrida
@@ -165,10 +205,11 @@ namespace RallyCar
         {
             string[] lines = data.Split('\n');
             string[] head = lines[0].Split(';');
+            if (head.Length < 3 || Hold('i', data)) return;
             int map = 0;
             for (int i = 0; i < MapInfo.All.Length; i++) if (MapInfo.All[i].Key == head[0]) map = i;
             Map = map;
-            Slot = Mathf.Clamp(int.Parse(head[1], CultureInfo.InvariantCulture), 0, 3);
+            Slot = Mathf.Clamp(Part(head, 1), 0, 3);
             Contact = head[2] == "1";
             FreeRoam = head.Length > 3 && head[3] == "livre";
             Laps = Mathf.Clamp(Part(head, 4), 0, 10);
@@ -207,11 +248,12 @@ namespace RallyCar
 
         /// <summary>Todos carregaram: começa a contagem.</summary>
         [Preserve]
-        public void OnlineGo() { if (Active) race.Release(); }
+        public void OnlineGo() { if (!Hold('v', "") && Active) race.Release(); }
 
         [Preserve]
         public void OnlineLeft(string slot)
         {
+            if (Hold('s', slot)) return;
             int i = Find(slot);
             if (i > 0) Remove(i);
         }
@@ -220,6 +262,7 @@ namespace RallyCar
         [Preserve]
         public void OnlineFinish(string data)
         {
+            if (Hold('c', data)) return;
             string[] p = data.Split(';');
             int i = Find(p[0]), t;
             if (i < 1 || p.Length < 2 || !int.TryParse(p[1], out t) || cars[i].FinishTime > 0f) return;
@@ -248,7 +291,7 @@ namespace RallyCar
         [Preserve]
         public void OnlineEnd()
         {
-            if (!Active) return;
+            if (Hold('e', "") || !Active) return;
             Active = false;
             race.ToMenu();
         }
@@ -364,7 +407,7 @@ namespace RallyCar
         public void OnlineState(string data)
         {
             int cut = data.IndexOf(':');
-            if (cut < 1) return;
+            if (cut < 1 || Expecting) return;
             int i = Find(data.Substring(0, cut));
             if (i < 1 || cars[i].Bot) return;
             int at = cut + 1, end = data.IndexOf('|', at);
@@ -384,7 +427,7 @@ namespace RallyCar
                 cut = data.IndexOf(':', at);
                 if (cut < 0) return;
                 int bot = Find(data.Substring(at, cut - at));
-                if (bot > 0 && cars[bot].Bot && Take(cars[bot], data, cut + 1, end < 0 ? data.Length : end)) race.Progress[bot].Sync(cars[bot].Total);
+                if (bot > 0 && cars[bot].Bot && Take(cars[bot], data, cut + 1, end < 0 ? data.Length : end) && race.Progress[bot] != null) race.Progress[bot].Sync(cars[bot].Total);
             }
         }
 

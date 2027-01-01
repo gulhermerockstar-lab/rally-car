@@ -74,7 +74,8 @@ namespace RallyCar
                 }
                 if (i == n) break;
                 int v = i * 2;
-                m.Triangles.AddRange(new[] { v, v + 2, v + 1, v + 1, v + 2, v + 3 });
+                m.Triangles.Add(v); m.Triangles.Add(v + 2); m.Triangles.Add(v + 1);
+                m.Triangles.Add(v + 1); m.Triangles.Add(v + 2); m.Triangles.Add(v + 3);
             }
             return m;
         }
