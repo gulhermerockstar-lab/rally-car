@@ -20,6 +20,7 @@ Shader "RallyCar/Lago"
         CBUFFER_END
         TEXTURE2D(_GeloMapa); SAMPLER(sampler_GeloMapa);
         TEXTURE2D(_NeveMapa); SAMPLER(sampler_NeveMapa);
+        half _CeuSol; // 0 com o céu fechado (Atmosphere.cs)
         TEXTURE2D(_ReflexoLago); SAMPLER(sampler_ReflexoLago);
         ENDHLSL
 
@@ -92,7 +93,9 @@ Shader "RallyCar/Lago"
 
                 // Quanto mais fundo, menos se vê o chão e mais se vê a cor da água.
                 half fundo = 1.0 - exp2(-fora * lerp(8.0, 11.0, mar));
-                half3 corpo = lerp(_Raso.rgb * 0.85, _Fundo.rgb, smoothstep(0.06, 0.80, fora)) * (1.0 + 0.5 * crista);
+                // O turquesa é o sol entrando na água: some com o céu fechado e à noite.
+                half3 clara = lerp(dot(_Raso.rgb, half3(0.3, 0.4, 0.3)) * half3(0.62, 0.86, 0.84), _Raso.rgb * 0.85, 0.15 + 0.85 * _CeuSol * (1.0 - _Noite.x));
+                half3 corpo = lerp(clara, _Fundo.rgb, smoothstep(0.06, 0.80, fora)) * (1.0 + 0.5 * crista);
                 corpo = lerp(corpo, half3(0.60, 0.64, 0.66), espuma);
 
                 InputData da = MontarInput(i.positionWS, n, V, i.positionCS);

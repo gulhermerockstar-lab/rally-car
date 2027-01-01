@@ -231,9 +231,9 @@ namespace RallyCar.EditorTools
             // ACES completo é caro demais para celular; o Neutro é quase de graça.
             tone.mode.Override(tier == 0 ? TonemappingMode.Neutral : TonemappingMode.ACES);
             ColorAdjustments color = Add<ColorAdjustments>(p);
-            color.postExposure.Override(tier == 0 ? -0.12f : 0.22f);
-            color.contrast.Override(tier == 0 ? 12f : 8f);
-            color.saturation.Override(tier == 0 ? 0f : -6f);
+            color.postExposure.Override(tier == 0 ? -0.12f : 0.08f);
+            color.contrast.Override(tier == 0 ? 12f : 10f);
+            color.saturation.Override(tier == 0 ? 0f : -2f);
             WhiteBalance white = Add<WhiteBalance>(p);
             white.temperature.Override(1f);
             // Um fio de azul na sombra e de calor na luz: mais que isso vira filtro.
@@ -247,8 +247,8 @@ namespace RallyCar.EditorTools
             if (tier >= 1)
             {
                 Bloom bloom = Add<Bloom>(p);
-                bloom.threshold.Override(1.25f);
-                bloom.intensity.Override(tier == 2 ? 0.38f : 0.30f);
+                bloom.threshold.Override(1.35f);
+                bloom.intensity.Override(tier == 2 ? 0.28f : 0.22f);
                 bloom.scatter.Override(0.66f);
                 bloom.highQualityFiltering.Override(false);
                 bloom.downscale.Override(tier == 2 ? BloomDownscaleMode.Half : BloomDownscaleMode.Quarter);

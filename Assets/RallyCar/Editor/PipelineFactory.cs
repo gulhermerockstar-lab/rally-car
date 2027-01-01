@@ -73,6 +73,7 @@ namespace RallyCar.EditorTools
             Set(s, "m_ShadowCascadeCount", low ? 1 : high ? 4 : 2);
             Set(s, "m_Cascade4Split", new Vector3(0.09f, 0.24f, 0.52f)); // nítida embaixo do carro, suave ao longe
             Set(s, "m_Cascade2Split", 0.28f);
+            Set(s, "m_CascadeBorder", 0.3f); // a sombra em tempo real some aos poucos na pronta, sem linha
             Set(s, "m_SoftShadowsSupported", true);
             Set(s, "m_SoftShadowQuality", low ? 1 : high ? 3 : 2);
             Set(s, "m_ShadowDepthBias", 1.2f);

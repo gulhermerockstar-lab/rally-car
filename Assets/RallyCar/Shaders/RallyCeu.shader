@@ -38,11 +38,11 @@ Shader "RallyCar/Ceu"
             // Estrelas nítidas: um ponto por casa de uma grade, com brilho e cor sorteados.
             half3 Estrelas(float3 d)
             {
-                float2 p = d.xz / (1.0 + d.y) * 64.0, casa = floor(p), q = p - casa - 0.5;
+                float2 p = d.xz / (1.0 + d.y) * 118.0, casa = floor(p), q = p - casa - 0.5;
                 float a = Aleatorio(casa + 17.0), b = Aleatorio(casa + 71.0);
                 q -= (float2(a, b) - 0.5) * 0.7;
-                half forca = saturate(b * 1.6 - 0.95);
-                return lerp(half3(1.0, 0.82, 0.62), half3(0.72, 0.85, 1.0), a) * (forca * forca * 2.4 * smoothstep(0.11, 0.03, length(q)) * smoothstep(0.03, 0.30, d.y));
+                half forca = saturate(frac(a * 57.31 + b * 91.7) * 8.0 - 7.0); // uma casa em cada oito
+                return lerp(half3(1.0, 0.82, 0.62), half3(0.72, 0.85, 1.0), a) * ((0.10 + 2.6 * forca * forca * forca) * step(0.001, forca) * smoothstep(0.15, 0.03, length(q)) * smoothstep(0.03, 0.30, d.y));
             }
             half4 frag(Saida i) : SV_Target
             {
@@ -68,7 +68,7 @@ Shader "RallyCar/Ceu"
                 half3 cor = c / max(1.0 - c, 0.02);
                 cor *= _CeuTinta.rgb;
                 // A foto perde o brilho do disco do sol, e a lua não aparece nela: os dois são somados aqui.
-                half3 lua = half3(1.5, 1.6, 1.75) * smoothstep(0.99970, 0.99977, perto) + half3(0.05, 0.07, 0.11) * pow(saturate(perto), 220.0);
+                half3 lua = half3(1.5, 1.6, 1.75) * smoothstep(0.99970, 0.99977, perto);
             #if !defined(RALLY_LEVE)
                 if (_CeuTinta.a > 0.01)
                 {
@@ -78,6 +78,7 @@ Shader "RallyCar/Ceu"
                     cor += Estrelas(d) * (_CeuTinta.a * _CeuSol * saturate(1.0 - dot(cor, half3(4.0, 4.0, 4.0))) * step(perto, 0.9996));
                 }
             #endif
+                lua += half3(0.05, 0.07, 0.11) * pow(saturate(perto), 220.0);
                 // Disco do tamanho certo, com um halo curto: o clarão largo já está na foto.
                 half3 disco = half3(40.0, 31.0, 20.0) * smoothstep(0.99986, 0.99993, perto) + half3(0.9, 0.62, 0.34) * pow(saturate(perto), 1400.0);
                 cor += lerp(disco * _CeuTinta.g, lua, _CeuTinta.a) * _CeuSol;
