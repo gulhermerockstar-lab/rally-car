@@ -19,6 +19,7 @@ float3 Inteira(float3 p, float peca)
     return LOAD_TEXTURE2D_LOD(_Quebrados, int2(n & 255, n >> 8), 0).r > 0.5 ? float3(0, 0, 0) : p;
 }
 half _Chuva;           // chão molhado pela chuva, de 0 a 1 (Weather.cs)
+half _Pocas;           // água acumulada no chão, de 0 a 1: enche e seca devagar (Weather.cs)
 float4 _Noite;         // x = 0 de dia e 1 à noite, y = altura do chão da cidade
 
 half3 AplicarNevoa(half3 cor, float3 positionWS)
@@ -32,6 +33,13 @@ half3 AplicarNevoa(half3 cor, float3 positionWS)
 
 // Cores de vértice são gravadas em sRGB.
 half3 CorVertice(half3 c) { return SRGBToLinear(c); }
+
+// Tira o ar de desenho das cores do cenário: menos saturação em tudo e verde puxado para o oliva, como mato de verdade.
+half3 Natural(half3 c)
+{
+    half claro = dot(c, half3(0.30, 0.59, 0.11)), verde = saturate((c.g - max(c.r, c.b)) / max(c.g, 0.01) * 3.5);
+    return lerp(claro.xxx, c, 0.80 - 0.16 * verde) * lerp(half3(1, 1, 1), half3(0.80, 0.72, 0.60), verde);
+}
 
 float Aleatorio(float2 p)
 {

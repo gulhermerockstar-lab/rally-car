@@ -227,24 +227,24 @@ namespace RallyCar.EditorTools
             // ACES completo é caro demais para celular; o Neutro é quase de graça.
             tone.mode.Override(tier == 0 ? TonemappingMode.Neutral : TonemappingMode.ACES);
             ColorAdjustments color = Add<ColorAdjustments>(p);
-            color.postExposure.Override(tier == 0 ? -0.12f : 0.18f);
-            color.contrast.Override(tier == 0 ? 14f : 6f);
-            color.saturation.Override(tier == 0 ? 10f : 8f);
+            color.postExposure.Override(tier == 0 ? -0.12f : 0.22f);
+            color.contrast.Override(tier == 0 ? 12f : 8f);
+            color.saturation.Override(tier == 0 ? 0f : -6f);
             WhiteBalance white = Add<WhiteBalance>(p);
             white.temperature.Override(1f);
-            // Sombras azuladas e luzes quentes: a cara de fim de tarde no cinema.
+            // Um fio de azul na sombra e de calor na luz: mais que isso vira filtro.
             SplitToning split = Add<SplitToning>(p);
-            split.shadows.Override(new Color(0.47f, 0.50f, 0.54f));
-            split.highlights.Override(new Color(0.53f, 0.505f, 0.475f));
+            split.shadows.Override(new Color(0.49f, 0.50f, 0.515f));
+            split.highlights.Override(new Color(0.512f, 0.502f, 0.49f));
             split.balance.Override(8f);
             Vignette vignette = Add<Vignette>(p);
-            vignette.intensity.Override(tier == 0 ? 0.12f : 0.18f);
+            vignette.intensity.Override(tier == 0 ? 0.10f : 0.15f);
             vignette.smoothness.Override(0.45f);
             if (tier >= 1)
             {
                 Bloom bloom = Add<Bloom>(p);
-                bloom.threshold.Override(1.15f);
-                bloom.intensity.Override(tier == 2 ? 0.55f : 0.42f);
+                bloom.threshold.Override(1.25f);
+                bloom.intensity.Override(tier == 2 ? 0.38f : 0.30f);
                 bloom.scatter.Override(0.66f);
                 bloom.highQualityFiltering.Override(false);
                 bloom.downscale.Override(tier == 2 ? BloomDownscaleMode.Half : BloomDownscaleMode.Quarter);

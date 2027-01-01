@@ -31,7 +31,7 @@ namespace RallyCar
         static readonly Look[] Looks =
         {
             new Look { Direction = High(15f), Sun = C(2.75f, 2.12f, 1.38f), Up = C(0.31f, 0.45f, 0.57f), Side = C(0.45f, 0.53f, 0.55f), Fog = C(0.36f, 0.41f, 0.43f), Near = C(1.20f, 0.95f, 0.55f), Sky = Color.white },
-            new Look { Direction = High(48f), Sun = C(3.05f, 2.88f, 2.55f), Up = C(0.47f, 0.60f, 0.92f), Side = C(0.44f, 0.55f, 0.80f), Fog = C(0.42f, 0.48f, 0.60f), Near = C(0.72f, 0.80f, 0.94f), Sky = Color.white },
+            new Look { Direction = High(48f), Sun = C(3.05f, 2.88f, 2.55f), Up = C(0.50f, 0.60f, 0.82f), Side = C(0.49f, 0.54f, 0.65f), Fog = C(0.42f, 0.48f, 0.60f), Near = C(0.72f, 0.80f, 0.94f), Sky = Color.white },
             new Look { Direction = High(10f), Sun = C(2.95f, 1.72f, 0.82f), Up = C(0.24f, 0.34f, 0.56f), Side = C(0.45f, 0.46f, 0.55f), Fog = C(0.52f, 0.43f, 0.42f), Near = C(1.35f, 0.88f, 0.42f), Sky = Color.white },
             new Look { Direction = High(38f), Sun = C(0.42f, 0.55f, 0.86f), Up = C(0.125f, 0.160f, 0.265f), Side = C(0.115f, 0.142f, 0.220f), Fog = C(0.050f, 0.060f, 0.088f), Near = C(0.065f, 0.085f, 0.130f), Sky = C(0.85f, 0.85f, 0.95f), Night = 1f, Stars = 1f },
             new Look { Direction = High(50f), Sun = C(0.52f, 0.52f, 0.53f), Up = C(0.60f, 0.62f, 0.68f), Side = C(0.46f, 0.47f, 0.51f), Fog = C(0.36f, 0.365f, 0.39f), Near = C(0.38f, 0.38f, 0.40f), Sky = Color.white },

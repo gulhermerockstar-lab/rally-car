@@ -31,9 +31,12 @@ Shader "RallyCar/SombraContato"
             }
             half4 frag(Saida i) : SV_Target
             {
-                half2 q = saturate(1.0 - abs(i.uv));
-                half s = smoothstep(0.0, 0.55, q.x) * smoothstep(0.0, 0.35, q.y) * _Forca;
-                return half4(lerp(half3(1, 1, 1), half3(0.16, 0.20, 0.27), s), 1.0);
+                // Distância até o contorno do carro: escuro debaixo do assoalho, sumindo devagar para fora, e mais preto onde o pneu encosta.
+                half2 q = abs(i.uv), d = max(q - half2(0.42, 0.60), 0.0) / half2(0.58, 0.40);
+                half fora = saturate(1.0 - length(d)), s = fora * fora * (1.6 - 0.6 * fora);
+                half2 r = (q - half2(0.58, 0.55)) / half2(0.20, 0.15);
+                s = saturate(s + 0.45 * saturate(1.0 - dot(r, r)) * (1.0 - s)) * saturate(_Forca * 1.15);
+                return half4(lerp(half3(1, 1, 1), half3(0.07, 0.075, 0.085), s), 1.0);
             }
             ENDHLSL
         }

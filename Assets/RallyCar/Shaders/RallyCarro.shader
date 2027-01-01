@@ -268,7 +268,7 @@ Shader "RallyCar/Carro"
 
                 // Rugosidade por material: borracha e tecido foscos, pintura e vidro polidos.
                 half fosca = step(abs(_Acabamento - 2.0), 0.5), metalica = step(abs(_Acabamento - 1.0), 0.5), perola = step(abs(_Acabamento - 3.0), 0.5), cromo = step(3.5, _Acabamento) * i.uv.x * pintura * (1.0 - saia);
-                half liso = 0.18 + pintura * (0.46 - 0.26 * fosca) * (1.0 - saia) + vidro * 0.42 + metal * 0.50 + (farol + freio) * 0.45;
+                half liso = 0.18 + pintura * (0.14 + 0.28 * saturate(metalica + perola) - 0.02 * fosca) * (1.0 - saia) + vidro * 0.42 + metal * 0.50 + (farol + freio) * 0.45;
 
                 // Neve grudada: mais embaixo e atrás das rodas, com borda irregular.
                 half ruido = SAMPLE_TEXTURE2D(_NeveMapa, sampler_NeveMapa, p.zy * 0.9 + p.x * 0.3).b;
@@ -315,8 +315,9 @@ Shader "RallyCar/Carro"
             #if !defined(RALLY_LEVE)
                 // Pintura metálica: grãos que piscam conforme o ângulo, só de perto.
                 float longe = length(_WorldSpaceCameraPos - i.positionWS);
-                half grao = Aleatorio(floor((abs(i.normalOS.y) > 0.6 ? p.xz : p.zy) * 420.0));
-                albedo *= 1.0 + pintura * i.uv.x * saturate(metalica + perola * 0.7) * ((grao - 0.5) * 0.42 * saturate(1.4 - longe * 0.16) + 0.35 * ndv);
+                float2 gq = (abs(i.normalOS.y) > 0.6 ? p.xz : p.zy) * 620.0;
+                half grao = Aleatorio(floor(gq)), lamina = pintura * i.uv.x * saturate(metalica + perola * 0.7), perto = saturate(1.5 - max(fwidth(gq.x), fwidth(gq.y)) * 0.55);
+                albedo *= 1.0 + lamina * ((grao - 0.5) * 0.30 * perto + 0.30 * ndv);
 
                 if (vidro > 0.01)
                 {
@@ -353,10 +354,15 @@ Shader "RallyCar/Carro"
                 }
             #endif
                 // Verniz: segunda camada de reflexo, nítida, só na pintura, no vidro e nas lentes; e o brilho do sol nela.
-                half fresnel = 0.045 + 0.030 * casca + 0.925 * pow(1.0 - ndv, 5.0);
+                half fresnel = 0.042 + 0.012 * casca + 0.94 * pow(1.0 - ndv, 5.0);
                 half3 H = normalize(V + sol.direction);
-                half brilho = pow(saturate(dot(N, H)), 600.0) * 3.0 + pow(saturate(dot(N, H)), 140.0) * 0.45;
-                cor = cor * (1.0 - fresnel * verniz * 0.8) + (Entorno(R, 0.03, escurece) * fresnel * 1.15 + sol.color * sol.shadowAttenuation * brilho * (0.3 + 0.7 * saturate(dot(N, sol.direction) * 4.0)) * 0.35) * verniz;
+                half brilho = pow(saturate(dot(N, H)), 1800.0) * 16.0 + pow(saturate(dot(N, H)), 220.0) * 0.9 + pow(saturate(dot(N, H)), 28.0) * 0.05;
+            #if !defined(RALLY_LEVE)
+                // Lâminas de alumínio dentro da tinta: cada uma virada para um lado, acendem em volta do brilho do sol.
+                half3 giro = normalize(N + (half3(grao, frac(grao * 57.0), frac(grao * 131.0)) - 0.5) * 0.55);
+                cor += sol.color * sol.shadowAttenuation * lamina * perto * casca * pow(saturate(dot(giro, H)), 90.0) * albedo * 1.6;
+            #endif
+                cor = cor * (1.0 - fresnel * verniz * 0.8) + (Entorno(R, 0.03, escurece) * fresnel * 1.25 + sol.color * sol.shadowAttenuation * brilho * (0.3 + 0.7 * saturate(dot(N, sol.direction) * 4.0)) * 0.35) * verniz;
                 return half4(AplicarNevoa(cor, i.positionWS), 1.0);
             }
             ENDHLSL

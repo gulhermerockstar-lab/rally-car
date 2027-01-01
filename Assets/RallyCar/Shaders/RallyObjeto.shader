@@ -86,13 +86,28 @@ Shader "RallyCar/Objeto"
                     N = normalize(N + d * _Detalhe * 2.0);
                 }
                 // Folhagem neutra: a foto traz claro, escuro e um pouco de matiz; a cor é do vértice.
-                half3 albedo = lerp(base.rgb, 0.1 + 2.0 * base.rgb, _Folha) * CorVertice(i.cor.rgb) * (0.65 + 0.7 * altura);
-                half topo = smoothstep(0.42, 0.62, N.y + (altura - 0.5) * 0.6) * _NeveTopo;
+                half3 albedo = lerp(base.rgb, 0.1 + 2.0 * base.rgb, _Folha);
+            #if defined(_ALPHATEST_ON)
+                albedo *= Natural(CorVertice(i.cor.rgb)) * (0.65 + 0.7 * altura);
+            #else
+                albedo *= CorVertice(i.cor.rgb) * (0.65 + 0.7 * altura);
+            #endif
+                // Nas montanhas do horizonte a neve só fica onde a encosta é mansa, e o relevo grande rasga a borda: sobra rocha.
+                half longeM = _NeveTopo * step(0.001, _Detalhe) * saturate((distance(i.positionWS.xz, _WorldSpaceCameraPos.xz) - 260.0) / 260.0);
+                half rasgo = 0.0;
+                if (longeM > 0.0)
+                {
+                    float2 g = i.positionWS.xz;
+                    rasgo = (SAMPLE_TEXTURE2D(_DetalheMapa, sampler_DetalheMapa, float2(g.x + g.y * 0.35, i.positionWS.y * 0.8) * 0.0045).z - 0.5) * 0.75
+                          + (SAMPLE_TEXTURE2D(_DetalheMapa, sampler_DetalheMapa, float2(g.y - g.x * 0.25, i.positionWS.y * 0.6) * 0.016).z - 0.5) * 0.45;
+                }
+                half corte = lerp(0.42, 0.71, longeM);
+                half topo = smoothstep(corte, corte + 0.16, N.y + (altura - 0.5) * (0.6 - 0.45 * longeM) + rasgo) * _NeveTopo;
                 albedo = lerp(albedo, _TopoCor.rgb, topo);
 
                 albedo *= 1.0 - 0.22 * _Chuva * (1.0 - topo);
                 InputData dados = MontarInput(i.positionWS, N, V, i.positionCS);
-                SurfaceData sup = MontarSuperficie(albedo, 0.0, lerp(_Liso + 0.25 * _Chuva, 0.25, topo), i.cor.a);
+                SurfaceData sup = MontarSuperficie(albedo, 0.0, lerp(_Liso + (0.25 - 0.19 * _Folha) * _Chuva, 0.25, topo), i.cor.a);
                 Light sol;
             #if defined(_ALPHATEST_ON)
                 // Árvore na sombra de um morro ou no meio do bosque: olha o chão um pouco à frente, fora da própria sombra.
@@ -104,7 +119,9 @@ Shader "RallyCar/Objeto"
                 if (_Translucido > 0.0)
                 {
                     half contra = pow(saturate(dot(V, -sol.direction)), 6.0);
-                    cor += albedo * sol.color * (contra * 1.6 + 0.18) * _Translucido * sol.shadowAttenuation * i.cor.a;
+                    // A luz que atravessa a folha sai mais amarela e saturada que a refletida.
+                    half3 dentro = albedo * lerp(half3(1, 1, 1), half3(1.35, 1.25, 0.45), _Folha);
+                    cor += dentro * sol.color * (contra * 1.5 + 0.35 * saturate(0.3 - dot(N, sol.direction)) + 0.06) * _Translucido * sol.shadowAttenuation * i.cor.a;
                 }
                 return half4(AplicarNevoa(cor, i.positionWS), 1.0);
             }
