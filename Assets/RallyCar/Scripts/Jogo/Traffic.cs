@@ -117,7 +117,7 @@ namespace RallyCar
             skin = new PhysicsMaterial("Lataria") { dynamicFriction = 0.25f, staticFriction = 0.25f, bounciness = 0.08f };
         }
 
-        public void SetQuality(QualityTier tier) { limit = GraphicsQuality.IsMobile ? (tier == QualityTier.Low ? 5 : 7) : tier == QualityTier.Low ? 8 : tier == QualityTier.High ? 16 : 12; }
+        public void SetQuality(QualityTier tier) { limit = tier == QualityTier.Extreme ? Most : GraphicsQuality.IsMobile ? (tier == QualityTier.Low ? 5 : 7) : tier == QualityTier.Low ? 8 : tier == QualityTier.High ? 16 : 12; }
 
         int Target { get { return Wanted == 0 ? 0 : Wanted == 1 ? Mathf.Max(3, limit / 2) : Wanted == 2 ? Mathf.Max(4, limit * 3 / 4) : limit; } }
 

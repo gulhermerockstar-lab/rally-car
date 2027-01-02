@@ -142,7 +142,13 @@ namespace RallyCar
         }
 
         /// <param name="particles">Fator de quantidade: 0,4 no Baixo, 1 no Alto.</param>
-        public void SetQuality(float particles) { amount = particles; }
+        public void SetQuality(float particles)
+        {
+            amount = particles;
+            if (spray == null) return;
+            ParticleSystem.MainModule m = spray.main;
+            m.maxParticles = Mathf.RoundToInt((player ? 420f : 160f) * Mathf.Max(1f, particles * 1.5f));
+        }
 
         public void ShowInterior(bool visible) { if (Interior.activeSelf != visible) Interior.SetActive(visible); }
 

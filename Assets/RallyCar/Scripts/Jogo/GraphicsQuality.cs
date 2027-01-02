@@ -5,22 +5,24 @@ using UnityEngine.Rendering.Universal;
 
 namespace RallyCar
 {
-    public enum QualityTier { Low, Medium, High }
+    public enum QualityTier { Low, Medium, High, Extreme }
 
     /// <summary>
     /// Qualidade Baixa, Média e Alta, escolhida pelo aparelho. Se o jogo ficar abaixo da meta, reduz nesta ordem:
     /// efeitos pesados, resolução e, por último, o nível. Quando sobra folga, devolve na ordem contrária.
     /// Metas: 60 FPS no computador e em celulares bons; no mínimo 30 nos fracos.
     /// Se tirar qualidade não der ganho nenhum (tela de 30 ou 50 Hz, economia de energia), ela volta.
+    /// O modo Extremo (Photorealistic Extreme) fica fora disso tudo: só entra por escolha do jogador e nunca reduz nada sozinho.
     /// Sombras, efeitos e distância de visão escolhidos nas opções valem por cima de tudo isso.
     /// </summary>
     public class GraphicsQuality : MonoBehaviour
     {
         const string Key = "rally.qualidade", StepKey = "rally.ajuste", RateKey = "rally.fps", SlowKey = "rally.trinta", // qualidade -1 = automática
-                     ShadowKey = "rally.sombras", EffectKey = "rally.efeitos", SightKey = "rally.visao", RhythmKey = "rally.ritmo";
+                     ShadowKey = "rally.sombras", EffectKey = "rally.efeitos", SightKey = "rally.visao", RhythmKey = "rally.ritmo",
+                     SampleKey = "rally.superamostra", Shadow8Key = "rally.sombra8k", BlurKey = "rally.borrao", OpeningKey = "rally.extremo.abrindo";
 
         public Volume Volume;
-        public VolumeProfile[] Profiles = new VolumeProfile[3];
+        public VolumeProfile[] Profiles = new VolumeProfile[4];
         public LakeReflection Reflection;
         public Snowfall Snow;
         public Camera Main;
@@ -99,7 +101,8 @@ namespace RallyCar
             cap = PlayerPrefs.GetFloat(RhythmKey, 0f);
             int saved = PlayerPrefs.GetInt(Key, -1);
             Automatic = saved < 0;
-            Apply(Automatic ? Opening() : (QualityTier)Mathf.Clamp(saved, 0, 2));
+            if (saved == (int)QualityTier.Extreme && !Survived()) saved = (int)QualityTier.High;
+            Apply(Automatic ? Opening() : (QualityTier)Mathf.Clamp(saved, 0, 3));
             Pace();
         }
 
@@ -112,12 +115,12 @@ namespace RallyCar
         }
 
         // ------------------------------------------------------------ escolhas do jogador
-        public const float LeastSight = 0.6f, MostSight = 1.3f;
+        public const float LeastSight = 0.6f, MostSight = 2f;
         /// <summary>Sombras em tempo real. Sem elas ficam a sombra de contato do carro e a sombra pronta do cenário.</summary>
         public bool Shadows { get; private set; } = true;
         /// <summary>Brilho da luz, oclusão em tela, reflexos do lago e do cenário no carro, e todas as partículas.</summary>
         public bool Effects { get; private set; } = true;
-        /// <summary>Distância de visão do cenário, de 0,6 a 1,3.</summary>
+        /// <summary>Distância de visão do cenário, de 0,6 a 2.</summary>
         public float SightScale { get; private set; } = 1f;
 
         public void SetShadows(bool on)
@@ -141,6 +144,134 @@ namespace RallyCar
             Chosen();
         }
 
+        // ------------------------------------------------------------ Photorealistic Extreme
+        public static readonly float[] Samples = { 1f, 1.25f, 1.5f, 2f };
+        /// <summary>Este aparelho consegue abrir o modo Extremo? Falta de memória fecharia o jogo.</summary>
+        public static bool CanExtreme { get { return !IsTight && SystemInfo.maxTextureSize >= 4096 && SystemInfo.SupportsRenderTextureFormat(RenderTextureFormat.ARGBHalf) && SystemInfo.supports3DTextures; } }
+        /// <summary>Sombras de 8192 ocupam uns 250 MB: só com placa que aceita e memória de sobra.</summary>
+        public static bool Can8K { get { return SystemInfo.maxTextureSize >= 8192 && (!IsMobile || WebBridge.Memory >= 5.5f); } }
+        /// <summary>O jogo fechou nas últimas vezes em que abriu no Extremo: voltou para a Alta, e o menu avisa.</summary>
+        public bool FellBack { get; private set; }
+        public bool Extreme { get { return Tier == QualityTier.Extreme; } }
+        public bool Shadows8K { get { return Can8K && PlayerPrefs.GetInt(Shadow8Key, 0) == 1; } }
+        public bool Blur { get { return PlayerPrefs.GetInt(BlurKey, 1) == 1; } }
+        /// <summary>Superamostragem: 3D desenhado com mais pontos que a tela e reduzido depois. Só no Extremo.</summary>
+        public int Sample { get { return Mathf.Clamp(PlayerPrefs.GetInt(SampleKey, 0), 0, Samples.Length - 1); } }
+
+        public void StepSample(int way)
+        {
+            PlayerPrefs.SetInt(SampleKey, (Sample + way + Samples.Length) % Samples.Length);
+            PlayerPrefs.Save();
+            if (Extreme && asset != null) SetScale(baseScale = Samples[Sample]);
+            if (Changed != null) Changed();
+        }
+
+        public void ToggleBlur()
+        {
+            PlayerPrefs.SetInt(BlurKey, Blur ? 0 : 1);
+            Chosen();
+        }
+
+        /// <summary>No Extremo a opção de sombras tem três passos: desligadas, 4096 e, onde couber, 8192.</summary>
+        public void StepShadows(int way)
+        {
+            if (!Extreme || !Can8K) { SetShadows(!Shadows); return; }
+            int now = !Shadows ? 0 : Shadows8K ? 2 : 1, next = (now + way + 3) % 3;
+            Shadows = next > 0;
+            PlayerPrefs.SetInt(ShadowKey, Shadows ? 1 : 0);
+            bool sharp = next == 2;
+            if (sharp != Shadows8K) { PlayerPrefs.SetInt(Shadow8Key, sharp ? 1 : 0); PlayerPrefs.Save(); Apply(Tier); return; }
+            Chosen();
+        }
+
+        /// <summary>Duas aberturas seguidas que não chegaram a 20 segundos: o aparelho não aguentou o Extremo.</summary>
+        bool Survived()
+        {
+            if (!CanExtreme) return false;
+            if (PlayerPrefs.GetInt(OpeningKey, 0) < 2) return true;
+            PlayerPrefs.DeleteKey(OpeningKey);
+            PlayerPrefs.SetInt(Key, (int)QualityTier.High);
+            PlayerPrefs.Save();
+            FellBack = true;
+            return false;
+        }
+
+        float proof = -1f;
+        void Prove(float dt)
+        {
+            if (proof < 0f) return;
+            proof += Mathf.Min(dt, 0.25f);
+            if (proof < 20f) return;
+            Proven();
+        }
+
+        void Proven()
+        {
+            if (proof < 0f) return;
+            proof = -1f;
+            PlayerPrefs.DeleteKey(OpeningKey);
+            PlayerPrefs.Save();
+        }
+
+        // Sair do jogo ou trocar de aplicativo não é o aparelho caindo.
+        void OnApplicationPause(bool away) { if (away) Proven(); }
+        void OnApplicationQuit() { Proven(); }
+
+        static readonly string[] Floors = { "GramaCor", "TerraCor", "AsfaltoCor", "GramaRelevo", "TerraRelevo", "AsfaltoRelevo" };
+        readonly System.Collections.Generic.List<Texture2D> ultra = new System.Collections.Generic.List<Texture2D>();
+
+        /// <summary>Fotos 4K do chão: entram na memória com o Extremo e saem com ele. Na Web, que não as leva, valem as de 1K.</summary>
+        void Floor(bool on)
+        {
+            if (!on)
+            {
+                if (ultra.Count == 0) return;
+                foreach (Texture2D t in ultra) Resources.UnloadAsset(t);
+                ultra.Clear();
+                return;
+            }
+            if (ultra.Count > 0 || Scenery == null || Scenery.Snow == null) return;
+            foreach (string n in Floors) Lay(n + "4K", "_" + n + "4K", "_" + n);
+            Lay("RochaRelevo4K", "_RochaMapa4K", "_RochaMapa");
+        }
+
+        void Lay(string file, string global, string plain)
+        {
+            Texture2D t = Resources.Load<Texture2D>("Extremo/" + file);
+            if (t != null && t.width >= 2048) { ultra.Add(t); Shader.SetGlobalTexture(global, t); return; }
+            if (t != null) Resources.UnloadAsset(t);
+            Shader.SetGlobalTexture(global, Scenery.Snow.GetTexture(plain));
+        }
+
+        /// <summary>Distância de foco da lente; 0 = tudo nítido. Chamado por quem comanda a câmera.</summary>
+        public void Lens(float focus)
+        {
+            DepthOfField lens;
+            if (!Extreme || Volume == null || !Volume.profile.TryGet(out lens)) return;
+            bool on = focus > 0f && Effects;
+            if (lens.active != on) lens.active = on;
+            if (on) lens.focusDistance.value = focus;
+        }
+
+        float drift;
+        /// <summary>Ar e nuvens deste quadro, conforme o clima e a hora.</summary>
+        void Sky(float dt)
+        {
+            Weather.Kind kind = Weather != null ? Weather.Now : Weather.Kind.Clear;
+            bool wet = kind == Weather.Kind.Rain || kind == Weather.Kind.Storm;
+            float cover = wet ? 0.86f : kind == Weather.Kind.Cloudy ? 0.66f : kind == Weather.Kind.Snow ? 0.80f : kind == Weather.Kind.Fog ? 0.55f : 0.42f, heavy = kind == Weather.Kind.Storm ? 1f : wet ? 0.8f : kind == Weather.Kind.Clear ? 0f : 0.45f;
+            float haze = kind == Weather.Kind.Fog ? 0.010f : wet ? 0.0042f : kind == Weather.Kind.Snow ? 0.0032f : 0.0020f;
+            float k = sky ? 1f - Mathf.Exp(-dt * 0.35f) : 1f;
+            sky = true;
+            drift += dt * (kind == Weather.Kind.Storm ? 26f : 11f);
+            Vector4 c = ExtremeRendererFeature.Clouds, a = ExtremeRendererFeature.Air;
+            ExtremeRendererFeature.Clouds = new Vector4(Mathf.Lerp(c.x, cover, k), Mathf.Lerp(c.y, heavy, k), drift, Effects ? 1f : 0f);
+            float ground = Probe != null && Probe.Target != null ? Probe.Target.position.y : a.w;
+            ExtremeRendererFeature.Air = new Vector4(Effects ? Mathf.Lerp(a.x, haze, k) : 0f, 0.045f, Effects ? 1.5f : 0f, Mathf.Lerp(a.w, ground, k < 1f ? 1f - Mathf.Exp(-dt * 2f) : 1f));
+            ExtremeRendererFeature.Shutter = Blur && Effects ? 1f / 100f : 0f;
+        }
+        bool sky;
+
         void Chosen()
         {
             PlayerPrefs.Save();
@@ -160,12 +291,12 @@ namespace RallyCar
         }
 
         // ------------------------------------------------------------ ritmo
-        /// <summary>0 = automático, 1 = 30 por segundo, 2 = 60 por segundo.</summary>
-        public int Rate { get { return Mathf.Clamp(PlayerPrefs.GetInt(RateKey, 0), 0, 2); } }
+        /// <summary>0 = automático, 1 = 30 por segundo, 2 = 60 por segundo, 3 = livre: o que a tela e a placa derem.</summary>
+        public int Rate { get { return Mathf.Clamp(PlayerPrefs.GetInt(RateKey, 0), 0, 3); } }
 
         public void StepRate(int way)
         {
-            PlayerPrefs.SetInt(RateKey, (Rate + way + 3) % 3);
+            PlayerPrefs.SetInt(RateKey, (Rate + way + 4) % 4);
             PlayerPrefs.DeleteKey(SlowKey);
             PlayerPrefs.Save();
             single = false;
@@ -180,10 +311,18 @@ namespace RallyCar
 #if UNITY_ANDROID && !UNITY_EDITOR
             // No aplicativo, -1 quer dizer 30 por segundo: o ritmo é pedido pelo número.
             QualitySettings.vSyncCount = 0;
-            Application.targetFrameRate = Halved && !single ? 30 : 60;
+            Application.targetFrameRate = Halved && !single ? 30 : Rate == 3 ? Fastest() : 60;
 #else
             QualitySettings.vSyncCount = Halved && !single ? 2 : 0;
 #endif
+        }
+
+        /// <summary>Maior ritmo que a tela oferece: 90, 120, 144 Hz…</summary>
+        static int Fastest()
+        {
+            double best = Screen.currentResolution.refreshRateRatio.value;
+            foreach (Resolution r in Screen.resolutions) best = System.Math.Max(best, r.refreshRateRatio.value);
+            return Mathf.Max(60, Mathf.RoundToInt((float)best));
         }
 
         /// <summary>Em uma tela que já anda a 30 (economia de energia), "um quadro sim, outro não" daria 15: aí usa todos.</summary>
@@ -217,6 +356,7 @@ namespace RallyCar
         {
             if (!racing) return;
             racing = false;
+            if (Extreme) return;
             if (!IsMobile) { Return(); return; }
             if (seconds < 12) return;
             float mean = total / seconds, goal = Halved ? 27f : 50f;
@@ -308,11 +448,11 @@ namespace RallyCar
             SetScale(baseScale * StepScale[step]);
         }
 
-        /// <summary>Ordem do botão no menu: Automática, Baixa, Média, Alta.</summary>
+        /// <summary>Ordem do botão no menu: Automática, Baixa, Média, Alta e, onde couber, Extrema.</summary>
         public void Next()
         {
             int next = Automatic ? 0 : (int)Tier + 1;
-            Automatic = next > 2;
+            Automatic = next > (CanExtreme ? 3 : 2);
             PlayerPrefs.SetInt(Key, Automatic ? -1 : next);
             PlayerPrefs.Save();
             Forget();
@@ -333,14 +473,24 @@ namespace RallyCar
         void Apply(QualityTier tier)
         {
             Restore();
+            bool extreme = tier == QualityTier.Extreme, was = Extreme;
             Tier = tier;
-            QualitySettings.SetQualityLevel((int)tier, true);
+            if (extreme && !was)
+            {
+                FellBack = false;
+                proof = 0f;
+                PlayerPrefs.SetInt(OpeningKey, PlayerPrefs.GetInt(OpeningKey, 0) + 1);
+                PlayerPrefs.Save();
+            }
+            else if (!extreme) Proven();
+            Floor(extreme);
+            QualitySettings.SetQualityLevel(extreme && Shadows8K ? 4 : (int)tier, true);
             QualitySettings.globalTextureMipmapLimit = IsTight ? 1 : 0; // metade das texturas: é o que mais devolve memória
             Pace(); // o nível traz o ritmo dele
             asset = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
             original = asset != null ? asset.renderScale : 1f;
             // No celular o 3D usa menos pontos que a tela; os textos e botões continuam nítidos.
-            scale = baseScale = original * (IsMobile ? 0.86f : 1f);
+            scale = baseScale = extreme ? Samples[Sample] : original * (IsMobile ? 0.86f : 1f); // no Extremo, a tela inteira ou mais
             if (asset != null) asset.renderScale = scale;
             baseShadow = asset != null ? asset.shadowDistance : 0f;
             cascades = asset != null ? asset.shadowCascadeCount : 1;
@@ -350,7 +500,8 @@ namespace RallyCar
 
             // Baixa: sem brilho interno da neve por pixel, sem reflexo planar, sem fachos.
             Keyword("RALLY_LEVE", tier == QualityTier.Low);
-            Keyword("RALLY_PROFUNDIDADE", tier == QualityTier.High);
+            Keyword("RALLY_PROFUNDIDADE", tier >= QualityTier.High);
+            Keyword("RALLY_EXTREMO", extreme);
             if (Volume != null)
             {
                 // Volume.profile faz uma cópia na primeira leitura: os efeitos podem ser desligados sem mudar o arquivo.
@@ -364,9 +515,9 @@ namespace RallyCar
                 Main.farClipPlane = 2600f;
                 UniversalAdditionalCameraData data = Main.GetUniversalAdditionalCameraData();
                 data.renderPostProcessing = true;
-                data.requiresDepthTexture = tier == QualityTier.High;
+                data.requiresDepthTexture = tier >= QualityTier.High;
             }
-            int learned = IsMobile ? PlayerPrefs.GetInt(StepKey, -1) : -1;
+            int learned = IsMobile && !extreme ? PlayerPrefs.GetInt(StepKey, -1) : -1;
             step = learned >= 0 && learned / 10 == (int)tier ? Mathf.Clamp(learned % 10, 0, StepScale.Length - 1) : 0;
             if (step > 0 && asset != null) Step(); else Relieve(0);
             Settle();
@@ -386,23 +537,23 @@ namespace RallyCar
         void Relieve(int level)
         {
             Relief = level;
-            bool low = Tier == QualityTier.Low, high = Tier == QualityTier.High;
+            bool low = Tier == QualityTier.Low, high = Tier >= QualityTier.High, extreme = Extreme;
             int picked = level;
             if (!Effects) level = MaxRelief; // efeitos desligados nas opções; a sombra segue a economia de verdade
             // 1: oclusão em tela e metade das partículas. 2: reflexo do lago, reflexo do cenário no carro e sombra mais curta. 3: bloom.
             Enable<Bloom>(level < 3);
             if (occlusion != null) occlusion.SetActive(level < 1);
-            if (Reflection != null) Reflection.Configure(low || level >= 2 ? 0 : high ? 720 : 400, high && level < 1 ? 1 : 2);
+            if (Reflection != null) Reflection.Configure(low || level >= 2 ? 0 : extreme ? 1440 : high ? 720 : 400, high && level < 1 ? 1 : 2);
             // Reflexo do cenário no carro: computador na Média ou na Alta, enquanto houver folga.
-            if (Probe != null) Probe.Configure(low || IsMobile || level >= 2 ? 0 : high ? 128 : 64, high ? 260f : 160f, high ? 0.22f : 0.4f);
+            if (Probe != null) Probe.Configure(low || IsMobile && !extreme || level >= 2 ? 0 : extreme ? 512 : high ? 128 : 64, extreme ? 600f : high ? 260f : 160f, extreme ? 0.08f : high ? 0.22f : 0.4f);
             if (asset != null) asset.shadowDistance = baseShadow * (picked >= 2 ? 0.7f : 1f);
             if (asset != null) asset.shadowCascadeCount = picked >= 1 ? Mathf.Min(cascades, 2) : cascades;
-            float particles = (low ? 0.45f : high ? 1f : 0.75f) * (level >= 1 ? 0.6f : 1f);
+            float particles = (low ? 0.45f : extreme ? 2.2f : high ? 1f : 0.75f) * (level >= 1 ? 0.6f : 1f);
             if (Snow != null) Snow.SetAmount(particles);
             if (Weather != null) Weather.SetAmount(particles);
             dust = particles;
             // Só os carros têm níveis de detalhe da Unity. O de perto tem 38 mil triângulos e vai até 24 m; no aparelho fraco, até 14 m.
-            QualitySettings.lodBias = low ? 0.6f : (high ? 1f : 0.8f) * (picked >= 2 ? 0.8f : 1f);
+            QualitySettings.lodBias = low ? 0.6f : (extreme ? 3f : high ? 1f : 0.8f) * (picked >= 2 ? 0.8f : 1f);
             // Mapa grande pesa no processador e na memória da placa tanto quanto os efeitos: a visão encurta junto.
             float sight = SightScale * (picked >= MaxRelief ? 0.82f : picked == 2 ? 0.92f : 1f) * (IsTight ? 0.85f : 1f);
             if (Scenery != null && Scenery.Sight != sight) { Scenery.Sight = sight; Scenery.SetQuality(Tier); }
@@ -436,6 +587,8 @@ namespace RallyCar
         void Update()
         {
             float dt = Time.unscaledDeltaTime;
+            Prove(dt);
+            if (Extreme) Sky(dt);
             // Aba que ficou parada ou um mapa montado neste quadro: não é medida de velocidade.
             if (dt > 0.6f) { window = 0f; frames = 0; slow = 0; settle = Mathf.Max(settle, 1f); return; }
             recent[head] = dt * 1000f;
@@ -455,6 +608,7 @@ namespace RallyCar
             even = sorted[Mathf.Clamp((int)(filled * 0.9f), 0, filled - 1)] < FrameMs * 1.2f;
             if (settle > 0f) { settle -= 1f; return; }
             if (asset == null || Time.timeScale == 0f) return;
+            if (Extreme) return; // fidelidade escolhida pelo jogador: nada é reduzido sem ele pedir
             WatchPace();
 
             if (IsMobile)

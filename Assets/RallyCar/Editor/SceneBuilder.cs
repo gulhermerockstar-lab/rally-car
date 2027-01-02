@@ -55,6 +55,8 @@ namespace RallyCar.EditorTools
                 Texture2D puff = AssetFactory.Texture("Nuvem", 128, 128, TextureFactory.Puff(128), true, true);
                 Texture2D flake = AssetFactory.Texture("Floco", 32, 32, TextureFactory.Flake(32), true, true);
                 Texture2D rock = AssetFactory.Photo("Rocha", false), wall = AssetFactory.Photo("Parede", false);
+                Step("Texturas 4K", 0.40f);
+                AssetFactory.UltraPhotos();
                 Step("Céus", 0.45f);
                 Texture2D sky = AssetFactory.Sky();
                 Cubemap reflection = AssetFactory.Reflections();
@@ -176,7 +178,7 @@ namespace RallyCar.EditorTools
 
                 Volume volume = new GameObject("Acabamento de cinema").AddComponent<Volume>();
                 volume.isGlobal = true;
-                VolumeProfile[] profiles = { AssetFactory.Grade(0), AssetFactory.Grade(1), AssetFactory.Grade(2) };
+                VolumeProfile[] profiles = { AssetFactory.Grade(0), AssetFactory.Grade(1), AssetFactory.Grade(2), AssetFactory.Grade(3) };
                 volume.sharedProfile = profiles[1];
 
                 Snowfall snowfall = new GameObject("Neve caindo").AddComponent<Snowfall>();

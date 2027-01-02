@@ -39,7 +39,7 @@ Shader "RallyCar/Lago"
             #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
             #pragma multi_compile _ _ADDITIONAL_LIGHTS
             #pragma multi_compile_fragment _ _SCREEN_SPACE_OCCLUSION
-            #pragma multi_compile_fragment _ RALLY_LEVE
+            #pragma multi_compile_fragment _ RALLY_LEVE RALLY_EXTREMO
 
             struct Entrada { float4 positionOS : POSITION; float3 normalOS : NORMAL; float2 uv : TEXCOORD0; half4 cor : COLOR; UNITY_VERTEX_INPUT_INSTANCE_ID };
             struct Saida { float4 positionCS : SV_POSITION; float3 positionWS : TEXCOORD0; half3 normalWS : TEXCOORD1; float2 uv : TEXCOORD2; half4 cor : COLOR; };
@@ -117,6 +117,10 @@ Shader "RallyCar/Lago"
                     half3 volta = reflect(-V, n);
                     volta.y = abs(volta.y) + 0.06;
                     ceu = GlossyEnvironmentReflection(normalize(volta), 0.16, 1.0);
+                #if defined(RALLY_EXTREMO)
+                    half4 visto = Tela(i.positionWS, normalize(volta), 0.010);
+                    ceu = lerp(ceu, visto.rgb, visto.a);
+                #endif
                 }
                 half limpa = 1.0 - espuma;
                 cor = lerp(cor, ceu, vista * limpa);

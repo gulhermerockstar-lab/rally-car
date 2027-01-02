@@ -217,7 +217,7 @@ namespace RallyCar
 
         ParticleSystem Drops()
         {
-            ParticleSystem p = Make("Gotas", new Vector3(0f, 7f, 9f), 1700, 0.85f, 0.021f, new Color(0.84f, 0.88f, 0.95f, 0.55f));
+            ParticleSystem p = Make("Gotas", new Vector3(0f, 7f, 9f), 4200, 0.85f, 0.021f, new Color(0.84f, 0.88f, 0.95f, 0.55f));
             ParticleSystem.ShapeModule shape = p.shape;
             shape.shapeType = ParticleSystemShapeType.Box;
             shape.scale = new Vector3(26f, 5f, 26f);
@@ -263,7 +263,7 @@ namespace RallyCar
         /// <summary>Chuva de longe: riscos compridos e fracos, que juntos viram um véu na frente da paisagem.</summary>
         ParticleSystem Curtain()
         {
-            ParticleSystem p = Make("Cortina de chuva", new Vector3(0f, 9f, 32f), 320, 1.25f, 0.06f, new Color(0.80f, 0.85f, 0.92f, 0.17f));
+            ParticleSystem p = Make("Cortina de chuva", new Vector3(0f, 9f, 32f), 760, 1.25f, 0.06f, new Color(0.80f, 0.85f, 0.92f, 0.17f));
             ParticleSystem.ShapeModule shape = p.shape;
             shape.shapeType = ParticleSystemShapeType.Box;
             shape.scale = new Vector3(64f, 7f, 26f);
@@ -283,7 +283,7 @@ namespace RallyCar
         /// <summary>Gotinhas que saltam de onde a chuva bate e caem de volta.</summary>
         ParticleSystem Drips()
         {
-            ParticleSystem p = Make("Gotinhas", Vector3.zero, 260, 0.26f, 0.015f, new Color(0.88f, 0.92f, 0.98f, 0.55f));
+            ParticleSystem p = Make("Gotinhas", Vector3.zero, 600, 0.26f, 0.015f, new Color(0.88f, 0.92f, 0.98f, 0.55f));
             ParticleSystem.EmissionModule emission = p.emission;
             emission.enabled = false;
             ParticleSystem.ShapeModule shape = p.shape;
@@ -327,7 +327,7 @@ namespace RallyCar
         /// <summary>Argola de cada gota que bate; quem escolhe o lugar é Splash.</summary>
         ParticleSystem Splashes()
         {
-            ParticleSystem p = Make("Respingos", Vector3.zero, 220, 0.30f, 0.16f, new Color(0.90f, 0.93f, 0.98f, 0.40f));
+            ParticleSystem p = Make("Respingos", Vector3.zero, 500, 0.30f, 0.16f, new Color(0.90f, 0.93f, 0.98f, 0.40f));
             ParticleSystemRenderer flat = p.GetComponent<ParticleSystemRenderer>();
             flat.renderMode = ParticleSystemRenderMode.HorizontalBillboard;
             flat.sharedMaterial = Ring();

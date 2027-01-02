@@ -42,11 +42,26 @@ Shader "RallyCar/Neve"
         // Fotos de chão de verdade. A cor vem dividida pela média da foto: quem dá o tom é o mapa, e a foto dá o detalhe.
         TEXTURE2D(_GramaCor); TEXTURE2D(_TerraCor); TEXTURE2D(_AsfaltoCor); SAMPLER(sampler_GramaCor);
         TEXTURE2D(_GramaRelevo); TEXTURE2D(_TerraRelevo); TEXTURE2D(_AsfaltoRelevo);
+        #if defined(RALLY_EXTREMO)
+        // As mesmas fotos em 4096 pontos (GraphicsQuality.cs liga as texturas para todos os chãos de uma vez).
+        TEXTURE2D(_GramaCor4K); TEXTURE2D(_TerraCor4K); TEXTURE2D(_AsfaltoCor4K); SAMPLER(sampler_GramaCor4K);
+        TEXTURE2D(_GramaRelevo4K); TEXTURE2D(_TerraRelevo4K); TEXTURE2D(_AsfaltoRelevo4K); TEXTURE2D(_RochaMapa4K);
+        #define _GramaCor _GramaCor4K
+        #define _TerraCor _TerraCor4K
+        #define _AsfaltoCor _AsfaltoCor4K
+        #define _GramaRelevo _GramaRelevo4K
+        #define _TerraRelevo _TerraRelevo4K
+        #define _AsfaltoRelevo _AsfaltoRelevo4K
+        #define _RochaMapa _RochaMapa4K
+        #define sampler_GramaCor sampler_GramaCor4K
+        #endif
         // Dois tamanhos girados entre si escondem a repetição.
         #if defined(RALLY_LEVE)
         #define FOTO(t, p) (SAMPLE_TEXTURE2D(t, sampler_GramaCor, (p) * 0.42).rgb * 4.0)
         #else
+        #if !defined(RALLY_EXTREMO)
         TEXTURE2D(_RochaMapa);
+        #endif
         // Cada região do chão lê a foto a partir de outro canto, e as vizinhas se misturam: o desenho não se repete em fileiras.
         // As derivadas vêm de fora para a leitura poder ficar dentro de "if": só a foto que aparece é lida.
         struct Recorte { float2 uv, dx, dy, deA, deB; float mix; };
@@ -84,7 +99,7 @@ Shader "RallyCar/Neve"
             #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
             #pragma multi_compile _ _ADDITIONAL_LIGHTS
             #pragma multi_compile_fragment _ _SCREEN_SPACE_OCCLUSION
-            #pragma multi_compile_fragment _ RALLY_LEVE
+            #pragma multi_compile_fragment _ RALLY_LEVE RALLY_EXTREMO
 
             struct Entrada { float4 positionOS : POSITION; float3 normalOS : NORMAL; float2 uv : TEXCOORD0; half4 cor : COLOR; UNITY_VERTEX_INPUT_INSTANCE_ID };
             struct Saida { float4 positionCS : SV_POSITION; float3 positionWS : TEXCOORD0; half3 normalWS : TEXCOORD1; float2 uv : TEXCOORD2; half4 cor : COLOR; half4 soltaA : TEXCOORD3; half4 soltaB : TEXCOORD4; half3 soltaC : TEXCOORD5; half3 soltaD : TEXCOORD6; };
@@ -200,6 +215,44 @@ Shader "RallyCar/Neve"
                     if (_Asfalto > 0.0) foto = lerp(foto, FOTO(_AsfaltoCor, p), pista);
                 #else
                     Recorte rec = Recortar(p, grande.b);
+                #if defined(RALLY_EXTREMO)
+                    // Paralaxe com oclusão: o olhar desce pelo relevo da foto até bater nele; pedra e torrão ganham volume e escondem o que está atrás.
+                    half firmeza = abs(rec.mix - 0.5) * 2.0, seco0 = (1.0 - nevado) * (1.0 - mascara) * (1.0 - penha);
+                    half prof = lerp(lerp(0.050, 0.034, manto), 0.011, pista) * saturate(1.45 - dist / 26.0) * seco0 * smoothstep(0.02, 0.30, firmeza);
+                    if (prof > 0.001)
+                    {
+                        float2 de = rec.uv + (rec.mix < 0.5 ? rec.deA : rec.deB), desce = V.xz / max(dot(V, chao), 0.20) * (prof * 0.42);
+                        #define ALTURA(u) (pista > 0.5 ? SAMPLE_TEXTURE2D_GRAD(_AsfaltoRelevo, sampler_GramaCor, u, rec.dx, rec.dy).b : manto > 0.5 ? SAMPLE_TEXTURE2D_GRAD(_GramaRelevo, sampler_GramaCor, u, rec.dx, rec.dy).b : SAMPLE_TEXTURE2D_GRAD(_TerraRelevo, sampler_GramaCor, u, rec.dx, rec.dy).b)
+                        int camadasP = (int)lerp(18.0, 9.0, saturate(dot(V, chao)));
+                        float fatia = 1.0 / camadasP, nivelP = 1.0, h1 = 1.0, h0 = 1.0;
+                        float2 u = de;
+                        [loop] for (int c0 = 0; c0 < camadasP; c0++)
+                        {
+                            h1 = ALTURA(u);
+                            if (h1 >= nivelP) break;
+                            h0 = h1;
+                            nivelP -= fatia;
+                            u -= desce * fatia;
+                        }
+                        // Entre as duas últimas fatias, o cruzamento exato.
+                        float passou = h1 - nivelP, faltou = nivelP + fatia - h0;
+                        float volta = saturate(passou / max(passou + faltou, 1e-4));
+                        u += desce * fatia * volta;
+                        nivelP += fatia * volta;
+                        rec.uv += u - de;
+                        // E a luz faz o mesmo caminho: cada pedra joga sombra nas vizinhas.
+                        float3 paraSol = _MainLightPosition.xyz;
+                        float2 sobe = paraSol.xz / max(dot(paraSol, chao), 0.22) * (prof * 0.42);
+                        float tampa = 0.0;
+                        for (int c1 = 1; c1 <= 6; c1++)
+                        {
+                            float k = c1 / 6.0;
+                            k *= k;
+                            tampa = max(tampa, ALTURA(u + sobe * (k * (1.0 - nivelP))) - lerp(nivelP, 1.0, k) - 0.02);
+                        }
+                        SombraFina = 1.0 - saturate(tampa * 7.0) * 0.85 * saturate(1.3 - dist / 20.0);
+                    }
+                #endif
                     half3 rel = half3(0.5, 0.5, 0.5);
                     if (pista < 0.99)
                     {
@@ -396,12 +449,31 @@ Shader "RallyCar/Neve"
                 half3 cor = Iluminar(dados, sup, SombraPronta(p), sol);
                 // Água parada e pista encharcada espelham o céu: quase nada olhando de cima, muito olhando rasante.
                 half lago = max(poca2, 0.45 * beira * molhado * piche);
+            #if defined(RALLY_EXTREMO)
+                lago = max(lago, 0.34 * molhado * piche); // a película de água do asfalto inteiro
+            #endif
                 if (lago > 0.02)
                 {
                     half deLado = 1.0 - saturate(dot(N, V));
                     half3 espelho = GlossyEnvironmentReflection(reflect(-V, N), lerp(0.42, 0.05, poca2), 1.0) * max(1.0, _CeuTinta.g) * 1.25;
+                #if defined(RALLY_EXTREMO)
+                    // O cenário, os carros e as lanternas aparecem de cabeça para baixo na água.
+                    half3 Na = normalize(lerp(lerp(N, chao, 0.80), N, poca2));
+                    half4 visto = Tela(i.positionWS, reflect(-V, Na), lerp(0.030, 0.0, smoothstep(0.1, 0.7, poca2)));
+                    espelho = lerp(espelho, visto.rgb, visto.a);
+                    deLado = saturate(deLado * 1.08);
+                #endif
                     cor = lerp(cor, espelho, lago * saturate(0.06 + 0.92 * deLado * deLado));
                 }
+            #if defined(RALLY_EXTREMO)
+                // Gelo polido também espelha.
+                else if (mascara * nevado > 0.05)
+                {
+                    half rasa = 1.0 - saturate(dot(N, V));
+                    half4 visto = Tela(i.positionWS, reflect(-V, normalize(lerp(N, chao, 0.7))), 0.012);
+                    cor = lerp(cor, visto.rgb, visto.a * mascara * nevado * saturate(0.03 + 0.55 * rasa * rasa * rasa));
+                }
+            #endif
 
                 if (molhado * asfalto > 0.0 && _Noite.x > 0.0)
                 {

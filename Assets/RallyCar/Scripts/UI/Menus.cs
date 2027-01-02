@@ -11,7 +11,7 @@ namespace RallyCar
     {
         enum Page { None, Home, Garage, Workshop, Parts, Creator, Maps, Options, Layout, Install, Pause, Finish, World }
 
-        public static readonly string[] TierNames = { "BAIXA", "MÉDIA", "ALTA" };
+        public static readonly string[] TierNames = { "BAIXA", "MÉDIA", "ALTA", "EXTREMA" };
         static readonly string[] LevelNames = { "FÁCIL", "MÉDIA", "DIFÍCIL" };
         const string MeterKey = "rally.medidor";
         /// <summary>Mostra tempo de quadro, resolução e economia no painel.</summary>
@@ -663,7 +663,7 @@ namespace RallyCar
 
         GameObject[] cardLocks;
 
-        static readonly string[] LineShort = { "DESLIGADO", "NAS FREADAS", "COMPLETO" }, RateNames = { "AUTO", "30", "60" };
+        static readonly string[] LineShort = { "DESLIGADO", "NAS FREADAS", "COMPLETO" }, RateNames = { "AUTO", "30", "60", "LIVRE" };
 
         /// <summary>Comprimento da rodovia do mundo aberto, em centenas de metros.</summary>
         const int WorldKm = 82;

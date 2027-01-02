@@ -3,6 +3,10 @@
 // Funções usadas por todos os shaders do jogo (URP, compatíveis com WebGL 2).
 #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+#if defined(RALLY_EXTREMO)
+#include "RallyTela.hlsl"
+static half SombraFina = 1.0; // sombra que o relevo do chão faz nele mesmo (paralaxe)
+#endif
 
 // Neblina própria: mais quente na direção do sol. Definida por Atmosphere.cs, sem gerar variantes extras.
 half4 _NevoaCor;       // rgb = cor longe do sol, a = densidade
@@ -136,6 +140,9 @@ half3 Iluminar(InputData d, SurfaceData s, half pronta, out Light sol)
     half longe = GetMainLightShadowFade(d.positionWS), real = MainLightRealtimeShadow(d.shadowCoord);
     // Com as árvores na sombra em tempo real, ela substitui a pronta; sem elas, as duas se somam.
     sol.shadowAttenuation = lerp(min(lerp(real, 1.0, longe), pronta), lerp(real, pronta, longe), _SombraMista);
+#endif
+#if defined(RALLY_EXTREMO)
+    sol.shadowAttenuation *= SombraFina;
 #endif
     sol.color *= ao.directAmbientOcclusion;
     half3 cor = GlobalIllumination(b, d.bakedGI, ao.indirectAmbientOcclusion, d.normalWS, d.viewDirectionWS);

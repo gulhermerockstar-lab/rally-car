@@ -72,6 +72,61 @@ namespace RallyCar.EditorTools
             return p;
         }
 
+        public static readonly string[] Ultra = { "AsfaltoCor4K", "AsfaltoRelevo4K", "TerraCor4K", "TerraRelevo4K", "GramaCor4K", "GramaRelevo4K", "RochaRelevo4K" };
+        /// <summary>Lado das fotos 4K na versão Web: quase nada, para o download não crescer. No navegador o modo Extremo usa as de 1K.</summary>
+        const int WebUltra = 2048; // VALIDAR: volta a 32 antes de publicar
+
+        /// <summary>Fotos em 4096 pontos do modo Extremo, em Resources: só entram na memória quando ele é ligado.</summary>
+        public static void UltraPhotos()
+        {
+            foreach (string n in Ultra)
+            {
+                string path = Root + "/Resources/Extremo/" + n + ".jpg";
+                TextureImporter i = (TextureImporter)AssetImporter.GetAtPath(path);
+                if (i == null) throw new Exception("Textura " + path + " não encontrada.");
+                if (i.userData == "extremo2:" + WebUltra) continue; // já importada com estes ajustes
+                bool color = n.Contains("Cor");
+                i.textureType = TextureImporterType.Default;
+                i.sRGBTexture = color;
+                i.mipmapEnabled = true;
+                i.streamingMipmaps = false;
+                i.wrapMode = TextureWrapMode.Repeat;
+                i.filterMode = FilterMode.Trilinear;
+                i.anisoLevel = 16;
+                i.maxTextureSize = 4096;
+                i.textureCompression = TextureImporterCompression.Compressed;
+                TextureImporterPlatformSettings s = i.GetPlatformTextureSettings("Android");
+                s.overridden = true;
+                s.maxTextureSize = 4096;
+                s.format = TextureImporterFormat.ASTC_6x6;
+                s.compressionQuality = 50;
+                i.SetPlatformTextureSettings(s);
+                s.name = "WebGL";
+                s.maxTextureSize = WebUltra;
+                i.SetPlatformTextureSettings(s);
+                i.userData = "extremo2:" + WebUltra;
+                i.SaveAndReimport();
+            }
+        }
+
+        /// <summary>Ruído em três dimensões que se repete sem emenda: R = corpo das nuvens, G = detalhe miúdo.</summary>
+        public static Texture3D CloudNoise()
+        {
+            const int n = 64;
+            string path = Folder + "/RuidoNuvens.asset";
+            Texture3D old = AssetDatabase.LoadAssetAtPath<Texture3D>(path);
+            if (old != null) return old;
+            byte[] data = TextureFactory.Clouds(n);
+            Texture3D t = new Texture3D(n, n, n, TextureFormat.RG16, false);
+            t.name = "RuidoNuvens";
+            t.wrapMode = TextureWrapMode.Repeat;
+            t.filterMode = FilterMode.Bilinear;
+            t.SetPixelData(data, 0);
+            t.Apply(false, true);
+            AssetDatabase.CreateAsset(t, path);
+            return t;
+        }
+
         static Texture2D Import(string name, string path, bool color, bool alphaShape)
         {
             TextureImporter i = (TextureImporter)AssetImporter.GetAtPath(path);
@@ -258,12 +313,23 @@ namespace RallyCar.EditorTools
             {
                 Bloom bloom = Add<Bloom>(p);
                 bloom.threshold.Override(1.35f);
-                bloom.intensity.Override(tier == 2 ? 0.28f : 0.22f);
+                bloom.intensity.Override(tier >= 2 ? 0.28f : 0.22f);
                 bloom.scatter.Override(0.66f);
-                bloom.highQualityFiltering.Override(false);
-                bloom.downscale.Override(tier == 2 ? BloomDownscaleMode.Half : BloomDownscaleMode.Quarter);
+                bloom.highQualityFiltering.Override(tier == 3);
+                bloom.downscale.Override(tier >= 2 ? BloomDownscaleMode.Half : BloomDownscaleMode.Quarter);
             }
-            // Sem motion blur: ele borrava o próprio carro, que anda junto com a câmera.
+            if (tier == 3)
+            {
+                // Lente de retrato, ligada só com a câmera girando em volta do carro (GraphicsQuality.Lens).
+                DepthOfField lens = Add<DepthOfField>(p);
+                lens.mode.Override(DepthOfFieldMode.Bokeh);
+                lens.focusDistance.Override(6f);
+                lens.focalLength.Override(85f);
+                lens.aperture.Override(3.2f);
+                lens.bladeCount.Override(7);
+                lens.active = false;
+            }
+            // Sem o motion blur do URP: ele borra o próprio carro, que anda junto com a câmera. O do Extremo separa os carros.
             EditorUtility.SetDirty(p);
             return p;
         }

@@ -131,6 +131,8 @@ namespace RallyCar
                 distances[i].Setup();
                 audios[i] = car.GetComponent<CarAudio>();
                 audios[i].Setup(bank, i == 0);
+                if (i == 0) ExtremeRendererFeature.Movers.Clear();
+                ExtremeRendererFeature.Movers.Add(car.transform);
                 int me = i;
                 car.Fragile = i == 0 ? 1f : 0.5f;
                 car.Exploded += () => Blast(me);
@@ -644,6 +646,8 @@ namespace RallyCar
             // Chão molhado segura menos. Na sala online vale o piso seco para todos: cada um escolhe o clima que vê.
             TrackLayout.Rain = Versus ? 0f : Mathf.Max(0f, Weather.Wet - Map.Wet);
             if (Map.Explore) NameRegion();
+            // Modo Extremo: foco de retrato com a câmera girando em volta do carro; na corrida, tudo nítido.
+            Quality.Lens(CameraRig.Orbit ? Vector3.Distance(eye, Player.transform.position + Vector3.up * 0.7f) - 0.9f : 0f);
             World.MarkGate(Free || State == RaceState.Menu ? -1 : PlayerProgress.NextCheckpoint, Time.time);
         }
 

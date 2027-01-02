@@ -14,8 +14,8 @@ namespace RallyCar
         {
             if (small != null) return;
             transform.SetParent(cameraTransform, false);
-            small = Make("Flocos pequenos", SmallSize, 900);
-            large = Make("Flocos grandes", SmallSize * 2f, 380);
+            small = Make("Flocos pequenos", SmallSize, 2000);
+            large = Make("Flocos grandes", SmallSize * 2f, 850);
             SetAmount(amount);
         }
 

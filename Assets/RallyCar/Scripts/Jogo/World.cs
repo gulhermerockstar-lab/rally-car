@@ -128,17 +128,17 @@ namespace RallyCar
         /// <param name="tier">Baixa: árvores mais simples e sombra em tempo real só dos carros.</param>
         public void SetQuality(QualityTier tier)
         {
-            bool low = tier == QualityTier.Low, high = tier == QualityTier.High;
+            bool low = tier == QualityTier.Low, high = tier >= QualityTier.High, extreme = tier == QualityTier.Extreme;
             int detail = low ? 1 : 2;
             level = tier;
             if (Traffic != null) Traffic.SetQuality(tier);
             if (Life != null) Life.SetQuality(tier);
             if (Field != null) Field.SetQuality(tier);
-            treeNear = low ? 32f : high ? 60f : 45f;
-            treeFar = (low ? 75f : high ? 150f : 110f) * Sight;
-            treeShadow = low ? 0f : high ? 105f : 75f;
-            view = (low ? 0.7f : 1f) * Sight;
-            Wreckage.Most = low ? 36 : high ? 90 : 60;
+            treeNear = low ? 32f : extreme ? 130f : high ? 60f : 45f;
+            treeFar = (low ? 75f : extreme ? 260f : high ? 150f : 110f) * Sight;
+            treeShadow = low ? 0f : extreme ? 180f : high ? 105f : 75f;
+            view = (low ? 0.7f : extreme ? 1.5f : 1f) * Sight;
+            Wreckage.Most = low ? 36 : extreme ? 160 : high ? 90 : 60;
             Shader.SetGlobalFloat(SombraMista, low ? 0f : 1f);
             if (detail == treeDetail || Map == null) { treeDetail = detail; return; }
             treeDetail = detail;
@@ -260,7 +260,7 @@ namespace RallyCar
                 MeshBuilder props = RallyCar.Props.Build(Tiles, t, weak, 1);
                 foreach (RallyCar.Props.Item item in t.Items) if (Breakable.For(item) == null) RallyCar.Props.Solids(item, solids);
                 // No nível baixo e no celular os prédios ficam lisos: numa cidade grande, os detalhes somam quase 30 MB.
-                MeshBuilder trim = level == QualityTier.Low || GraphicsQuality.IsMobile ? null : RallyCar.Props.Trim(Tiles, t);
+                MeshBuilder trim = level == QualityTier.Low || GraphicsQuality.IsMobile && level < QualityTier.Extreme ? null : RallyCar.Props.Trim(Tiles, t);
                 if (trim != null)
                 {
                     Piece d = Fixed("Detalhes dos prédios", trim, City, false);

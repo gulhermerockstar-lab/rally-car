@@ -28,6 +28,66 @@ namespace RallyCar
             return Pack(h, size, 5.5f, (x, y) => Noise.Hash(x, y));
         }
 
+        /// <summary>
+        /// Ruído em três dimensões para nuvens e poeira no ar, sem emenda: dois bytes por ponto. O primeiro é um corpo de nuvem
+        /// (bolotas de Worley sobre ruído suave), com valores espalhados por igual de 0 a 1; o segundo, bolotas miúdas para roer a borda.
+        /// </summary>
+        public static byte[] Clouds(int n)
+        {
+            float[] body = new float[n * n * n];
+            byte[] o = new byte[n * n * n * 2];
+            for (int z = 0, k = 0; z < n; z++)
+                for (int y = 0; y < n; y++)
+                    for (int x = 0; x < n; x++, k++)
+                    {
+                        float u = x / (float)n, v = y / (float)n, w = z / (float)n;
+                        float soft = Soft(u, v, w, 4) * 0.55f + Soft(u, v, w, 8) * 0.30f + Soft(u, v, w, 16) * 0.15f;
+                        float balls = Balls(u, v, w, 4) * 0.55f + Balls(u, v, w, 8) * 0.30f + Balls(u, v, w, 16) * 0.15f;
+                        body[k] = soft * 0.45f + balls * 0.55f;
+                        o[k * 2 + 1] = (byte)(255f * Mathf.Clamp01(Balls(u, v, w, 7) * 0.6f + Balls(u, v, w, 15) * 0.4f));
+                    }
+            // Posição na fila em vez do valor: "cobertura 0,4" passa a cobrir mesmo 40% do céu.
+            int[] order = new int[body.Length];
+            for (int i = 0; i < order.Length; i++) order[i] = i;
+            System.Array.Sort(body, order);
+            for (int i = 0; i < order.Length; i++) o[order[i] * 2] = (byte)(255f * i / (order.Length - 1));
+            return o;
+        }
+
+        static int Turn(int i, int n) { i %= n; return i < 0 ? i + n : i; }
+        static float Dice(int x, int y, int z, int salt) { return Noise.Hash(x + 57 * y + salt, z + 131 * y + salt * 7); }
+
+        static float Soft(float u, float v, float w, int p)
+        {
+            float x = u * p, y = v * p, z = w * p;
+            int i = (int)x, j = (int)y, k = (int)z;
+            x -= i; y -= j; z -= k;
+            x = x * x * (3f - 2f * x); y = y * y * (3f - 2f * y); z = z * z * (3f - 2f * z);
+            float s = 0f;
+            for (int a = 0; a < 8; a++)
+            {
+                int dx = a & 1, dy = a >> 1 & 1, dz = a >> 2;
+                s += Dice(Turn(i + dx, p), Turn(j + dy, p), Turn(k + dz, p), p) * (dx == 1 ? x : 1f - x) * (dy == 1 ? y : 1f - y) * (dz == 1 ? z : 1f - z);
+            }
+            return s;
+        }
+
+        /// <summary>1 no centro de cada bolota, 0 longe de todas.</summary>
+        static float Balls(float u, float v, float w, int p)
+        {
+            float x = u * p, y = v * p, z = w * p, best = 9f;
+            int i = (int)x, j = (int)y, k = (int)z;
+            for (int a = -1; a <= 1; a++)
+                for (int b = -1; b <= 1; b++)
+                    for (int c = -1; c <= 1; c++)
+                    {
+                        int q = Turn(i + a, p), r = Turn(j + b, p), t = Turn(k + c, p);
+                        float dx = i + a + Dice(q, r, t, p + 100) - x, dy = j + b + Dice(q, r, t, p + 200) - y, dz = k + c + Dice(q, r, t, p + 300) - z;
+                        best = Mathf.Min(best, dx * dx + dy * dy + dz * dz);
+                    }
+            return 1f - Mathf.Min(1f, Mathf.Sqrt(best));
+        }
+
         /// <summary>Gelo: liso, com trincas em duas escalas e áreas riscadas (rugosas).</summary>
         public static Color[] Ice(int size)
         {

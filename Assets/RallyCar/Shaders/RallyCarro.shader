@@ -173,7 +173,7 @@ Shader "RallyCar/Carro"
             #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
             #pragma multi_compile _ _ADDITIONAL_LIGHTS
             #pragma multi_compile_fragment _ _SCREEN_SPACE_OCCLUSION
-            #pragma multi_compile_fragment _ RALLY_LEVE
+            #pragma multi_compile_fragment _ RALLY_LEVE RALLY_EXTREMO
 
             // origem: posição de fábrica e 2 + estrago, só nos carros amassados (sem ela, w fica abaixo de 2).
             struct Entrada { float4 positionOS : POSITION; float3 normalOS : NORMAL; float2 uv : TEXCOORD0; float4 origem : TEXCOORD1; half4 cor : COLOR; UNITY_VERTEX_INPUT_INSTANCE_ID };
@@ -510,11 +510,59 @@ Shader "RallyCar/Carro"
                         trinca = (1.0 - smoothstep(0.02, 0.07, sqrt(d2) - sqrt(d1))) * smoothstep(0.10, 0.45, i.dano);
                     }
                 }
+            #if defined(RALLY_EXTREMO)
+                // ---- camadas do modo Extremo. Nv é a normal do verniz; N continua sendo a da tinta embaixo dele.
+                half3 Nv = N;
+                half lataria = pintura * i.uv.x * (1.0 - saia) * (1.0 - vao);
+                float pertoC = distance(_WorldSpaceCameraPos, i.positionWS);
+                half nitido = saturate(1.6 - pertoC / 9.0);
+                float2 face = abs(i.normalOS.y) > 0.6 ? p.xz : abs(i.normalOS.z) > 0.7 ? p.xy : p.zy;
+                half3 eixoU = TransformObjectToWorldDir(abs(i.normalOS.y) > 0.6 ? float3(1, 0, 0) : abs(i.normalOS.z) > 0.7 ? float3(1, 0, 0) : float3(0, 0, 1)), eixoV = TransformObjectToWorldDir(abs(i.normalOS.y) > 0.6 ? float3(0, 0, 1) : float3(0, 1, 0));
+                if (nitido > 0.01)
+                {
+                    // Casca de laranja: o verniz nunca é um espelho perfeito.
+                    half2 onda = SAMPLE_TEXTURE2D(_NeveMapa, sampler_NeveMapa, face * 9.0).xy - 0.5;
+                    Nv += (eixoU * onda.x + eixoV * onda.y) * (0.018 * lataria * nitido);
+                    // Barro com espessura: torrões e respingos que pegam luz de lado.
+                    half4 lama = SAMPLE_TEXTURE2D(_NeveMapa, sampler_NeveMapa, face * 5.5 + 0.37);
+                    N += (eixoU * (lama.x - 0.5) + eixoV * (lama.y - 0.5)) * (1.5 * suja * nitido);
+                    albedo *= 1.0 - 0.45 * suja * nitido * saturate(0.9 - lama.b * 1.2);
+                    half pingo = smoothstep(0.74, 0.80, lama.b + baixo * 0.10) * _Sujeira * lataria * (1.0 - suja) * nitido;
+                    albedo = lerp(albedo, _CorBarro.rgb * 0.8, pingo);
+                    suja = max(suja, pingo);
+                    liso = lerp(liso, 0.45, suja * _Chuva); // barro molhado brilha
+                    N = normalize(N);
+                }
+                // Gotas de chuva: paradas em cima, escorrendo nas laterais e nos vidros. Cada uma é uma lente redonda.
+                half gotaAlbedo = 0.0;
+                if (_Chuva > 0.05 && nitido > 0.02 && (lataria + vidro) > 0.1)
+                {
+                    for (int g = 0; g < 2; g++)
+                    {
+                        float escala = g == 0 ? 62.0 : 115.0;
+                        float2 q = face * escala;
+                        float coluna = floor(q.x);
+                        bool deitada = abs(i.normalOS.y) > 0.6;
+                        if (!deitada) q.y += _Time.y * (0.6 + 2.2 * frac(Aleatorio(float2(coluna, 7.0 + g)) * 13.0)) * step(0.62, Aleatorio(float2(coluna, 3.0 + g)));
+                        float2 c = floor(q);
+                        float sorte = Aleatorio(c + 19.0 * g), raio = (0.14 + 0.26 * frac(sorte * 17.0)) * step(1.0 - 0.72 * _Chuva, frac(sorte * 5.3));
+                        float2 o = q - c - 0.5 - (float2(frac(sorte * 31.0), frac(sorte * 73.0)) - 0.5) * (1.0 - 2.0 * raio);
+                        float rr = length(o * (deitada ? float2(1, 1) : float2(1.25, 0.85)));
+                        half dentroG = raio > 0.01 ? saturate((raio - rr) * 9.0) * saturate(1.5 - max(fwidth(q.x), fwidth(q.y)) * 1.4) : 0.0;
+                        Nv += (eixoU * o.x + eixoV * o.y) / max(raio, 0.05) * (0.85 * dentroG);
+                        gotaAlbedo = max(gotaAlbedo, dentroG * smoothstep(0.4, 1.0, rr / max(raio, 0.01)));
+                    }
+                    albedo *= 1.0 - 0.35 * gotaAlbedo * lataria;
+                }
+                Nv = normalize(Nv);
+            #else
+                #define Nv N
+            #endif
                 half verniz = (max(pintura * (1.0 - fosca) * i.uv.x, 0.0) * (1.0 - suja) + max(vidro, transparente)) * (1.0 - vao) * (1.0 - saia);
                 verniz = saturate(verniz) * (1.0 - 0.85 * gasta);
 
                 half ndv = saturate(dot(N, V)), casca = pintura * i.uv.x * (1.0 - saia) * (1.0 - suja), escurece = i.cor.a * (tipo > 3.5 && tipo < 5.5 ? 1.0 : 0.55 + 0.45 * saturate(p.y * 1.6 + i.normalOS.y * 0.4));
-                float3 R = reflect(-V, N);
+                float3 R = reflect(-V, Nv);
                 // Tinta com profundidade: cheia de frente e mais escura e saturada de lado.
                 albedo *= lerp(1.0, lerp(0.62, 1.10, ndv), casca);
                 // Perolada: a cor vira conforme o ângulo.
@@ -565,13 +613,22 @@ Shader "RallyCar/Carro"
                 // Verniz: segunda camada de reflexo, nítida, só na pintura, no vidro e nas lentes; e o brilho do sol nela.
                 half fresnel = 0.042 + 0.012 * casca + 0.94 * pow(1.0 - ndv, 5.0);
                 half3 H = normalize(V + sol.direction);
-                half brilho = pow(saturate(dot(N, H)), 1800.0) * 16.0 + pow(saturate(dot(N, H)), 220.0) * 0.9 + pow(saturate(dot(N, H)), 28.0) * 0.05;
+                half brilho = pow(saturate(dot(Nv, H)), 1800.0) * 16.0 + pow(saturate(dot(Nv, H)), 220.0) * 0.9 + pow(saturate(dot(Nv, H)), 28.0) * 0.05;
+                half3 entorno = Entorno(R, 0.03, escurece);
+            #if defined(RALLY_EXTREMO)
+                // O que está na tela reflete direto dela, nítido: a pista, o público, o carro do lado. O resto vem da sonda.
+                if (verniz + cromo + metal > 0.05 && fresnel > 0.03)
+                {
+                    half4 visto = Tela(i.positionWS + N * 0.03, R, 0.0);
+                    entorno = lerp(entorno, visto.rgb, visto.a * 0.9);
+                }
+            #endif
             #if !defined(RALLY_LEVE)
                 // Lâminas de alumínio dentro da tinta: cada uma virada para um lado, acendem em volta do brilho do sol.
                 half3 giro = normalize(N + (half3(grao, frac(grao * 57.0), frac(grao * 131.0)) - 0.5) * 0.55);
                 cor += sol.color * sol.shadowAttenuation * lamina * perto * casca * pow(saturate(dot(giro, H)), 90.0) * albedo * 1.6;
             #endif
-                cor = cor * (1.0 - fresnel * verniz * 0.8) + (Entorno(R, 0.03, escurece) * fresnel * 1.25 + sol.color * sol.shadowAttenuation * brilho * (0.3 + 0.7 * saturate(dot(N, sol.direction) * 4.0)) * 0.35) * verniz;
+                cor = cor * (1.0 - fresnel * verniz * 0.8) + (entorno * fresnel * 1.25 + sol.color * sol.shadowAttenuation * brilho * (0.3 + 0.7 * saturate(dot(N, sol.direction) * 4.0)) * 0.35) * verniz;
                 if (_Modo > 1.5 && _Modo < 2.5)
                 {
                     // Vidro de verdade: fumê leve, mais escuro atrás das colunas do meio; o reflexo cobre o que está dentro conforme o ângulo.

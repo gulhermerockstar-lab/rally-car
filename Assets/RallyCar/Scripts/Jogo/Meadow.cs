@@ -11,7 +11,9 @@ namespace RallyCar
     [DefaultExecutionOrder(60)] // depois do cenário
     public class Meadow : MonoBehaviour
     {
-        const int Max = 400, Budget = 48;
+        const int Max = 400, MaxThick = 1000, Budget = 48;
+        /// <summary>Modo Extremo: cada touceira vira um tufo de quatro, e o mato vai quase duas vezes mais longe.</summary>
+        bool thick;
         const float FootRange = 45f;
 
         /// <summary>Lote de um modelo de uma região; nasce na primeira vez que a região aparece.</summary>
@@ -20,7 +22,7 @@ namespace RallyCar
             public Mesh Mesh;
             public Material Material;
             public Matrix4x4[] Items = new Matrix4x4[Max];
-            public int Count;
+            public int Count, Kind;
         }
 
         struct Cell
@@ -51,7 +53,8 @@ namespace RallyCar
 
         public void SetQuality(QualityTier tier)
         {
-            range = tier == QualityTier.Low ? 0f : (tier == QualityTier.High ? 56f : 36f) * Mathf.Min(1.15f, world.Sight);
+            range = tier == QualityTier.Low ? 0f : (tier == QualityTier.Extreme ? 105f : tier == QualityTier.High ? 56f : 36f) * Mathf.Min(1.15f, world.Sight);
+            thick = tier == QualityTier.Extreme;
             enabled = range > 0f;
             int want = range > 0f ? Mathf.CeilToInt(2f * range / Undergrowth.Step) + 1 : 0;
             if (want == side) return;
@@ -83,7 +86,7 @@ namespace RallyCar
                 float dx = at.x - eye.x, dz = at.z - eye.z, d = dx * dx + dz * dz;
                 if (d > far || Outside(at, 2.2f)) continue;
                 Lot lot = lots[cells[k].Lot];
-                if (lot.Count == Max) continue;
+                if (lot.Count >= lot.Items.Length) continue;
                 // No fim do alcance a planta brota do chão em vez de aparecer de repente.
                 float grow = Mathf.Min(1f, (range - Mathf.Sqrt(d)) * fade);
                 lot.Items[lot.Count] = cells[k].Place;
@@ -92,9 +95,29 @@ namespace RallyCar
                     lot.Items[lot.Count].m01 *= grow; lot.Items[lot.Count].m11 *= grow; lot.Items[lot.Count].m21 *= grow;
                 }
                 lot.Count++;
+                if (thick && lot.Kind < Undergrowth.Bush && d < far * 0.45f) Tuft(lot, ref cells[k].Place, cells[k].I, cells[k].J, grow);
             }
             for (int i = 0; i < lots.Length; i++) if (lots[i] != null) Draw(lots[i]);
             Feet(eye);
+        }
+
+        /// <summary>Três irmãs em volta da touceira, deitadas na mesma ladeira, cada uma com seu giro e tamanho.</summary>
+        static void Tuft(Lot lot, ref Matrix4x4 m, int i, int j, float grow)
+        {
+            if (lot.Items.Length < MaxThick) System.Array.Resize(ref lot.Items, MaxThick);
+            Vector4 x = m.GetColumn(0), y = m.GetColumn(1), z = m.GetColumn(2), at = m.GetColumn(3);
+            float size = Mathf.Max(0.01f, x.magnitude);
+            for (int n = 0; n < 3 && lot.Count < lot.Items.Length; n++)
+            {
+                float a = (n + Noise.Hash(i + 7 * n, j + 311)) * 2.094f, r = (0.65f + 0.65f * Noise.Hash(i + 211, j + 5 * n)) / size, s = 0.55f + 0.45f * Noise.Hash(i + n, j + 401);
+                float c = Mathf.Cos(a) , e = Mathf.Sin(a);
+                Matrix4x4 o = m;
+                o.SetColumn(0, (x * c + z * e) * s);
+                o.SetColumn(1, y * (s * grow));
+                o.SetColumn(2, (z * c - x * e) * s);
+                o.SetColumn(3, at + (x * c + z * e) * r);
+                lot.Items[lot.Count++] = o;
+            }
         }
 
         /// <summary>Refaz as casas que mudaram de lugar, poucas por quadro: a 200 km/h entram umas 20.</summary>
@@ -117,6 +140,7 @@ namespace RallyCar
                     if (lots[c.Lot] == null)
                         lots[c.Lot] = new Lot
                         {
+                            Kind = p.Kind,
                             Mesh = Undergrowth.Model(world.Tiles.Flora[p.Region], p.Kind).ToMesh("Mato"),
                             Material = (p.Kind < Undergrowth.Bush ? grass : p.Kind == Undergrowth.Bush ? shrubs : rocks)[p.Region]
                         };
