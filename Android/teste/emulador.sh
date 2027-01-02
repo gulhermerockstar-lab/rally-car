@@ -1,6 +1,6 @@
 #!/bin/bash
 # Instala o jogo no emulador, abre, fotografa e joga uma partida online contra um jogador no navegador.
-P=com.rallycar.game; mkdir -p fotos
+P=gui.consutas; mkdir -p fotos
 foto() { adb exec-out screencap -p > "fotos/$1.png"; }
 adb install -r RallyCar.apk || exit 1
 adb shell settings put global window_animation_scale 0

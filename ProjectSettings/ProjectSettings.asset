@@ -28,7 +28,7 @@ PlayerSettings:
   fullscreenMode: 1
   bundleVersion: 1.0.0
   applicationIdentifier:
-    Android: com.rallycar.game
+    Android: gui.consutas
     Standalone: com.rallycar.game
     iPhone: com.rallycar.game
   AndroidBundleVersionCode: 1

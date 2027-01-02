@@ -33,7 +33,7 @@ async function erase(p, pass, who) {
   // O celular virtual é muito lento: prazos folgados.
   const pass = crypto.randomBytes(9).toString("hex"), id = crypto.randomBytes(3).toString("hex");
   const [device] = await _android.devices();
-  const view = await device.webView({ pkg: "com.rallycar.game" }), app = await view.page();
+  const view = await device.webView({ pkg: "gui.consutas" }), app = await view.page();
   console.log("página interna:", app.url());
   const b = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   const web = await b.newPage({ viewport: { width: 480, height: 270 } });

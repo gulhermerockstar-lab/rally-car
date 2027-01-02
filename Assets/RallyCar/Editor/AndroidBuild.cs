@@ -41,7 +41,7 @@ namespace RallyCar.EditorTools
         static void Settings(int version)
         {
             NamedBuildTarget android = NamedBuildTarget.Android;
-            PlayerSettings.SetApplicationIdentifier(android, "com.rallycar.game");
+            PlayerSettings.SetApplicationIdentifier(android, "gui.consutas"); // o nome do app na Play Console; não pode mudar
             PlayerSettings.bundleVersion = "1." + version;
             PlayerSettings.Android.bundleVersionCode = version;
             PlayerSettings.SetScriptingBackend(android, ScriptingImplementation.IL2CPP);
